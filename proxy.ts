@@ -224,7 +224,7 @@ export default async function proxy(request: NextRequest) {
   const requestHeaders = new Headers(request.headers);
   requestHeaders.set('x-request-id', requestId);
   // Forward the nonce to Next.js so it can tag its inline framework scripts.
-  requestHeaders.set('x-csp-nonce', nonce);
+  requestHeaders.set('x-nonce', nonce);
 
   let response = NextResponse.next({ request: { headers: requestHeaders } });
   response.headers.set('x-request-id', requestId);
