@@ -156,18 +156,18 @@ export function buildRequestBody(
   return body;
 }
 
-export function handleStatusError(status: number, response: Response, ctx: { setAppState: (s: AppState) => void; setErrorMessage: (s: string) => void; setStreamingMessage: (s: ChatMessage | null) => void; clearStreaming: () => void }): boolean {
-  if (status === 401) { toasts.error('Authentication required', 'Please sign in again.'); ctx.setAppState('idle'); ctx.clearStreaming(); return true; }
-  if (status === 415) { ctx.setErrorMessage('Unsupported request format.'); ctx.setAppState('error'); ctx.clearStreaming(); return true; }
+export function handleStatusError(status: number, response: Response, ctx: { setAppState: (s: AppState) => void; setErrorMessage: (s: string) => void; setStreamingMessage: (s: ChatMessage | null) => void; clearStreaming: () => void; setIsStreaming: (b: boolean) => void; setSlowHint: (b: boolean) => void; setTaskFailed: (b: boolean) => void }): boolean {
+  if (status === 401) { toasts.error('Authentication required', 'Please sign in again.'); ctx.setTaskFailed(false); ctx.setSlowHint(false); ctx.setIsStreaming(false); ctx.setAppState('idle'); ctx.clearStreaming(); return true; }
+  if (status === 415) { ctx.setErrorMessage('Unsupported request format.'); ctx.setTaskFailed(true); ctx.setSlowHint(false); ctx.setIsStreaming(false); ctx.setAppState('error'); ctx.clearStreaming(); return true; }
   if (status === 429) {
     const retryAfter = response.headers.get('Retry-After');
     toasts.error('Rate limit exceeded', retryAfter ? `Please wait ${retryAfter} seconds.` : 'Please wait a moment before searching again.');
-    ctx.setAppState('idle'); ctx.clearStreaming(); return true;
+    ctx.setTaskFailed(false); ctx.setSlowHint(false); ctx.setIsStreaming(false); ctx.setAppState('idle'); ctx.clearStreaming(); return true;
   }
   if (status === 503) {
     toasts.error("We're experiencing high demand", 'Our AI is a bit busy right now. Please try again in a moment.');
-    ctx.setAppState('error');
     ctx.setErrorMessage("Our AI is experiencing high demand right now. Please try again in a moment.");
+    ctx.setTaskFailed(true); ctx.setSlowHint(false); ctx.setIsStreaming(false); ctx.setAppState('error');
     ctx.clearStreaming();
     return true;
   }
@@ -347,6 +347,9 @@ export function useSearchConversation(initialQuery: string = '') {
             streamingDataRef.current = null;
             setStreamingMessage(null);
           },
+          setIsStreaming,
+          setSlowHint,
+          setTaskFailed,
         });
         if (statusHandled) return;
 

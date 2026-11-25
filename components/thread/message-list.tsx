@@ -260,6 +260,7 @@ const MessageRow = React.memo(function MessageRow({
   const reportFormId = useId();
   const deleteDialogDescId = useId();
   const deleteCancelRef = useRef<HTMLButtonElement | null>(null);
+  const reportSelectRef = useRef<HTMLSelectElement | null>(null);
 
   useEffect(() => {
     if (!showDeleteConfirm) return;
@@ -273,6 +274,19 @@ const MessageRow = React.memo(function MessageRow({
     document.addEventListener('keydown', handleKeyDown);
     return () => document.removeEventListener('keydown', handleKeyDown);
   }, [showDeleteConfirm]);
+
+  useEffect(() => {
+    if (!showReportForm) return;
+    reportSelectRef.current?.focus();
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        if (!isReporting) setShowReportForm(false);
+      }
+    };
+    document.addEventListener('keydown', handleKeyDown);
+    return () => document.removeEventListener('keydown', handleKeyDown);
+  }, [showReportForm, isReporting]);
 
   const isOwnMessage = message.senderId === currentUser.id;
   const isShowingReplyBox = activeReplyId === message.id;
@@ -667,6 +681,7 @@ const MessageRow = React.memo(function MessageRow({
           <div
             id={reportFormId}
             role="dialog"
+            aria-modal="true"
             aria-label="Report message"
             className="absolute right-4 top-10 z-30 w-[min(20rem,calc(100vw-2rem))] space-y-2 rounded-control border border-line bg-surface p-3 text-xs shadow-linear-lg"
           >
@@ -674,6 +689,7 @@ const MessageRow = React.memo(function MessageRow({
             <label className="block space-y-1">
               <span className="text-ink-3">Reason</span>
               <select
+                ref={reportSelectRef}
                 className="h-8 w-full rounded-control border border-line bg-canvas px-2 text-xs text-ink"
                 value={reportCategory}
                 onChange={(e) => setReportCategory(e.target.value)}
