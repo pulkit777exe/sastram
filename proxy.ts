@@ -102,19 +102,23 @@ const PRODUCTION_HEADERS = {
   'Strict-Transport-Security': 'max-age=63072000; includeSubDomains; preload',
 };
 
+export function getCspForPath(pathname: string, nonce: string) {
+  const isCodeSandbox = pathname === CODE_SANDBOX_PATH || pathname.startsWith(`${CODE_SANDBOX_PATH}/`);
+  const csp = isCodeSandbox ? CODE_SANDBOX_CSP : buildCsp(nonce);
+  // Sandbox CSP is security-critical; always enforce it even in report-only dev mode.
+  const headerName = !isCodeSandbox && CSP_REPORT_ONLY ? 'Content-Security-Policy-Report-Only' : 'Content-Security-Policy';
+  return { csp, headerName, isCodeSandbox };
+}
+
 function applySecurityHeaders(response: NextResponse, nonce: string, pathname: string): NextResponse {
-  const isCodeSandbox = pathname === CODE_SANDBOX_PATH;
+  const { csp, headerName, isCodeSandbox } = getCspForPath(pathname, nonce);
   const securityHeaders = isCodeSandbox
     ? { ...SECURITY_HEADERS, 'X-Frame-Options': 'SAMEORIGIN' }
     : SECURITY_HEADERS;
   for (const [key, value] of Object.entries(securityHeaders)) {
     response.headers.set(key, value);
   }
-  const csp = isCodeSandbox ? CODE_SANDBOX_CSP : buildCsp(nonce);
-  response.headers.set(
-    CSP_REPORT_ONLY ? 'Content-Security-Policy-Report-Only' : 'Content-Security-Policy',
-    csp
-  );
+  response.headers.set(headerName, csp);
   const envValues = getEnv();
   if (envValues.NODE_ENV === 'production') {
     for (const [key, value] of Object.entries(PRODUCTION_HEADERS)) {
@@ -140,7 +144,10 @@ export default async function proxy(request: NextRequest) {
     const ip = getRequestIp(request);
     const { success } = await rateLimit({ key: `monitoring:${ip}`, type: 'api' });
     if (!success) {
-      const response = NextResponse.json({ error: 'Too Many Requests' }, { status: HTTP_STATUS.RATE_LIMITED });
+      const wantsHtml = !pathname.startsWith('/api') && (request.headers.get('accept') || '').includes('text/html');
+      const response = wantsHtml
+        ? new NextResponse('<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Too Many Requests</title></head><body style="font-family:system-ui,sans-serif;padding:2rem;max-width:40rem;margin:0 auto"><h1>Too many requests</h1><p>Please wait a moment and try again.</p></body></html>', { status: HTTP_STATUS.RATE_LIMITED, headers: { 'Content-Type': 'text/html; charset=utf-8', 'Retry-After': '60' } })
+        : NextResponse.json({ error: 'Too Many Requests' }, { status: HTTP_STATUS.RATE_LIMITED });
       response.headers.set('x-request-id', requestId);
       return applySecurityHeaders(response, nonce, pathname);
     }
@@ -151,7 +158,10 @@ export default async function proxy(request: NextRequest) {
     const key = `proxy:${ip}:${pathname}`;
     const { success } = await rateLimit({ key, type: 'api' });
     if (!success) {
-      const response = NextResponse.json({ error: 'Too Many Requests' }, { status: HTTP_STATUS.RATE_LIMITED });
+      const wantsHtml = !pathname.startsWith('/api') && (request.headers.get('accept') || '').includes('text/html');
+      const response = wantsHtml
+        ? new NextResponse('<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Too Many Requests</title></head><body style="font-family:system-ui,sans-serif;padding:2rem;max-width:40rem;margin:0 auto"><h1>Too many requests</h1><p>Please wait a moment and try again.</p></body></html>', { status: HTTP_STATUS.RATE_LIMITED, headers: { 'Content-Type': 'text/html; charset=utf-8', 'Retry-After': '60' } })
+        : NextResponse.json({ error: 'Too Many Requests' }, { status: HTTP_STATUS.RATE_LIMITED });
       response.headers.set('x-request-id', requestId);
       return applySecurityHeaders(response, nonce, pathname);
     }
@@ -221,10 +231,12 @@ export default async function proxy(request: NextRequest) {
     }
   }
 
+  const { csp, headerName } = getCspForPath(pathname, nonce);
   const requestHeaders = new Headers(request.headers);
   requestHeaders.set('x-request-id', requestId);
-  // Forward the nonce to Next.js so it can tag its inline framework scripts.
+  // Forward nonce and CSP on request so Next.js can extract the nonce and attach it to framework scripts.
   requestHeaders.set('x-nonce', nonce);
+  requestHeaders.set(headerName, csp);
 
   let response = NextResponse.next({ request: { headers: requestHeaders } });
   response.headers.set('x-request-id', requestId);
