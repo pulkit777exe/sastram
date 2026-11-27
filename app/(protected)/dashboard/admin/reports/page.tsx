@@ -174,7 +174,11 @@ function ReportCard({ report }: { report: Report }) {
         {report.resolvedBy && (
           <div className="mt-4 pt-4 border-t border-line">
             <p className="text-xs text-ink-3">
-              Resolved by {report.resolvedBy} on <TimeAgo date={report.updatedAt} />
+              Resolved by{' '}
+              <span title={report.resolvedBy}>
+                {report.resolver ? getDisplayName(report.resolver) : report.resolvedBy}
+              </span>{' '}
+              on <TimeAgo date={report.updatedAt} />
             </p>
           </div>
         )}

@@ -13,6 +13,11 @@ export interface Report {
   status: ReportStatus;
   resolvedBy: string | null;
   resolution: string | null;
+  resolver: {
+    id: string;
+    name: string | null;
+    email: string;
+  } | null;
   createdAt: Date;
   updatedAt: Date;
   message: {

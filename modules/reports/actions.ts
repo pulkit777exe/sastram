@@ -267,7 +267,22 @@ export async function getReports(filters?: { status?: string; limit?: number; of
 
     const reports = await fetchReports(buildReportWhereClause(parsed.data.status), limit, offset);
 
-    return actionSuccess(reports);
+    const resolverIds = [...new Set(reports.map((r) => r.resolvedBy).filter((id): id is string => id !== null))];
+    const resolvers =
+      resolverIds.length > 0
+        ? await prisma.user.findMany({
+            where: { id: { in: resolverIds } },
+            select: { id: true, name: true, email: true },
+          })
+        : [];
+    const resolverMap = new Map(resolvers.map((r) => [r.id, r]));
+
+    const reportsWithResolver = reports.map((r) => ({
+      ...r,
+      resolver: r.resolvedBy ? (resolverMap.get(r.resolvedBy) ?? null) : null,
+    }));
+
+    return actionSuccess(reportsWithResolver);
   } catch (error) {
     logger.error('[getReports]', error);
     return actionFailure('INTERNAL_ERROR', 'Something went wrong');
@@ -429,6 +444,13 @@ export async function getReportWithContext(reportId: string) {
     const [surroundingMessages, violationHistory, similarReports, userBanCount, userReportCount] =
       await fetchReportContext(report, parsed.data.reportId);
 
+    const resolver = report.resolvedBy
+      ? await prisma.user.findUnique({
+          where: { id: report.resolvedBy },
+          select: { id: true, name: true, email: true },
+        })
+      : null;
+
     const senderCreatedAt = report.message.sender?.createdAt ?? report.message.createdAt;
     const accountAgeDays = Math.floor((Date.now() - new Date(senderCreatedAt).getTime()) / (1000 * 60 * 60 * 24));
     const trustScore = calculateTrustScore(accountAgeDays, userBanCount, userReportCount);
@@ -436,6 +458,7 @@ export async function getReportWithContext(reportId: string) {
 
     return actionSuccess({
       ...report,
+      resolver,
       categoryLabel,
       threadContext: {
         threadTitle: report.message.thread.name,
