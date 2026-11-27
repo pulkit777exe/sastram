@@ -125,3 +125,26 @@ export interface ReportStats {
   resolvedToday: number;
   autoModActions: number;
 }
+
+/** Reporter-safe report list item. No moderation/resolution/sender PII fields. */
+export interface MyReportListItem {
+  id: string;
+  category: ReportCategory;
+  status: ReportStatus;
+  details: string | null;
+  createdAt: Date;
+  updatedAt: Date;
+  target: {
+    thread: {
+      id: string;
+      name: string;
+      slug: string;
+    };
+    message: {
+      id: string;
+      excerpt: string;
+      createdAt: Date;
+      deletedAt: Date | null;
+    };
+  };
+}

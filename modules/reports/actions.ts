@@ -5,7 +5,7 @@ import { prisma } from '@/lib/infrastructure/prisma';
 import { requireSession } from '@/modules/auth';
 import { z } from 'zod';
 import { REPORT_STATUS, REPORT_CATEGORY_LABELS } from '@/lib/config/constants';
-import { createReportSchema, updateReportStatusSchema, resolveReportSchema } from './schemas';
+import { createReportSchema, updateReportStatusSchema, resolveReportSchema, myReportsFiltersSchema } from './schemas';
 import { dispatch } from '@/modules/notifications/dispatcher';
 import { requireRole, requireModerationRole } from '@/modules/policy';
 import { recordActivity } from '@/modules/activity/repository';
@@ -13,10 +13,11 @@ import { revalidatePath } from 'next/cache';
 import { ROUTES } from '@/lib/config/routes';
 import type { ReportCategory, ReportStatus, Role } from '@prisma/client';
 import { requireReadOrThrow } from '@/lib/thread-access';
-import { actionSuccess, actionFailure } from '@/lib/utils/server-action';
+import { actionSuccess, actionFailure, withValidation } from '@/lib/utils/server-action';
 import { AppError } from '@/lib/utils/errors';
 import type { ActionErrorCode } from '@/lib/utils/server-action';
 import { resolveReport as resolveReportService } from './service';
+import type { MyReportListItem } from './types';
 
 
 // ── Shared select constants ────────────────────────────────────────────────
@@ -233,6 +234,76 @@ export async function createReport(data: { messageId: string; category: string; 
     return actionFailure('INTERNAL_ERROR', 'Something went wrong');
   }
 }
+
+const MY_REPORT_EXCERPT_MAX = 160;
+
+function toMessageExcerpt(content: string): string {
+  const normalized = content.replace(/\s+/g, ' ').trim();
+  if (normalized.length <= MY_REPORT_EXCERPT_MAX) return normalized;
+  return `${normalized.slice(0, MY_REPORT_EXCERPT_MAX - 1)}…`;
+}
+
+export const getMyReports = withValidation(
+  myReportsFiltersSchema,
+  'getMyReports',
+  async ({ limit, offset }) => {
+    const session = await requireSession();
+
+    const reports = await prisma.report.findMany({
+      where: { reporterId: session.user.id },
+      select: {
+        id: true,
+        category: true,
+        status: true,
+        details: true,
+        createdAt: true,
+        updatedAt: true,
+        message: {
+          select: {
+            id: true,
+            content: true,
+            createdAt: true,
+            deletedAt: true,
+            thread: {
+              select: {
+                id: true,
+                name: true,
+                slug: true,
+              },
+            },
+          },
+        },
+      },
+      orderBy: { createdAt: 'desc' },
+      take: limit,
+      skip: offset,
+    });
+
+    const items: MyReportListItem[] = reports.map((r) => ({
+      id: r.id,
+      category: r.category,
+      status: r.status,
+      details: r.details,
+      createdAt: r.createdAt,
+      updatedAt: r.updatedAt,
+      target: {
+        thread: {
+          id: r.message.thread.id,
+          name: r.message.thread.name,
+          slug: r.message.thread.slug,
+        },
+        message: {
+          id: r.message.id,
+          excerpt: toMessageExcerpt(r.message.content),
+          createdAt: r.message.createdAt,
+          deletedAt: r.message.deletedAt,
+        },
+      },
+    }));
+
+    return actionSuccess(items);
+  }
+);
 
 // ── getReports helpers ─────────────────────────────────────────────────────
 async function fetchReports(where: { status?: ReportStatus }, limit: number, offset: number) {

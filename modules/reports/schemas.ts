@@ -59,6 +59,12 @@ export const resolveReportSchema = z
     }
   });
 
+export const myReportsFiltersSchema = z.object({
+  limit: z.number().int().positive().max(50).optional().default(20),
+  offset: z.number().int().nonnegative().optional().default(0),
+});
+
 export type CreateReportInput = z.infer<typeof createReportSchema>;
 export type UpdateReportStatusInput = z.infer<typeof updateReportStatusSchema>;
 export type ResolveReportInput = z.infer<typeof resolveReportSchema>;
+export type MyReportsFiltersInput = z.infer<typeof myReportsFiltersSchema>;
