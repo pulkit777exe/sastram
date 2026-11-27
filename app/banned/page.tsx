@@ -5,6 +5,8 @@ import TimeAgo from '@/components/ui/TimeAgo';
 import { PublicNavbar } from '@/components/layout/public-navbar';
 import { SerifHeading } from '@/components/layout/serif-heading';
 import type { Metadata } from 'next';
+import { findPendingAppealForUser } from '@/modules/appeals/repository';
+import { BanAppealForm } from './ban-appeal-form';
 
 export const metadata: Metadata = {
   title: 'Account Suspended - Sastram',
@@ -21,11 +23,14 @@ export default async function BannedPage() {
     redirect('/dashboard');
   }
 
-  const ban = await prisma.userBan.findFirst({
-    where: { userId: session.user.id, isActive: true },
-    orderBy: { createdAt: 'desc' },
-    include: { issuer: { select: { name: true } } },
-  });
+  const [ban, pendingAppeal] = await Promise.all([
+    prisma.userBan.findFirst({
+      where: { userId: session.user.id, isActive: true },
+      orderBy: { createdAt: 'desc' },
+      include: { issuer: { select: { name: true } } },
+    }),
+    findPendingAppealForUser(session.user.id),
+  ]);
 
   return (
     <div className="min-h-screen bg-background text-foreground flex flex-col">
@@ -75,8 +80,13 @@ export default async function BannedPage() {
             </div>
           )}
 
+          <div className="pt-4 border-t border-line">
+            <BanAppealForm hasPendingAppeal={pendingAppeal !== null} />
+          </div>
+
           <div className="text-xs text-muted-foreground pt-4 border-t border-line">
-            If you believe this is a technical error, open an issue in the{' '}
+            For technical or account-access problems where you cannot use this page, you can open an
+            issue in the{' '}
             <a
               href="https://github.com/pulkit777exe/sastram/issues"
               target="_blank"
@@ -84,8 +94,9 @@ export default async function BannedPage() {
               className="text-brand hover:underline"
             >
               Sastram repository
-            </a>
-            .
+            </a>{' '}
+            as a secondary fallback. Do not share passwords or sensitive personal data in public
+            issues.
           </div>
         </div>
       </div>
