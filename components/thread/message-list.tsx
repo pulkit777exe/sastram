@@ -1,4 +1,5 @@
 import React, { useState, useMemo, useRef, useCallback, useLayoutEffect, useEffect, useId } from 'react';
+import Link from 'next/link';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { Textarea } from '@/components/ui/textarea';
 import { Button } from '@/components/ui/button';
@@ -686,6 +687,14 @@ const MessageRow = React.memo(function MessageRow({
             className="absolute right-4 top-10 z-30 w-[min(20rem,calc(100vw-2rem))] space-y-2 rounded-control border border-line bg-surface p-3 text-xs shadow-linear-lg"
           >
             <p className="font-medium text-ink">Report message</p>
+            <p className="text-[11px] leading-snug text-ink-3">
+              Pick the closest category (spam, harassment, misinformation, or adult content). For copyright or IP
+              concerns, please use the{' '}
+              <Link href="/dmca" className="text-brand hover:underline">
+                DMCA/takedown notice flow
+              </Link>{' '}
+              instead. If nothing fits, choose Other and add details below.
+            </p>
             <label className="block space-y-1">
               <span className="text-ink-3">Reason</span>
               <select
