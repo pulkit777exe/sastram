@@ -226,7 +226,7 @@ export async function createReport(data: { messageId: string; category: string; 
 
     return actionSuccess({
       reportId: report.id,
-      message: `Thank you for reporting. We'll review this within 24 hours.`,
+      message: 'Thank you for reporting. Our moderators will review it as soon as possible.',
     });
   } catch (error) {
     logger.error('[createReport]', error);
