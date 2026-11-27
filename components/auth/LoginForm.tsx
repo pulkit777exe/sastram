@@ -114,7 +114,16 @@ function OtpVerifyView({ flow }: { flow: ReturnType<typeof useAuthFlow> }) {
             <CheckCircle2 className="w-7 h-7 text-brand" />
           </div>
           <p className="text-sm text-muted-foreground">
-            Code sent to <span className="font-medium text-foreground">{flow.otpEmail}</span>
+            {flow.otpCodeSent ? (
+              <>
+                Code sent to <span className="font-medium text-foreground">{flow.otpEmail}</span>
+              </>
+            ) : (
+              <>
+                A verification code is needed for{' '}
+                <span className="font-medium text-foreground">{flow.otpEmail}</span>
+              </>
+            )}
           </p>
         </div>
         <div className="space-y-3">
@@ -309,14 +318,16 @@ function getTitle(mode: AuthMode) {
   }
 }
 
-function getSubtitle(mode: AuthMode) {
+function getSubtitle(mode: AuthMode, otpCodeSent = true) {
   switch (mode) {
     case 'signup':
       return 'Join the community today.';
     case 'email-otp':
       return 'Use a one-time verification code sent to your inbox.';
     case 'otp-verify':
-      return 'Check your inbox for the code.';
+      return otpCodeSent
+        ? 'Check your inbox for the code.'
+        : 'Enter the code when it arrives, or resend a new one.';
     default:
       return 'Enter your details to access your dashboard.';
   }
@@ -346,7 +357,7 @@ export function LoginForm({
               <SerifHeading as="h1" className="text-3xl tracking-tight mb-2 block">
                 {getTitle(flow.mode)}
               </SerifHeading>
-              <p className="text-muted-foreground text-sm">{getSubtitle(flow.mode)}</p>
+              <p className="text-muted-foreground text-sm">{getSubtitle(flow.mode, flow.otpCodeSent)}</p>
             </motion.div>
           </AnimatePresence>
         </div>

@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { authClient, signIn, signUp } from '@/lib/services/auth-client';
+import { authClient } from '@/lib/services/auth-client';
 import { clientLogger } from '@/lib/utils/client-logger';
 import { safeRedirectPath } from '@/lib/utils/safe-redirect';
 import { toasts } from '@/lib/utils/toast';
@@ -63,6 +63,7 @@ export function useAuthFlow(onEmailChange?: (email: string) => void) {
   const [error, setError] = useState<string | null>(null);
   const [countdown, setCountdown] = useState(0);
   const [otpEmail, setOtpEmail] = useState('');
+  const [otpCodeSent, setOtpCodeSent] = useState(false);
 
   const inputRefs = useRef<(HTMLInputElement | null)[]>([]);
   const hasShownReasonToast = useRef(false);
@@ -107,6 +108,7 @@ export function useAuthFlow(onEmailChange?: (email: string) => void) {
     setMode('otp-verify');
     setCountdown(RESEND_COUNTDOWN_SECONDS);
     setError(null);
+    setOtpCodeSent(true);
     setTimeout(() => inputRefs.current[0]?.focus(), 100);
   }, []);
 
@@ -140,7 +142,7 @@ export function useAuthFlow(onEmailChange?: (email: string) => void) {
 
       try {
         if (mode === 'signup') {
-          const result = await signUp.email({
+          const result = await authClient.signUp.email({
             email,
             password,
             name: name || email.split('@')[0],
@@ -150,25 +152,36 @@ export function useAuthFlow(onEmailChange?: (email: string) => void) {
             setError(result.error.message || 'Signup failed. Please try again.');
             return;
           }
+          const sent = await postOtpSend(email, 'sign-in').catch(() => null);
+          if (sent?.ok) {
+            beginOtpVerification(email);
+            return;
+          }
           setOtpEmail(email);
-          const ok = await postOtpSend(email, 'sign-in').then(
-            (r) => r.ok || (setError(r.message), false),
-            () => (setError('Failed to send verification code. Please try again.'), false)
-          );
-          if (ok) beginOtpVerification(email);
+          setOtp(Array.from({ length: OTP_LENGTH }, () => ''));
+          setMode('otp-verify');
+          setCountdown(0);
+          setOtpCodeSent(false);
+          setError(sent?.message ?? 'Failed to send verification code. Please try again.');
+          setTimeout(() => inputRefs.current[0]?.focus(), 100);
           return;
         }
 
-        const result = await signIn.email({ email, password, callbackURL: redirectTarget });
+        const result = await authClient.signIn.email({ email, password, callbackURL: redirectTarget });
         if (result.error) {
           if (NOT_VERIFIED_PATTERN.test(result.error.message || '')) {
-            setOtpEmail(email);
-            const sent = await postOtpSend(email, 'sign-in');
-            if (sent.ok) {
+            const sent = await postOtpSend(email, 'sign-in').catch(() => null);
+            if (sent?.ok) {
               beginOtpVerification(email);
               return;
             }
-            setError(sent.message);
+            setOtpEmail(email);
+            setOtp(Array.from({ length: OTP_LENGTH }, () => ''));
+            setMode('otp-verify');
+            setCountdown(0);
+            setOtpCodeSent(false);
+            setError(sent?.message ?? 'Failed to send verification code. Please try again.');
+            setTimeout(() => inputRefs.current[0]?.focus(), 100);
             return;
           }
           setError(result.error.message || 'Login failed. Please check your credentials.');
@@ -190,7 +203,7 @@ export function useAuthFlow(onEmailChange?: (email: string) => void) {
       setLoadingState(provider);
       setError(null);
       try {
-        const result = await signIn.social({ provider, callbackURL: redirectTarget });
+        const result = await authClient.signIn.social({ provider, callbackURL: redirectTarget });
         if (result.error) {
           setError(result.error.message || 'Social login failed. Please try again.');
           setLoadingState(null);
@@ -291,6 +304,7 @@ export function useAuthFlow(onEmailChange?: (email: string) => void) {
     if (ok) {
       setCountdown(RESEND_COUNTDOWN_SECONDS);
       setOtp(Array.from({ length: OTP_LENGTH }, () => ''));
+      setOtpCodeSent(true);
       inputRefs.current[0]?.focus();
     }
   }, [countdown, otpEmail, sendVerificationCode]);
@@ -310,6 +324,7 @@ export function useAuthFlow(onEmailChange?: (email: string) => void) {
     setOtp,
     otpEmail,
     setOtpEmail,
+    otpCodeSent,
     loadingState,
     error,
     setError,
