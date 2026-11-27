@@ -1,5 +1,6 @@
 'use client';
 
+import { useMemo, useState } from 'react';
 import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -40,6 +41,17 @@ function getVariantBadgeColor(variant: 'default' | 'critical' | 'high'): string 
   return '';
 }
 
+// Category drives severity; there is no separate priority column on Report.
+const CATEGORY_SEVERITY: Record<string, 'critical' | 'high' | 'medium' | 'low'> = {
+  SPAM: 'low',
+  HARASSMENT: 'high',
+  MISINFORMATION: 'high',
+  ADULT_CONTENT: 'medium',
+  OTHER: 'low',
+};
+
+type ReportFilter = 'all' | 'CRITICAL' | 'HIGH' | 'PENDING';
+
 interface ModerationQueueProps {
   stats: ReportStats | null;
   reports: ReportQueueItem[];
@@ -53,6 +65,14 @@ export function ModerationQueue({
   onSelectReport,
   selectedReportId,
 }: ModerationQueueProps) {
+  const [filter, setFilter] = useState<ReportFilter>('all');
+
+  const filteredReports = useMemo(() => {
+    if (filter === 'all') return reports;
+    if (filter === 'PENDING') return reports.filter((report) => report.status === 'PENDING');
+    return reports.filter((report) => (CATEGORY_SEVERITY[report.category] ?? 'low') === filter.toLowerCase());
+  }, [reports, filter]);
+
   return (
     <div className="space-y-6">
       {stats && (
@@ -77,8 +97,8 @@ export function ModerationQueue({
       <div className="flex items-center justify-between">
         <h2 className="text-lg font-semibold text-foreground">Report Queue</h2>
         <div className="flex items-center gap-2">
-          <Select defaultValue="all">
-            <SelectTrigger className="w-36 h-8 text-sm bg-muted border-line">
+          <Select value={filter} onValueChange={(value) => setFilter(value as ReportFilter)}>
+            <SelectTrigger className="w-36 h-8 text-sm bg-muted border-line" aria-label="Filter reports">
               <Filter className="w-3.5 h-3.5 mr-2" />
               <SelectValue placeholder="Filter" />
             </SelectTrigger>
@@ -93,16 +113,20 @@ export function ModerationQueue({
       </div>
 
       <div className="space-y-2">
-        {reports.length === 0 ? (
+        {filteredReports.length === 0 ? (
           <Card className="bg-surface border-line">
             <CardContent className="p-8 text-center">
               <Flag className="w-10 h-10 mx-auto mb-3 text-muted-foreground" />
-              <p className="text-muted-foreground">No reports in queue</p>
-              <p className="text-sm text-muted-foreground/70 mt-1">All clear! Check back later.</p>
+              <p className="text-muted-foreground">
+                {reports.length === 0 ? 'No reports in queue' : 'No reports match this filter'}
+              </p>
+              <p className="text-sm text-muted-foreground/70 mt-1">
+                {reports.length === 0 ? 'All clear! Check back later.' : 'Try a different filter.'}
+              </p>
             </CardContent>
           </Card>
         ) : (
-          reports.map((report) => {
+          filteredReports.map((report) => {
             return (
               <Card
                 key={report.id}
