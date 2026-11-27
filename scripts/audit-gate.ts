@@ -27,11 +27,6 @@ const ALLOWLIST: Record<string, AllowlistEntry> = {
       'dev-only chain (eslint-config-next > fast-glob > micromatch > braces): never bundled, never imported at runtime, lint inputs are repo files. No published fix (bun audit fix: 0 of 1 fixable).',
     reviewBy: '2027-04-13',
   },
-  'effect::GHSA-7589-6FVF-X4PW': {
-    reason:
-      'Transitive build/config dependency (prisma@7.10.1 -> @prisma/config pins effect@3.20.0); not in runtime request paths. `bun audit fix` cannot resolve within current Prisma dependency range; revisit when Prisma upgrades or a safe override is available.',
-    reviewBy: '2027-05-25',
-  },
 };
 
 const FAIL_SEVERITIES = new Set(['high', 'critical']);
