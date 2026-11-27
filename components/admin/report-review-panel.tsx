@@ -161,6 +161,7 @@ export function ReportReviewPanel({ report, onAction, isLoading }: ReportReviewP
                 <Eye className="w-3 h-3" />
                 Sai Analysis
               </h4>
+              <p className="mb-2 text-[11px] text-ink-3">AI-estimated / assistive only</p>
               <div className="bg-field rounded-control p-3 space-y-2">
                 <div className="flex items-center justify-between">
                   <span className="text-xs text-ink-3">Toxicity</span>

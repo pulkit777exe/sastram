@@ -157,6 +157,7 @@ export function ModerationQueue({
                           {Math.round(report.aiConfidence * 100)}%
                         </span>
                       </div>
+                      <p className="mt-1 text-[11px] text-muted-foreground">AI-estimated / assistive only</p>
                     </div>
                   )}
                 </CardContent>
