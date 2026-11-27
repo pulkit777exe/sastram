@@ -13,6 +13,8 @@ export const ROUTES = {
   ADMIN_MODERATION: '/dashboard/admin/moderation',
   ADMIN_APPEALS: '/dashboard/admin/appeals',
 
+  DASHBOARD_REPORTS: '/dashboard/reports',
+
   BANNED: '/banned',
 
   // Real App Router location. `/thread/:slug` still exists as a permanent

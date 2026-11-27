@@ -137,6 +137,7 @@ export function Sidebar({
     { icon: Bookmark, label: 'Bookmarks', href: '/dashboard/bookmarks' },
     { icon: Search, label: 'Search', href: '/dashboard/search' },
     { icon: Activity, label: 'Activity', href: '/dashboard/activity' },
+    { icon: Flag, label: 'My Reports', href: '/dashboard/reports' },
     {
       icon: Bell,
       label: 'Notifications',
