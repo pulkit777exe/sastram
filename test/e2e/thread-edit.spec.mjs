@@ -39,8 +39,11 @@ test.describe("Thread edit flows (no full-page reloads)", () => {
     await expect(row.getByText(body)).toBeVisible();
     const urlBeforeEdit = page.url();
     await row.hover();
+    await expect(row.getByTitle("Edit message")).toBeVisible();
     await row.getByTitle("Edit message").click();
-    await page.locator("textarea:focus").fill(editedBody);
+    const editBox = row.locator("textarea");
+    await expect(editBox).toBeVisible();
+    await editBox.fill(editedBody);
     await row.getByRole("button", { name: "Save", exact: true }).click();
     await expect(row.getByText(editedBody)).toBeVisible();
     await expect(row.getByText(body, { exact: true })).toHaveCount(0);
@@ -66,23 +69,25 @@ test.describe("Thread edit flows (no full-page reloads)", () => {
     await page.getByRole("button", { name: "Remove #e2eprobe" }).click();
     await expect(page.getByText("#e2eprobe")).toHaveCount(0);
     await row.hover();
+    await expect(row.getByRole("button", { name: "Add reaction" })).toBeVisible();
     await row.getByRole("button", { name: "Add reaction" }).click();
     const picker = page.locator("[data-emoji-picker]");
     const pickerSearch = picker.getByPlaceholder("Search emoji");
     await expect(pickerSearch).toBeVisible({ timeout: 15e3 });
     await pickerSearch.fill("thumbs up");
-    await picker.getByRole("gridcell", { name: "thumbs up" }).click();
+    const thumbsUp = picker.getByRole("gridcell", { name: /thumbs up/i }).first();
+    await expect(thumbsUp).toBeVisible({ timeout: 15e3 });
+    await thumbsUp.click();
     const reactionChip = row.getByRole("button", { name: /👍 1 reaction, including you/ });
     await expect(reactionChip).toBeVisible();
     await expect(reactionChip).toHaveAttribute("aria-pressed", "true");
     expect(page.url()).toBe(urlBeforeEdit);
-    await page.waitForTimeout(1500);
-    await page.reload();
-    const reloadedRow = page.locator(`#message-${messageId}`);
-    await expect(reloadedRow.getByText(editedBody)).toBeVisible();
-    await expect(
-      reloadedRow.getByRole("button", { name: /👍 1 reaction, including you/ })
-    ).toBeVisible();
+    await expect(async () => {
+      await page.reload();
+      const reloadedRow = page.locator(`#message-${messageId}`);
+      await expect(reloadedRow.getByText(editedBody)).toBeVisible();
+      await expect(reloadedRow.getByRole("button", { name: /👍 1 reaction, including you/ })).toBeVisible();
+    }).toPass({ timeout: 20_000 });
     const sumRes = await request.get(
       `/api/ai/thread-summary?threadId=${threadId}`,
       { headers: { ...HDR } }
