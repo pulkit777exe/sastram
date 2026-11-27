@@ -42,7 +42,7 @@ Thread-specific components:
 - PollDisplay, PollPanel (incl. market resolve)
 - BookmarkButton, SubscribeButton, InviteFriendButton, BountyButton, ForkButton (+ `ForkRelationCard`)
 - AttachmentItem, MessageActions, EditHistory (`edit-history.tsx`), EditThreadDialog
-- AccessManagementModal, AppealMessageModal
+- AccessManagementModal
 - VerifyNowButton
 - CodeRunner (sandboxed-iframe JS/TS execution; Python placeholder-only because Pyodide cannot meet `connect-src 'none'`)
 - RenderContent, ExternalLinkPreview, ThreadListFilter
