@@ -137,17 +137,45 @@ export default async function PublicThreadPage({ params }: Props) {
       </header>
 
       {softHidden ? (
-        <section className="mt-8 rounded-card border border-amber-200 bg-amber-50 p-5">
-          <h2 className="text-sm font-semibold uppercase tracking-wide text-amber-900">Under moderation review</h2>
+        <section className="mt-8 rounded-card border border-amber-200 bg-amber-50 p-5" aria-labelledby="moderation-review-heading">
+          <h2 id="moderation-review-heading" className="text-sm font-semibold uppercase tracking-wide text-amber-900">
+            Under moderation review
+          </h2>
           <p className="mt-3 text-sm leading-relaxed text-amber-900">
-            This public discussion has received reports and is temporarily limited from public view while moderators review it.
-            This does not mean the content has been removed for a violation.
+            This public discussion has received reports and is temporarily limited while it is reviewed. This does not mean the
+            content violated a policy.
           </p>
-          <p className="mt-2 text-xs text-amber-800">
-            Participants and moderators may still access the discussion in the signed-in app where permitted. If you need to
-            report an issue, use the in-app reporting or contact channels described in our{' '}
-            <Link href="/dmca" className="underline">takedown notice</Link>.
+          <p className="mt-3 text-sm leading-relaxed text-amber-900">
+            If you need to report a concern, signed-in users can report specific messages from the discussion view where
+            available. For copyright or takedown requests, see our{' '}
+            <Link href="/dmca" className="font-medium underline underline-offset-2">
+              Copyright &amp; Takedown Notice
+            </Link>
+            .
           </p>
+          <div className="mt-4 flex flex-wrap gap-3">
+            {session ? (
+              <Link
+                href={`/dashboard/threads/${thread.slug}`}
+                className="rounded-control bg-brand px-4 py-2 text-sm font-medium text-white"
+              >
+                Open in dashboard
+              </Link>
+            ) : (
+              <Link
+                href={`${ROUTES.LOGIN}?redirect=/dashboard/threads/${thread.slug}`}
+                className="rounded-control border border-amber-300 bg-white px-4 py-2 text-sm font-medium text-amber-900"
+              >
+                Sign in to view discussion
+              </Link>
+            )}
+            <Link
+              href="/dmca"
+              className="rounded-control border border-amber-300 bg-white px-4 py-2 text-sm font-medium text-amber-900"
+            >
+              View takedown notice
+            </Link>
+          </div>
         </section>
       ) : (
         <>

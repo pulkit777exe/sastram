@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
+import { getSession } from '@/modules/auth';
 import {
   getPendingReportCount,
   getPublicKnowledgeBySlug,
@@ -40,11 +41,71 @@ function formatDate(date: Date) {
 
 export default async function KnowledgePage({ params }: Props) {
   const { slug } = await params;
-  const page = await getPublicKnowledgeBySlug(slug);
+  const [page, session] = await Promise.all([getPublicKnowledgeBySlug(slug), getSession()]);
   if (!page) notFound();
 
   const pendingReports = await getPendingReportCount(page.thread.id);
-  if (shouldSoftHidePublicThread(pendingReports)) notFound();
+  const softHidden = shouldSoftHidePublicThread(pendingReports);
+
+  if (softHidden) {
+    return (
+      <main className="mx-auto w-full max-w-3xl px-4 py-10 md:px-6">
+        <nav className="mb-6 text-sm text-ink-3">
+          <Link href="/" className="hover:text-ink">Sastram</Link>
+          <span className="mx-2">/</span>
+          <span className="text-ink-2">Knowledge</span>
+        </nav>
+
+        <header className="space-y-3">
+          <span className="rounded-full border border-line bg-surface px-2.5 py-1 text-xs text-ink-3">
+            Under moderation review
+          </span>
+          <h1 className="font-serif-heading text-3xl leading-tight text-ink md:text-4xl">{page.thread.name}</h1>
+        </header>
+
+        <section className="mt-8 rounded-card border border-amber-200 bg-amber-50 p-5" aria-labelledby="moderation-review-heading">
+          <h2 id="moderation-review-heading" className="text-sm font-semibold uppercase tracking-wide text-amber-900">
+            Under moderation review
+          </h2>
+          <p className="mt-3 text-sm leading-relaxed text-amber-900">
+            This public knowledge page has received reports and is temporarily limited while it is reviewed. This does not mean
+            the content violated a policy.
+          </p>
+          <p className="mt-3 text-sm leading-relaxed text-amber-900">
+            If you need to report a concern, signed-in users can report specific messages from the discussion view where
+            available. For copyright or takedown requests, see our{' '}
+            <Link href="/dmca" className="font-medium underline underline-offset-2">
+              Copyright &amp; Takedown Notice
+            </Link>
+            .
+          </p>
+          <div className="mt-4 flex flex-wrap gap-3">
+            {session ? (
+              <Link
+                href={`/dashboard/threads/${page.thread.slug}`}
+                className="rounded-control bg-brand px-4 py-2 text-sm font-medium text-white"
+              >
+                Open in dashboard
+              </Link>
+            ) : (
+              <Link
+                href={`${ROUTES.LOGIN}?redirect=/dashboard/threads/${page.thread.slug}`}
+                className="rounded-control border border-amber-300 bg-white px-4 py-2 text-sm font-medium text-amber-900"
+              >
+                Sign in to view discussion
+              </Link>
+            )}
+            <Link
+              href="/dmca"
+              className="rounded-control border border-amber-300 bg-white px-4 py-2 text-sm font-medium text-amber-900"
+            >
+              View takedown notice
+            </Link>
+          </div>
+        </section>
+      </main>
+    );
+  }
 
   const thread = page.thread as typeof page.thread & { isOutdated?: boolean | null; verifiedBy?: string | null };
   const claimRows = await prisma.claim.findMany({
