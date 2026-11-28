@@ -420,6 +420,8 @@ modules/{feature}/
 
 **Visibility rule (private/restricted threads):** creator OR accepted `ThreadInvitation` OR global MODERATOR/ADMIN. Public threads are readable by anyone; writes still require a session.
 
+**Moderation/report role boundaries:** **My Reports** is reporter-owned. Report review queue, report context, and report resolution require **MODERATOR+ADMIN**. Moderation rules/config, admin health, and SLA require **ADMIN** only. The admin dashboard UI is currently **ADMIN** only unless moderator UI is added.
+
 ```typescript
 // Correct pattern (every action/route):
 const session = await requireSession();

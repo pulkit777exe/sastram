@@ -61,6 +61,8 @@ schema or code yet. Do not treat a planned term as shipped behavior.
 | **Appeal** | A *User*'s request to reverse a moderation action. Has a status (pending, approved, rejected). | Review request |
 | **Appeal Vote** | A jury vote on an *Appeal* — 3 random MODERATORs, 2/3 majority decides. Stored as `AppealVote`. | Jury vote |
 
+> **Role boundaries (moderation/report):** **My Reports** is reporter-owned (a user sees only their own reports). Report review queue, report context, and report resolution are **MODERATOR+ADMIN**. Moderation rules/config, admin health, and SLA surfaces are **ADMIN** only. The admin dashboard UI is currently **ADMIN** only unless moderator UI is added.
+
 ## Knowledge & engagement
 
 | Term | Definition | Aliases to avoid |
