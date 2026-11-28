@@ -73,4 +73,83 @@ describe('public knowledge routes', () => {
       )
     ).to.equal(false);
   });
+
+  it('counts distinct pending reporters and excludes null reporterId', async () => {
+    let capturedArgs: unknown;
+    restore = installFakePrisma({
+      'report.groupBy': async (args: unknown) => {
+        capturedArgs = args;
+        return [{ reporterId: 'user-1' }, { reporterId: 'user-2' }];
+      },
+    });
+    const { getPendingDistinctReporterCount } = await import('@/lib/public-content/thread');
+    const count = await getPendingDistinctReporterCount('thread-distinct-1');
+
+    expect(count).to.equal(2);
+    expect(capturedArgs).to.deep.equal({
+      by: ['reporterId'],
+      where: {
+        status: 'PENDING',
+        reporterId: { not: null },
+        message: { threadId: 'thread-distinct-1' },
+      },
+    });
+  });
+
+  it('does not escalate when the same reporter has multiple pending reports', async () => {
+    restore = installFakePrisma({
+      // groupBy by reporterId collapses same-reporter reports into one group.
+      'report.groupBy': async () => [{ reporterId: 'user-1' }],
+    });
+    const { getPendingDistinctReporterCount, shouldSoftHidePublicThread } = await import(
+      '@/lib/public-content/thread'
+    );
+    const count = await getPendingDistinctReporterCount('thread-same-reporter');
+
+    expect(count).to.equal(1);
+    expect(shouldSoftHidePublicThread(count)).to.equal(false);
+  });
+
+  it('escalates when two distinct reporters have pending reports', async () => {
+    restore = installFakePrisma({
+      'report.groupBy': async () => [{ reporterId: 'user-1' }, { reporterId: 'user-2' }],
+    });
+    const { getPendingDistinctReporterCount, shouldSoftHidePublicThread } = await import(
+      '@/lib/public-content/thread'
+    );
+    const count = await getPendingDistinctReporterCount('thread-two-reporters');
+
+    expect(count).to.equal(2);
+    expect(shouldSoftHidePublicThread(count)).to.equal(true);
+  });
+
+  it('ignores resolved reports and excludes null reporters in batch counts', async () => {
+    const { prisma } = await import('@/lib/infrastructure/prisma');
+    const originalQueryRaw = (prisma as unknown as { $queryRaw: unknown }).$queryRaw;
+    let capturedStrings: unknown;
+    let capturedValues: unknown[] = [];
+    (prisma as unknown as { $queryRaw: unknown }).$queryRaw = async (
+      strings: TemplateStringsArray,
+      ...values: unknown[]
+    ) => {
+      capturedStrings = Array.from(strings);
+      capturedValues = values;
+      return [{ threadId: 'thread-batch-1', count: 2 }];
+    };
+
+    try {
+      const { getPendingDistinctReporterCountsByThreadIds } = await import('@/lib/public-content/thread');
+      const counts = await getPendingDistinctReporterCountsByThreadIds(['thread-batch-1', 'thread-batch-2']);
+
+      expect(counts.get('thread-batch-1')).to.equal(2);
+      expect(counts.get('thread-batch-2')).to.equal(undefined);
+      const sql = (capturedStrings as string[]).join('?');
+      expect(sql).to.include('COUNT(DISTINCT r."reporterId")');
+      expect(sql).to.include("r.\"status\" = 'PENDING'");
+      expect(sql).to.include('r."reporterId" IS NOT NULL');
+      expect(capturedValues).to.have.length.greaterThan(0);
+    } finally {
+      (prisma as unknown as { $queryRaw: unknown }).$queryRaw = originalQueryRaw;
+    }
+  });
 });

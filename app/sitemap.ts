@@ -1,7 +1,11 @@
 import type { MetadataRoute } from 'next';
 import { prisma } from '@/lib/infrastructure/prisma';
 import { logger } from '@/lib/infrastructure/logger';
-import { shouldNoIndexThread } from '@/lib/public-content/thread';
+import {
+  getPendingDistinctReporterCountsByThreadIds,
+  shouldNoIndexThread,
+  shouldSoftHidePublicThread,
+} from '@/lib/public-content/thread';
 
 const PAGE_SIZE = 1000;
 
@@ -61,6 +65,7 @@ export default async function sitemap(props: {
       const threads = await prisma.thread.findMany({
         where: { visibility: 'PUBLIC', deletedAt: null },
         select: {
+          id: true,
           slug: true,
           updatedAt: true,
           aiSummary: true,
@@ -71,22 +76,27 @@ export default async function sitemap(props: {
               messages: { where: { deletedAt: null } },
             },
           },
-          messages: { where: { reports: { some: { status: 'PENDING' } } }, select: { id: true }, take: 1 },
         },
         orderBy: { updatedAt: 'desc' },
         skip: page * PAGE_SIZE,
         take: PAGE_SIZE,
       });
+      const pendingDistinctReportersByThreadId = await getPendingDistinctReporterCountsByThreadIds(
+        threads.map((t) => t.id)
+      );
       return threads
-        .filter((t) => !shouldNoIndexThread(
-          {
-            verifiedAt: t.verifiedAt,
-            resolutionScore: t.resolutionScore,
-            aiSummary: t.aiSummary,
-            _count: { messages: t._count.messages },
-          } as never,
-          t.messages.length
-        ))
+        .filter(
+          (t) =>
+            !shouldNoIndexThread(
+              {
+                verifiedAt: t.verifiedAt,
+                resolutionScore: t.resolutionScore,
+                aiSummary: t.aiSummary,
+                _count: { messages: t._count.messages },
+              },
+              pendingDistinctReportersByThreadId.get(t.id) ?? 0
+            )
+        )
         .map((t) => ({
           url: `${base}/q/${t.slug}`,
           lastModified: t.updatedAt,
@@ -103,8 +113,8 @@ export default async function sitemap(props: {
           updatedAt: true,
           thread: {
             select: {
+              id: true,
               slug: true,
-              messages: { where: { reports: { some: { status: 'PENDING' } } }, select: { id: true }, take: 1 },
             },
           },
         },
@@ -112,8 +122,11 @@ export default async function sitemap(props: {
         skip: page * PAGE_SIZE,
         take: PAGE_SIZE,
       });
+      const pendingDistinctReportersByThreadId = await getPendingDistinctReporterCountsByThreadIds(
+        pages.map((p) => p.thread.id)
+      );
       return pages
-        .filter((p) => p.thread.messages.length < 2)
+        .filter((p) => !shouldSoftHidePublicThread(pendingDistinctReportersByThreadId.get(p.thread.id) ?? 0))
         .map((p) => ({
           url: `${base}/k/${p.thread.slug}`,
           lastModified: p.updatedAt,

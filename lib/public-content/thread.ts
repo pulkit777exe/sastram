@@ -1,3 +1,4 @@
+import { Prisma } from '@prisma/client';
 import { prisma } from '@/lib/infrastructure/prisma';
 import { cache } from 'react';
 
@@ -179,17 +180,47 @@ export const getPublicKnowledgeBySlug = cache(async (slug: string) => {
 export const PUBLIC_REPORT_NOINDEX_THRESHOLD = 1;
 export const PUBLIC_REPORT_SOFT_HIDE_THRESHOLD = 2;
 
-export async function getPendingReportCount(threadId: string): Promise<number> {
-  return prisma.report.count({
-    where: { status: 'PENDING', message: { threadId } },
+/**
+ * Counts distinct pending reporters for a thread. Reports with a null
+ * reporterId are excluded because they cannot be attributed to a distinct
+ * user; this keeps anonymous/null-reporter records from escalating
+ * suppression on their own.
+ */
+export const getPendingDistinctReporterCount = cache(async (threadId: string): Promise<number> => {
+  const groups = await prisma.report.groupBy({
+    by: ['reporterId'],
+    where: {
+      status: 'PENDING',
+      reporterId: { not: null },
+      message: { threadId },
+    },
   });
+  return groups.length;
+});
+
+export async function getPendingDistinctReporterCountsByThreadIds(
+  threadIds: string[]
+): Promise<Map<string, number>> {
+  if (threadIds.length === 0) return new Map();
+
+  const rows = await prisma.$queryRaw<Array<{ threadId: string; count: number | bigint }>>`
+    SELECT m."threadId" AS "threadId", COUNT(DISTINCT r."reporterId")::int AS "count"
+    FROM "reports" r
+    INNER JOIN "messages" m ON m."id" = r."messageId"
+    WHERE r."status" = 'PENDING'
+      AND r."reporterId" IS NOT NULL
+      AND m."threadId" IN (${Prisma.join(threadIds)})
+    GROUP BY m."threadId"
+  `;
+
+  return new Map(rows.map((row) => [row.threadId, Number(row.count)]));
 }
 
 export function shouldNoIndexThread(
   thread: Pick<PublicThread, 'verifiedAt' | 'resolutionScore' | 'aiSummary' | '_count'>,
-  pendingReports: number
+  pendingDistinctReporters: number
 ): boolean {
-  if (pendingReports >= PUBLIC_REPORT_NOINDEX_THRESHOLD) return true;
+  if (pendingDistinctReporters >= PUBLIC_REPORT_NOINDEX_THRESHOLD) return true;
   const hasQualityContent = Boolean(thread.aiSummary?.trim()) || thread._count.messages >= 2;
   if (!hasQualityContent) return true;
   const isResolved = thread.verifiedAt != null || (thread.resolutionScore ?? 0) > 70;
@@ -197,6 +228,6 @@ export function shouldNoIndexThread(
   return false;
 }
 
-export function shouldSoftHidePublicThread(pendingReports: number): boolean {
-  return pendingReports >= PUBLIC_REPORT_SOFT_HIDE_THRESHOLD;
+export function shouldSoftHidePublicThread(pendingDistinctReporters: number): boolean {
+  return pendingDistinctReporters >= PUBLIC_REPORT_SOFT_HIDE_THRESHOLD;
 }

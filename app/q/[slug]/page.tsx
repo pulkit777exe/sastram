@@ -3,7 +3,7 @@ import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { getSession } from '@/modules/auth';
 import {
-  getPendingReportCount,
+  getPendingDistinctReporterCount,
   getPublicThreadBySlug,
   getPublicThreadMessages,
   shouldNoIndexThread,
@@ -22,9 +22,9 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { slug } = await params;
   const thread = await getPublicThreadBySlug(slug);
   if (!thread) return {};
-  const pendingReports = await getPendingReportCount(thread.id);
-  const softHidden = shouldSoftHidePublicThread(pendingReports);
-  const noindex = shouldNoIndexThread(thread, pendingReports);
+  const pendingDistinctReporters = await getPendingDistinctReporterCount(thread.id);
+  const softHidden = shouldSoftHidePublicThread(pendingDistinctReporters);
+  const noindex = shouldNoIndexThread(thread, pendingDistinctReporters);
   const title = thread.name;
   const description = softHidden
     ? `This public discussion is under moderation review on Sastram.`
@@ -49,9 +49,9 @@ export default async function PublicThreadPage({ params }: Props) {
   const { slug } = await params;
   const [thread, session] = await Promise.all([getPublicThreadBySlug(slug), getSession()]);
   if (!thread) notFound();
-  const pendingReports = await getPendingReportCount(thread.id);
-  const softHidden = shouldSoftHidePublicThread(pendingReports);
-  const noindex = shouldNoIndexThread(thread, pendingReports);
+  const pendingDistinctReporters = await getPendingDistinctReporterCount(thread.id);
+  const softHidden = shouldSoftHidePublicThread(pendingDistinctReporters);
+  const noindex = shouldNoIndexThread(thread, pendingDistinctReporters);
   const messages = softHidden ? [] : await getPublicThreadMessages(thread.id, 50);
   const publicClaims: PublicClaimSummary[] = messages.flatMap((m) =>
     (m.claims ?? []).map((c) => ({

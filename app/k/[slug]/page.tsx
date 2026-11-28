@@ -3,7 +3,7 @@ import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { getSession } from '@/modules/auth';
 import {
-  getPendingReportCount,
+  getPendingDistinctReporterCount,
   getPublicKnowledgeBySlug,
   shouldSoftHidePublicThread,
 } from '@/lib/public-content/thread';
@@ -19,8 +19,8 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { slug } = await params;
   const page = await getPublicKnowledgeBySlug(slug);
   if (!page) return {};
-  const pendingReports = await getPendingReportCount(page.thread.id);
-  if (shouldSoftHidePublicThread(pendingReports)) return { robots: { index: false, follow: false } };
+  const pendingDistinctReporters = await getPendingDistinctReporterCount(page.thread.id);
+  if (shouldSoftHidePublicThread(pendingDistinctReporters)) return { robots: { index: false, follow: false } };
   const siteUrl = process.env.NEXT_PUBLIC_APP_URL ?? 'http://localhost:3000';
   const url = `${siteUrl}/k/${page.thread.slug}`;
   const description =
@@ -44,8 +44,8 @@ export default async function KnowledgePage({ params }: Props) {
   const [page, session] = await Promise.all([getPublicKnowledgeBySlug(slug), getSession()]);
   if (!page) notFound();
 
-  const pendingReports = await getPendingReportCount(page.thread.id);
-  const softHidden = shouldSoftHidePublicThread(pendingReports);
+  const pendingDistinctReporters = await getPendingDistinctReporterCount(page.thread.id);
+  const softHidden = shouldSoftHidePublicThread(pendingDistinctReporters);
 
   if (softHidden) {
     return (
