@@ -7,7 +7,7 @@ import { z } from 'zod';
 import { REPORT_STATUS, REPORT_CATEGORY_LABELS } from '@/lib/config/constants';
 import { createReportSchema, updateReportStatusSchema, resolveReportSchema, myReportsFiltersSchema } from './schemas';
 import { dispatch } from '@/modules/notifications/dispatcher';
-import { requireRole, requireModerationRole } from '@/modules/policy';
+import { requireModerationRole } from '@/modules/policy';
 import { recordActivity } from '@/modules/activity/repository';
 import { revalidatePath } from 'next/cache';
 import { ROUTES } from '@/lib/config/routes';
@@ -509,7 +509,7 @@ export async function getReportWithContext(reportId: string) {
   }
 
   try {
-    await requireRole(['ADMIN']);
+    await requireModerationRole();
 
     const report = await fetchReportWithRelations(parsed.data.reportId);
 
