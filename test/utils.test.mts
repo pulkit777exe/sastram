@@ -37,6 +37,7 @@ describe('Real Utilities', () => {
       expect(rateLimitConfig).to.have.property('upload');
       expect(rateLimitConfig).to.have.property('message');
       expect(rateLimitConfig).to.have.property('newsletter');
+      expect(rateLimitConfig).to.have.property('report');
     });
 
     it('should have reasonable auth limits', () => {

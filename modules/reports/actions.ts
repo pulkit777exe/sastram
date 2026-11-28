@@ -17,6 +17,7 @@ import { actionSuccess, actionFailure, withValidation } from '@/lib/utils/server
 import { AppError } from '@/lib/utils/errors';
 import type { ActionErrorCode } from '@/lib/utils/server-action';
 import { resolveReport as resolveReportService } from './service';
+import { rateLimit } from '@/lib/services/rate-limit';
 import type { MyReportListItem } from './types';
 
 
@@ -196,6 +197,10 @@ export async function createReport(data: { messageId: string; category: string; 
 
   try {
     const session = await requireSession();
+    const rl = await rateLimit({ key: `report:${session.user.id}`, type: 'report' });
+    if (!rl.success) {
+      return actionFailure('RATE_LIMITED', 'Too many reports. Please try again later.');
+    }
     const fetched = await validateAndFetchReportContext(messageId, session.user.id, session.user.role);
     if ('error' in fetched) return fetched.error;
 

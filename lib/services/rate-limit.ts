@@ -11,6 +11,7 @@ export const rateLimitConfig = {
   upload: { points: 10, duration: 3600 },
   message: { points: 20, duration: 60 },
   newsletter: { points: 3, duration: 86400 },
+  report: { points: 5, duration: 900 },
 } as const;
 
 export type RateLimitBucket = keyof typeof rateLimitConfig;

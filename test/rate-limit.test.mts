@@ -16,11 +16,14 @@ describe('Rate Limiting Service', () => {
       expect(rateLimitConfig).to.have.property('upload');
       expect(rateLimitConfig).to.have.property('message');
       expect(rateLimitConfig).to.have.property('newsletter');
+      expect(rateLimitConfig).to.have.property('report');
     });
 
     it('should have reasonable limits for each bucket', () => {
       expect(rateLimitConfig.auth.points).to.be.lessThan(rateLimitConfig.api.points);
       expect(rateLimitConfig.message.points).to.be.lessThan(rateLimitConfig.api.points);
+      expect(rateLimitConfig.report.points).to.be.at.most(10);
+      expect(rateLimitConfig.report.duration).to.be.at.least(300);
     });
   });
 
