@@ -6,7 +6,7 @@ import { getTagBySlug, getTagCredibilitySummary, getThreadsByTag } from '@/modul
 import { TopicGrid } from '@/components/dashboard/topic-grid';
 import { Button } from '@/components/ui/button';
 
-export default async function TagDetailPage({ params }: { params: { slug: string } }) {
+export default async function TagDetailPage({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
   const session = await getSession();
   if (!session) return null;

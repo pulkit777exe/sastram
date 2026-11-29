@@ -1,4 +1,4 @@
-import { notFound } from 'next/navigation';
+import { notFound, redirect } from 'next/navigation';
 import Link from 'next/link';
 import { getSession } from '@/modules/auth';
 import { getCollection } from '@/modules/collections/repository';
@@ -8,11 +8,12 @@ import { Badge } from '@/components/ui/badge';
 import { DetailCard } from '@/components/ui/detail-card';
 import { CollectionItemsList } from '@/components/collections/CollectionItemsList';
 import { ThreadDetailsPanel } from '@/components/thread/thread-details-panel';
+import { ROUTES } from '@/lib/config/routes';
 
 export default async function CollectionDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const session = await getSession();
-  if (!session) return <div className="p-8">Please log in</div>;
+  if (!session) redirect(ROUTES.LOGIN);
 
   const collection = await getCollection(id, session.user.id, { take: 51, viewerRole: session.user.role });
   if (!collection) notFound();
@@ -64,9 +65,9 @@ export default async function CollectionDetailPage({ params }: { params: Promise
                   </div>
                   <div className="flex flex-wrap items-center gap-1.5 shrink-0">
                     <Button variant="outline" size="sm" className="h-8 gap-1.5" asChild>
-                      <Link href={`/dashboard/collections/${collection.id}/export`}>
+                      <a href={`/api/collections/${collection.id}/export`}>
                         <Download size={14} /> Export
-                      </Link>
+                      </a>
                     </Button>
                     <Button variant="ghost" size="sm" className="h-8 gap-1.5" asChild>
                       <Link href="/dashboard/threads">
@@ -133,9 +134,9 @@ export default async function CollectionDetailPage({ params }: { params: Promise
             <p className="text-xs font-medium text-ink">Quick actions</p>
             <div className="flex flex-col gap-1.5">
               <Button variant="ghost" size="sm" className="justify-start h-8 gap-1.5" asChild>
-                <Link href={`/dashboard/collections/${collection.id}/export`}>
+                <a href={`/api/collections/${collection.id}/export`}>
                   <Download size={14} /> Export collection
-                </Link>
+                </a>
               </Button>
               <Button variant="ghost" size="sm" className="justify-start h-8 gap-1.5" asChild>
                 <Link href="/dashboard/threads">

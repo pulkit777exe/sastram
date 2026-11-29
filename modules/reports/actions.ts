@@ -220,6 +220,7 @@ export async function createReport(data: { messageId: string; category: string; 
     });
     revalidatePath(ROUTES.ADMIN_MODERATION);
     revalidatePath(ROUTES.ADMIN_REPORTS);
+    revalidatePath(ROUTES.DASHBOARD_REPORTS);
     revalidatePath(`/q/${fetched.message.thread.slug}`);
     revalidatePath(`/k/${fetched.message.thread.slug}`);
 
@@ -435,7 +436,7 @@ async function fetchReportWithRelations(reportId: string) {
 
 async function fetchReportContext(report: NonNullable<Awaited<ReturnType<typeof fetchReportWithRelations>>>, reportId: string) {
   const senderId = report.message.senderId!;
-  const [surroundingMessages, violationHistory, similarReports, userReportCount] = await Promise.all([
+  const [surroundingMessages, violationHistory, similarReports, userReportCount, reporterTotalReports] = await Promise.all([
     prisma.message.findMany({
       where: {
         threadId: report.message.thread.id,
@@ -460,6 +461,7 @@ async function fetchReportContext(report: NonNullable<Awaited<ReturnType<typeof 
       select: { id: true, category: true, status: true, createdAt: true },
     }),
     prisma.report.count({ where: { message: { senderId }, status: 'RESOLVED' } }),
+    report.reporterId ? prisma.report.count({ where: { reporterId: report.reporterId } }) : Promise.resolve(0),
   ]);
   // Ban total without a second same-table query: the 5-row history is exact
   // unless capped (5+ bans — only then pay for the count).
@@ -467,7 +469,7 @@ async function fetchReportContext(report: NonNullable<Awaited<ReturnType<typeof 
     violationHistory.length < 5
       ? violationHistory.length
       : await prisma.userBan.count({ where: { userId: senderId } });
-  return [surroundingMessages, violationHistory, similarReports, userBanCount, userReportCount] as const;
+  return [surroundingMessages, violationHistory, similarReports, userBanCount, userReportCount, reporterTotalReports] as const;
 }
 
 function calculateTrustScore(accountAgeDays: number, banCount: number, reportCount: number): number {
@@ -517,7 +519,7 @@ export async function getReportWithContext(reportId: string) {
       return actionFailure('NOT_FOUND', 'Report not found');
     }
 
-    const [surroundingMessages, violationHistory, similarReports, userBanCount, userReportCount] =
+    const [surroundingMessages, violationHistory, similarReports, userBanCount, userReportCount, reporterTotalReports] =
       await fetchReportContext(report, parsed.data.reportId);
 
     const resolver = report.resolvedBy
@@ -548,7 +550,7 @@ export async function getReportWithContext(reportId: string) {
             name: report.reporter.name,
             email: report.reporter.email,
             createdAt: report.reporter.createdAt,
-            totalReports: 0,
+            totalReports: reporterTotalReports,
           }
         : null,
       reportedUserProfile: {
@@ -606,6 +608,7 @@ export async function updateReportStatusAction(reportId: string, status: 'RESOLV
     });
     revalidatePath(ROUTES.ADMIN_MODERATION);
     revalidatePath(ROUTES.ADMIN_REPORTS);
+    revalidatePath(ROUTES.DASHBOARD_REPORTS);
     if (report?.message.thread.slug) {
       revalidatePath(`/q/${report.message.thread.slug}`);
       revalidatePath(`/k/${report.message.thread.slug}`);
@@ -647,6 +650,7 @@ export async function resolveReport(data: {
 
     revalidatePath(ROUTES.ADMIN_MODERATION);
     revalidatePath(ROUTES.ADMIN_REPORTS);
+    revalidatePath(ROUTES.DASHBOARD_REPORTS);
     if (target?.message.thread.slug) {
       revalidatePath(`/q/${target.message.thread.slug}`);
       revalidatePath(`/k/${target.message.thread.slug}`);
