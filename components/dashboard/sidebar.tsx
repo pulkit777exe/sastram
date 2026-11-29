@@ -190,7 +190,7 @@ export function Sidebar({
         {!effectiveCollapsed && !mobile && (
           <div className="flex items-center gap-2">
             <ThemeToggle />
-            <Button variant="ghost" size="icon" onClick={toggleCollapse}>
+            <Button variant="ghost" size="icon" aria-label="Collapse sidebar" onClick={toggleCollapse}>
               <AnimatedIcon icon={PanelLeftClose} size={18} animateOnHover />
             </Button>
           </div>
@@ -317,7 +317,7 @@ export function Sidebar({
           </div>
         ) : (
           <div className="flex justify-center">
-            <Button variant="ghost" size="icon" onClick={toggleCollapse}>
+            <Button variant="ghost" size="icon" aria-label="Expand sidebar" onClick={toggleCollapse}>
               <AnimatedIcon icon={PanelLeftOpen} size={18} animateOnHover />
             </Button>
           </div>

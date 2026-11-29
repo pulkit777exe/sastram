@@ -243,6 +243,7 @@ export function SettingsForm({ user }: SettingsFormProps) {
                     type="button"
                     variant="destructive"
                     size="icon"
+                    aria-label="Remove banner image"
                     onClick={() => setBannerUrl('')}
                     className="absolute top-2 right-2"
                   >

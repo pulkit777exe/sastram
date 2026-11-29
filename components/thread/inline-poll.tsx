@@ -96,15 +96,16 @@ export function InlinePoll({ threadId, canManagePoll: _canManagePoll, onPollCrea
     <div className="space-y-4 p-4 bg-surface rounded-control shadow-linear-lg border border-line">
       <div className="flex items-center justify-between">
         <h3 className="text-lg font-semibold text-ink">Create a Poll</h3>
-        <Button variant="ghost" size="icon" onClick={() => onToggle(false)}>
+        <Button variant="ghost" size="icon" aria-label="Close poll creator" onClick={() => onToggle(false)}>
           <X className="h-4 w-4" />
         </Button>
       </div>
       
       <div className="space-y-4">
         <div className="space-y-2">
-          <Label className="text-sm font-medium">Question</Label>
+          <Label htmlFor="inline-poll-question" className="text-sm font-medium">Question</Label>
           <Input 
+            id="inline-poll-question"
             value={question} 
             onChange={(e) => setQuestion(e.target.value)} 
             placeholder="Enter your poll question"
@@ -119,11 +120,13 @@ export function InlinePoll({ threadId, canManagePoll: _canManagePoll, onPollCrea
                 value={option}
                 onChange={(e) => handleOptionChange(index, e.target.value)}
                 placeholder={`Option ${index + 1}`}
+                aria-label={`Option ${index + 1}`}
               />
               {index >= MIN_OPTIONS && (
                 <Button
                   variant="ghost"
                   size="icon"
+                  aria-label={`Remove option ${index + 1}`}
                   onClick={() => handleRemoveOption(index)}
                 >
                   <X className="h-4 w-4" />
@@ -146,8 +149,9 @@ export function InlinePoll({ threadId, canManagePoll: _canManagePoll, onPollCrea
         </div>
         
         <div className="space-y-2">
-          <Label className="text-sm font-medium">Poll expires at (optional)</Label>
+          <Label htmlFor="inline-poll-expires-at" className="text-sm font-medium">Poll expires at (optional)</Label>
           <Input
+            id="inline-poll-expires-at"
             type="datetime-local"
             value={expiresAt}
             onChange={(e) => setExpiresAt(e.target.value)}

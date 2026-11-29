@@ -92,6 +92,7 @@ export function BannedUsersList({ bans }: BannedUsersListProps) {
           <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
           <Input
             placeholder="Search user or reason"
+            aria-label="Search banned users"
             className="pl-9 bg-muted border-line"
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}

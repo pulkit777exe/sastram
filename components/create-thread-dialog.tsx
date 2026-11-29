@@ -190,6 +190,7 @@ export function CreateThreadDialog() {
                 <Button
                   variant="ghost"
                   size="icon"
+                  aria-label="Dismiss similar threads"
                   onClick={() => setDismissed(true)}
                 >
                   <X className="h-3.5 w-3.5" />
@@ -224,10 +225,10 @@ export function CreateThreadDialog() {
 
           <div className="border rounded-control p-3 space-y-3 bg-muted/30">
             <Label className="text-sm font-medium">Poll (optional)</Label>
-            <Input name="pollQuestion" placeholder="Poll question" />
-            <Textarea name="pollOptions" placeholder="Option 1&#10;Option 2" className="font-mono text-sm" />
+            <Input name="pollQuestion" placeholder="Poll question" aria-label="Poll question" />
+            <Textarea name="pollOptions" placeholder="Option 1&#10;Option 2" className="font-mono text-sm" aria-label="Poll options, one per line" />
             <p className="text-xs text-muted-foreground">One option per line, at least 2.</p>
-            <Input name="pollExpiresAt" type="datetime-local" />
+            <Input name="pollExpiresAt" type="datetime-local" aria-label="Poll expiration date and time" />
           </div>
           <Button type="submit" className="w-full" disabled={isPending}>
             {isPending ? 'Creating...' : 'Publish thread'}

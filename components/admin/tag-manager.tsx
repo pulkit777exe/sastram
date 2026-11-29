@@ -159,6 +159,7 @@ export function TagManager({ tags: initialTags, total, totalPages, currentPage, 
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
             <Input
               placeholder="Search tags..."
+              aria-label="Search tags"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               className="pl-9 h-9 text-sm"

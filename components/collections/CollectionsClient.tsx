@@ -149,9 +149,9 @@ export function CollectionsClient({ initial }: { initial: Collection[] }) {
               </Link>
               <div className="flex items-center justify-between px-4 py-3 border-t border-line bg-canvas/50">
                 <span className="text-xs font-medium text-ink-2">{c._count.items === 0 ? 'Empty' : c._count.items === 1 ? '1 item' : `${c._count.items} items`}</span>
-                <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
+                <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity">
                   <Button variant="ghost" size="sm" className="h-7 w-7 p-0" asChild><a href={`/api/collections/${c.id}/export`} aria-label={`Export ${c.title}`}><Download size={14}/></a></Button>
-                  <Button variant="ghost" size="sm" className="h-7 w-7 p-0 hover:text-destructive" onClick={() => handleDelete(c.id, c.title)}><Trash2 size={14}/></Button>
+                  <Button variant="ghost" size="sm" className="h-7 w-7 p-0 hover:text-destructive" aria-label={`Delete ${c.title}`} onClick={() => handleDelete(c.id, c.title)}><Trash2 size={14}/></Button>
                 </div>
               </div>
             </div>

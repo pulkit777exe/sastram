@@ -146,6 +146,7 @@ export function ThreadTagsManager({
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder="Search tags…"
+              aria-label="Search tags"
               autoFocus
               className="w-full rounded-control border border-line bg-field px-2 py-1.5 text-xs focus:outline-none focus:border-line-strong mb-1.5"
             />

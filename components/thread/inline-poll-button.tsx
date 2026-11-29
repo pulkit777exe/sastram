@@ -14,6 +14,7 @@ export function InlinePollButton({ onClick, disabled }: InlinePollButtonProps) {
       variant="ghost"
       size="icon"
       className="h-8 w-8"
+      aria-label="Add poll"
       onClick={onClick}
       disabled={disabled}
     >

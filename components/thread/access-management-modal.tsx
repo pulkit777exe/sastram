@@ -129,8 +129,9 @@ export function ThreadAccessModal({
                     type="button"
                     variant="ghost"
                     size="icon"
+                    aria-label={`Revoke invitation for ${invitation.email}`}
                     disabled={isRevoking}
-                    className="text-muted-foreground hover:text-destructive hover:bg-destructive/10 opacity-0 group-hover:opacity-100 transition-opacity"
+                    className="text-muted-foreground hover:text-destructive hover:bg-destructive/10 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 transition-opacity"
                     onClick={() => handleRevoke(invitation.id)}
                   >
                     {isRevoking ? <Loader2 size={14} className="animate-spin" /> : <Trash2 size={14} />}

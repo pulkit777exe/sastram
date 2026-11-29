@@ -189,9 +189,9 @@ export function SaiSearchLayout({
           {depth > 0 && <CornerDownRight size={11} className="shrink-0 text-ink-3" />}
           <span className="truncate block flex-1">{truncateHistoryLabel(item.title, item.query)}</span>
         </Button>
-        <span className="absolute right-2 top-1/2 -translate-y-1/2 flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
+        <span className="absolute right-2 top-1/2 -translate-y-1/2 flex items-center gap-1 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity">
           {!isPendingDelete && <span className="text-xs text-ink-3 pointer-events-none">{item.sourceCount} src</span>}
-          <span className="hidden group-hover:block">
+          <span className="hidden group-hover:block group-focus-within:block">
             <CollectionSaveButton sessionId={item.id} />
           </span>
           <Button type="button"

@@ -123,6 +123,7 @@ function VideoPlayer({ file }: { file: Attachment }) {
           <Button
             variant="ghost"
             size="icon"
+            aria-label={isMuted ? 'Unmute video' : 'Mute video'}
             onClick={toggleMute}
             className="p-1.5 rounded-full bg-foreground/20 text-white hover:bg-foreground/30"
           >
@@ -136,6 +137,7 @@ function VideoPlayer({ file }: { file: Attachment }) {
           </span>
           <Button
             size="icon"
+            aria-label={isPlaying ? 'Pause video' : 'Play video'}
             className="p-2 rounded-full bg-brand text-primary-foreground shadow-card hover:scale-105 transition-transform"
           >
             {isPlaying ? <Pause size={12} fill="currentColor" /> : <Play size={12} fill="currentColor" />}
