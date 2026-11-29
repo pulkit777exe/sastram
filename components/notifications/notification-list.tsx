@@ -276,7 +276,10 @@ export function NotificationList({ notifications: initial }: NotificationListPro
                           </div>
                         </div>
                         {!notification.isRead && (
-                          <div className="mt-2 w-2 h-2 rounded-full bg-brand shrink-0" />
+                          <>
+                            <span className="sr-only">Unread notification</span>
+                            <div className="mt-2 w-2 h-2 rounded-full bg-brand shrink-0" aria-hidden="true" />
+                          </>
                         )}
                       </Button>
                       {canSave && (
@@ -294,13 +297,13 @@ export function NotificationList({ notifications: initial }: NotificationListPro
       </div>
 
       {hasMore && (
-        <div ref={sentinelRef} className="h-8 flex items-center justify-center">
+        <div ref={sentinelRef} className="h-8 flex items-center justify-center" role="status" aria-live="polite">
           {isLoadingMore && <span className="text-xs text-ink-3">Loading more...</span>}
         </div>
       )}
 
       {!hasMore && notifications.length > 20 && (
-        <div className="text-center text-xs text-ink-3 py-2">No more notifications</div>
+        <div className="text-center text-xs text-ink-3 py-2" role="status" aria-live="polite">No more notifications</div>
       )}
     </div>
   );

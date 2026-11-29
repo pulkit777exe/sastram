@@ -94,8 +94,8 @@ export default async function NotificationsPage() {
 
   if (!session?.user) {
     return (
-      <div className="flex h-[50vh] flex-col items-center justify-center gap-4 text-muted-foreground">
-        <Bell size={48} className="text-foreground" />
+      <div className="flex h-[50vh] flex-col items-center justify-center gap-4 text-ink-3">
+        <Bell size={48} className="text-ink-3" aria-hidden="true" />
         <p>Please log in to view your notifications.</p>
       </div>
     );
