@@ -123,7 +123,7 @@ async function dispatchResolutionNotifications(
       category: 'SYSTEM',
       title: 'Report Updated',
       message: getReporterMessage(action),
-      data: { reportId: report.id },
+      data: { reportId: report.id, linkUrl: ROUTES.DASHBOARD_REPORTS },
     });
   }
 }
