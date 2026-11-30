@@ -52,14 +52,16 @@ export default function DmcaPage() {
             <p className="text-muted-foreground leading-relaxed">
               Reports are reviewed by moderators/administrators according to available tools and policies. We may restrict
               visibility, remove content, or take account actions where appropriate. Actions are discretionary and based on the
-              information available at the time.
+              information available at the time. Submitting a report does not guarantee removal, account action, or a response
+              timeframe.
             </p>
           </section>
 
           <section className="space-y-3">
             <h2 className="text-xl font-semibold text-foreground">4. Contact</h2>
             <p className="text-muted-foreground leading-relaxed">
-              To submit a concern, open an issue in the{' '}
+              Where available, use in-app reporting for content or behavior concerns. For copyright or takedown concerns, you
+              can also open an issue in the{' '}
               <a
                 href="https://github.com/pulkit777exe/sastram/issues"
                 target="_blank"
@@ -68,7 +70,8 @@ export default function DmcaPage() {
               >
                 Sastram repository
               </a>{' '}
-              or use the reporting/contact channels provided by this deployment. For security vulnerabilities, follow{' '}
+              or use reporting/contact channels provided by this deployment. Do not include sensitive personal information in
+              public repository issues. For security vulnerabilities, follow{' '}
               <a
                 href="https://github.com/pulkit777exe/sastram/blob/main/SECURITY.md"
                 target="_blank"
@@ -77,7 +80,8 @@ export default function DmcaPage() {
               >
                 SECURITY.md
               </a>
-              .
+              . For emergencies or immediate safety concerns, contact local emergency services or appropriate authorities;
+              Sastram reporting channels are not an emergency service.
             </p>
           </section>
 

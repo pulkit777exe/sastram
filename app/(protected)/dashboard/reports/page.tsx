@@ -114,6 +114,11 @@ export default async function MyReportsPage() {
           <p className="text-sm text-ink-3 mt-1">
             Track the status of reports you&apos;ve submitted. Moderator actions and identities are kept private.
           </p>
+          <p className="text-xs text-ink-3 mt-2">
+            <span className="font-medium text-ink-2">Pending:</span> in review queue.{' '}
+            <span className="font-medium text-ink-2">Resolved:</span> reviewed and action taken.{' '}
+            <span className="font-medium text-ink-2">Dismissed:</span> reviewed with no policy violation found based on available information.
+          </p>
         </div>
       </div>
 

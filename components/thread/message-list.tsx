@@ -9,6 +9,7 @@ import { editMessage, pinMessage, deleteMessage } from '@/modules/messages';
 import { createReport } from '@/modules/reports/actions';
 import { toggleReaction } from '@/modules/reactions/actions';
 import { toasts } from '@/lib/utils/toast';
+import { REPORT_CATEGORY_LABELS } from '@/lib/config/constants';
 import type { Message, MessageReaction } from '@/lib/types/index';
 import { useThreadDataContext, useThreadUIStateContext } from './thread-context';
 import { InlineReplyThread } from './inline-reply-thread';
@@ -688,12 +689,16 @@ const MessageRow = React.memo(function MessageRow({
           >
             <p className="font-medium text-ink">Report message</p>
             <p className="text-[11px] leading-snug text-ink-3">
-              Pick the closest category (spam, harassment, misinformation, or adult content). For copyright or IP
-              concerns, please use the{' '}
+              Pick the closest category. For copyright or IP concerns, use the{' '}
               <Link href="/dmca" className="text-brand hover:underline">
                 DMCA/takedown notice flow
-              </Link>{' '}
-              instead. If nothing fits, choose Other and add details below.
+              </Link>
+              . If nothing fits, choose {REPORT_CATEGORY_LABELS.OTHER} and add details below.
+            </p>
+            <p className="text-[11px] leading-snug text-ink-3">
+              Reports help moderators review content. Submitting a report does not guarantee removal, action, or a
+              response time. If someone may be in immediate danger, contact local emergency services or appropriate
+              authorities.
             </p>
             <label className="block space-y-1">
               <span className="text-ink-3">Reason</span>
@@ -704,11 +709,9 @@ const MessageRow = React.memo(function MessageRow({
                 onChange={(e) => setReportCategory(e.target.value)}
                 disabled={isReporting}
               >
-                <option value="SPAM">Spam</option>
-                <option value="HARASSMENT">Harassment</option>
-                <option value="MISINFORMATION">Misinformation</option>
-                <option value="ADULT_CONTENT">Adult content</option>
-                <option value="OTHER">Other</option>
+                {Object.entries(REPORT_CATEGORY_LABELS).map(([value, label]) => (
+                  <option key={value} value={value}>{label}</option>
+                ))}
               </select>
             </label>
             <label className="block space-y-1">
@@ -737,7 +740,7 @@ const MessageRow = React.memo(function MessageRow({
                       details: reportDetails.trim() || undefined,
                     });
                     if (res?.ok) {
-                      toasts.success('Report submitted for moderator review');
+                      toasts.success(res.data?.message || 'Thank you for reporting. Our moderators will review it as soon as possible.');
                       setShowReportForm(false);
                       setReportDetails('');
                       setReportCategory('SPAM');

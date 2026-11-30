@@ -59,6 +59,7 @@ docs/*
 !docs/PROMOTION_SYSTEM.md
 !docs/DEPLOYMENT.md
 !docs/PHASE-5-PREREQUISITES.md
+!docs/DECISION-RESEARCH.md
 !docs/adr/
 !docs/adr/**
 !docs/plans/

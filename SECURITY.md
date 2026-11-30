@@ -13,6 +13,8 @@ Only the latest release on `main` receives security fixes. Older commits, tags, 
 
 If you discover a security vulnerability, please do **not** open a public issue.
 
+> **Not for abuse/content reports.** For content abuse, harassment, copyright/takedown, or account/privacy requests, use in-app reporting where available or see the public policy pages (`/terms`, `/privacy`, `/dmca`, `/ai-use`). Use this security channel only for vulnerabilities.
+
 Preferred: open a private GitHub security advisory:
 https://github.com/pulkit777exe/sastram/security/advisories/new
 

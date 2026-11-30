@@ -59,7 +59,8 @@ export default function AiUsePage() {
             <h2 className="text-xl font-semibold text-foreground">4. Community verification</h2>
             <p className="text-muted-foreground leading-relaxed">
               Sastram encourages community review and verification of AI-assisted answers. Trust signals and explanations are
-              provided to help you understand confidence, recency, and review state—not to replace human judgment.
+              provided to help you understand confidence, recency, and review state—not to replace human judgment. If
+              AI-generated or user content appears abusive, unsafe, or policy-violating, use in-app reporting where available.
             </p>
           </section>
 

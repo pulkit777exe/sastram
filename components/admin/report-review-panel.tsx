@@ -36,7 +36,7 @@ const actionButtons = [
     shortcut: '1',
     icon: CheckCircle,
     variant: 'outline' as const,
-    description: 'Mark as false positive',
+    description: 'No violation found; no action taken',
   },
   {
     key: 'REMOVE_MESSAGE',

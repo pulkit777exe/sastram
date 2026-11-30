@@ -113,7 +113,8 @@ export default function PrivacyPage() {
               >
                 Sastram repository
               </a>
-              .
+              . For privacy-related account requests, use Settings → Account export/delete where available. If you use a
+              public repository issue, avoid sharing sensitive personal information.
             </p>
           </section>
         </div>

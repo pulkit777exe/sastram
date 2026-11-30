@@ -86,6 +86,12 @@ Neon adapter) and Playwright e2e. `bun test` is Bun's test runner — use
 - [SECURITY.md](./SECURITY.md) — reporting and disclosure policy.
 - [docs/DOC-MISMATCHES.md](./docs/DOC-MISMATCHES.md) — docs verified against code.
 
+## Safety, reporting, and policies
+
+- Use in-app reporting where available for content or behavior concerns. Submitting a report does not guarantee removal, action, or a response timeframe.
+- Public policy pages in the app: `/terms`, `/privacy`, `/cookies`, `/dmca`, `/ai-use`.
+- Security vulnerabilities: follow [SECURITY.md](./SECURITY.md). Do not use the security channel for abuse, copyright, or privacy requests.
+
 ## License
 
 MIT — see [LICENSE](./LICENSE).

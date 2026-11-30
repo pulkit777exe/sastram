@@ -109,7 +109,10 @@ export default function TermsPage() {
               >
                 Sastram repository
               </a>
-              .
+              . For content or behavior reports, use in-app reporting where available. For copyright or takedown concerns,
+              see the <Link href="/dmca" className="text-brand hover:underline">Copyright &amp; Takedown Notice</Link>. For
+              privacy or data requests, see the <Link href="/privacy" className="text-brand hover:underline">Privacy Policy</Link>{' '}
+              and account settings where available.
             </p>
           </section>
         </div>

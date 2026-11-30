@@ -52,7 +52,13 @@ function getDialogDescription(action: ReportAction | null): string {
   if (action === 'DISMISS') {
     return 'Dismiss this report. No action will be taken against the reported user.';
   }
-  return 'Take action on this report. The reported user will be notified.';
+  if (action === 'REMOVE_MESSAGE') {
+    return 'Remove the reported message. This action does not notify the reported user.';
+  }
+  if (action === 'WARN_USER' || action === 'SUSPEND_USER' || action === 'BAN_USER') {
+    return 'Take action on this report. The reported user will be notified.';
+  }
+  return 'Select an action to resolve this report.';
 }
 
 function getSubmitVariant(action: ReportAction | null): 'destructive' | 'outline' | 'default' {
@@ -178,7 +184,9 @@ export function ReportActionDialog({
           )}
 
           <div className="space-y-2">
-            <Label htmlFor="moderator-note">Moderator note</Label>
+            <Label htmlFor="moderator-note">
+              Moderator note{selectedAction !== 'DISMISS' ? ' (required, min 10 characters)' : ' (optional)'}
+            </Label>
             <Textarea
               id="moderator-note"
               placeholder="Provide a reason for this action..."
@@ -186,6 +194,9 @@ export function ReportActionDialog({
               onChange={(event) => setNote(event.target.value)}
               rows={3}
             />
+            {selectedAction !== 'DISMISS' && (
+              <p className="text-xs text-muted-foreground">A short reason helps keep moderation decisions clear and auditable.</p>
+            )}
           </div>
 
           <div className="flex items-center gap-2">

@@ -74,9 +74,13 @@ export function BanAppealForm({ hasPendingAppeal }: BanAppealFormProps) {
       <div className="space-y-2">
         <p className="text-sm font-medium text-foreground">Appeal this decision</p>
         <p className="text-xs text-muted-foreground">
-          Appeals are reviewed by moderators. This is not a guaranteed reversal. Include what
-          happened, why you believe the decision should be reconsidered, and any context that helps
-          review your case.
+          Appeals are reviewed by moderators. This is not a guaranteed reversal and review timing may vary. Include
+          what happened, why you believe the decision should be reconsidered, and any context that helps review your
+          case.
+        </p>
+        <p className="text-xs text-muted-foreground">
+          Do not include passwords, payment details, or unnecessary sensitive personal information. Share only context
+          relevant to the moderation decision.
         </p>
       </div>
 
