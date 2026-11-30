@@ -193,7 +193,7 @@ export async function requireSession(checkBanStatus = true): Promise<SessionPayl
   const session = await getSession();
   if (!session) {
     const h = await headers();
-    const requestedPath = safeRedirectPath(h.get('x-invoke-path'), '/dashboard');
+    const requestedPath = safeRedirectPath(h.get('x-pathname') ?? h.get('x-invoke-path'), '/dashboard');
     redirect(`/login?reason=session_expired&redirect=${encodeURIComponent(requestedPath)}`);
   }
 

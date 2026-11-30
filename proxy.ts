@@ -13,6 +13,9 @@ const PUBLIC_PATHS = [
   '/pricing',
   '/privacy',
   '/terms',
+  '/cookies',
+  '/dmca',
+  '/ai-use',
   '/login',
   '/forgot-password',
   '/manifest.webmanifest',
@@ -234,6 +237,7 @@ export default async function proxy(request: NextRequest) {
   const { csp, headerName } = getCspForPath(pathname, nonce);
   const requestHeaders = new Headers(request.headers);
   requestHeaders.set('x-request-id', requestId);
+  requestHeaders.set('x-pathname', `${pathname}${search}`);
   // Forward nonce and CSP on request so Next.js can extract the nonce and attach it to framework scripts.
   requestHeaders.set('x-nonce', nonce);
   requestHeaders.set(headerName, csp);

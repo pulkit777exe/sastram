@@ -261,6 +261,9 @@ function CredentialsView({
                 {flow.showPassword ? <EyeOff className="h-5 w-5" /> : <Eye className="h-5 w-5" />}
               </Button>
             </div>
+            {mode === 'signup' && (
+              <p className="text-xs text-muted-foreground">Use at least 8 characters.</p>
+            )}
             {mode === 'signin' && onForgotPassword && (
               <div className="flex justify-end">
                 <Button type="button" variant="link" onClick={onForgotPassword} className="text-xs text-brand hover:text-brand/80 p-0">

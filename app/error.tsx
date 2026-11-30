@@ -36,7 +36,12 @@ export default function RootError({
         </div>
         <h2 className="text-lg font-semibold">Database Unavailable</h2>
         <p className="text-sm text-muted-foreground max-w-md">
-          The database is not reachable. For local development, run <code className="px-1 py-0.5 bg-muted rounded text-xs">docker run -p 5432:5432 -e POSTGRES_PASSWORD=postgres -e POSTGRES_DB=sastram postgres:16</code> or check your DATABASE_URL in .env
+          The service is temporarily unavailable. Please try again in a moment.
+          {process.env.NODE_ENV === 'development' && (
+            <>
+              {' '}For local development, run <code className="px-1 py-0.5 bg-muted rounded text-xs">docker run -p 5432:5432 -e POSTGRES_PASSWORD=postgres -e POSTGRES_DB=sastram postgres:16</code> or check your <code className="px-1 py-0.5 bg-muted rounded text-xs">DATABASE_URL</code>.
+            </>
+          )}
         </p>
         <div className="flex gap-2">
           <Button variant="outline" onClick={reset}>
@@ -57,7 +62,7 @@ export default function RootError({
   }
 
   return (
-    <div className="flex flex-col items-center justify-center min-h-100 gap-4">
+    <div className="flex flex-col items-center justify-center min-h-[60vh] gap-4">
       <p className="text-muted-foreground text-sm">Something went wrong loading this page.</p>
       <Button variant="outline" onClick={reset}>
         Try again

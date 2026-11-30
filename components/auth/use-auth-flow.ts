@@ -78,6 +78,9 @@ export function useAuthFlow(onEmailChange?: (email: string) => void) {
     } else if (reason === 'unauthorized') {
       toasts.info('You need to sign in to access that page.');
       hasShownReasonToast.current = true;
+    } else if (reason === 'logged_out') {
+      toasts.info('You have been signed out.');
+      hasShownReasonToast.current = true;
     }
   }, [searchParams]);
 

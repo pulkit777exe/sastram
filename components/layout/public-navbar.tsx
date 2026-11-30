@@ -133,11 +133,11 @@ export function PublicNavbar({ user = null }: PublicNavbarProps) {
             <>
               <Link
                 href="/login"
-                className="text-sm font-medium text-muted-foreground hover:text-foreground transition-colors hidden sm:block px-3 py-1.5"
+                className="text-sm font-medium text-muted-foreground hover:text-foreground transition-colors px-3 py-1.5"
               >
                 Sign in
               </Link>
-              <Button asChild className="hidden md:inline-flex">
+              <Button asChild size="sm" className="hidden sm:inline-flex">
                 <Link href="/login">
                   Get started
                 </Link>

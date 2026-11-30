@@ -170,7 +170,7 @@ export function ModerationDashboard({
               />
             </>
           ) : (
-            <Card className="bg-surface border-line h-full min-h-100 flex items-center justify-center">
+            <Card className="bg-surface border-line h-full min-h-[25rem] flex items-center justify-center">
               <CardContent className="text-center">
                 <p className="text-muted-foreground">Select a report from the queue to review</p>
               </CardContent>

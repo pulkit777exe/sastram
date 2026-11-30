@@ -5,8 +5,8 @@ import type { Metadata } from 'next';
 import { getSession } from '@/modules/auth';
 
 export const metadata: Metadata = {
-  title: 'Sign In - Sastram',
-  description: 'Log in to your Sastram account.',
+  title: 'Sign in or create account - Sastram',
+  description: 'Sign in to your Sastram account or create a new one.',
 };
 
 export default async function LoginPage() {
