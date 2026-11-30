@@ -456,6 +456,9 @@ export const voteClaimAction = createServerAction(
     await requireWriteOrThrow(claim.message.threadId, session.user.id, session.user.role);
 
     const updated = await prisma.$transaction(async (tx) => {
+      // Serialize concurrent votes on the same claim to avoid lost count/status updates.
+      await tx.$queryRaw`SELECT id FROM "claims" WHERE id = ${claimId} FOR UPDATE`;
+
       const existing = await tx.claimVote.findUnique({
         where: { claimId_userId: { claimId, userId: session.user.id } },
         select: { type: true },

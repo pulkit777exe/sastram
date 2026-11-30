@@ -5,7 +5,7 @@ import { prisma } from '@/lib/infrastructure/prisma';
 import { requireSession } from '@/modules/auth';
 import { z } from 'zod';
 import { REPORT_STATUS, REPORT_CATEGORY_LABELS } from '@/lib/config/constants';
-import { createReportSchema, updateReportStatusSchema, resolveReportSchema, myReportsFiltersSchema } from './schemas';
+import { createReportSchema, resolveReportSchema, myReportsFiltersSchema } from './schemas';
 import { dispatch } from '@/modules/notifications/dispatcher';
 import { requireModerationRole } from '@/modules/policy';
 import { recordActivity } from '@/modules/activity/repository';
@@ -571,57 +571,6 @@ export async function getReportWithContext(reportId: string) {
     return actionFailure('INTERNAL_ERROR', 'Something went wrong');
   }
 }
-
-function getResolvedBy(status: string, userId: string): string | null {
-  const isResolving = status === 'RESOLVED' || status === 'DISMISSED';
-  return isResolving ? userId : null;
-}
-
-export async function updateReportStatusAction(reportId: string, status: 'RESOLVED' | 'DISMISSED') {
-  const validation = updateReportStatusSchema.safeParse({ reportId, status });
-  if (!validation.success) {
-    return actionFailure('VALIDATION_ERROR', 'Invalid input');
-  }
-
-  try {
-    const session = await requireModerationRole();
-
-    await prisma.report.update({
-      where: { id: validation.data.reportId },
-      data: {
-        status: validation.data.status,
-        resolvedBy: getResolvedBy(validation.data.status, session.user.id),
-      },
-    });
-
-    const report = await prisma.report.findUnique({
-      where: { id: validation.data.reportId },
-      select: { message: { select: { thread: { select: { slug: true } } } } },
-    });
-
-    await recordActivity({
-      userId: session.user.id,
-      type: 'REPORT_STATUS_UPDATED',
-      entityType: 'Report',
-      entityId: validation.data.reportId,
-      metadata: { status: validation.data.status },
-    });
-    revalidatePath(ROUTES.ADMIN_MODERATION);
-    revalidatePath(ROUTES.ADMIN_REPORTS);
-    revalidatePath(ROUTES.DASHBOARD_REPORTS);
-    if (report?.message.thread.slug) {
-      revalidatePath(`/q/${report.message.thread.slug}`);
-      revalidatePath(`/k/${report.message.thread.slug}`);
-    }
-
-    return actionSuccess(null);
-  } catch (error) {
-    logger.error('[updateReportStatusAction]', error);
-    return actionFailure('INTERNAL_ERROR', 'Something went wrong');
-  }
-}
-
-
 
 export async function resolveReport(data: {
   reportId: string;

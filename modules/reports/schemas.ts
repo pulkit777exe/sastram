@@ -1,5 +1,4 @@
 import { z } from 'zod';
-import { REPORT_STATUS } from '@/lib/config/constants';
 
 const reportCategoryValues = [
   'SPAM',
@@ -15,17 +14,7 @@ export const createReportSchema = z.object({
   details: z.string().max(500, 'Details must be less than 500 characters').optional(),
 });
 
-const reportStatusValues = [
-  REPORT_STATUS.PENDING,
-  REPORT_STATUS.RESOLVED,
-  REPORT_STATUS.DISMISSED,
-] as const;
 
-export const updateReportStatusSchema = z.object({
-  reportId: z.string().cuid('Invalid report ID'),
-  status: z.enum(reportStatusValues),
-  resolution: z.string().max(1000).optional(),
-});
 
 export const getReportDetailsSchema = z.object({
   reportId: z.string().cuid('Invalid report ID'),
@@ -65,6 +54,5 @@ export const myReportsFiltersSchema = z.object({
 });
 
 export type CreateReportInput = z.infer<typeof createReportSchema>;
-export type UpdateReportStatusInput = z.infer<typeof updateReportStatusSchema>;
 export type ResolveReportInput = z.infer<typeof resolveReportSchema>;
 export type MyReportsFiltersInput = z.infer<typeof myReportsFiltersSchema>;

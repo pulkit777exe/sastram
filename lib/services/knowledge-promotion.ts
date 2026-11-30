@@ -30,7 +30,7 @@ const EMPTY_RESULT: KnowledgePromotionResult = {
   skipped: 0,
 };
 
-const BLOCKING_CLAIM_STATUSES = ['DISPUTED', 'CONTESTED'] as ('DISPUTED' | 'CONTESTED')[];
+export const BLOCKING_CLAIM_STATUSES: Array<'DISPUTED' | 'CONTESTED'> = ['DISPUTED', 'CONTESTED'];
 
 const HAS_BLOCKING_CLAIMS = {
   messages: {

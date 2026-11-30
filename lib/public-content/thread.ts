@@ -1,6 +1,7 @@
 import { Prisma } from '@prisma/client';
 import { prisma } from '@/lib/infrastructure/prisma';
 import { cache } from 'react';
+import { BLOCKING_CLAIM_STATUSES } from '@/lib/services/knowledge-promotion';
 
 export const PUBLIC_REVALIDATE_SECONDS = 300;
 
@@ -146,7 +147,7 @@ export const getPublicKnowledgeBySlug = cache(async (slug: string) => {
         messages: {
           none: {
             deletedAt: null,
-            claims: { some: { status: { in: ['DISPUTED', 'CONTESTED'] } } },
+            claims: { some: { status: { in: [...BLOCKING_CLAIM_STATUSES] } } },
           },
         },
       },
