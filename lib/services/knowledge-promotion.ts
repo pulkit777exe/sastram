@@ -273,5 +273,80 @@ export async function promoteThreadsToKnowledgePages(): Promise<KnowledgePromoti
   }
 }
 
+export type KnowledgePromotionDiagnostic = {
+  threadId: string;
+  eligible: boolean;
+  reasons: string[];
+  signals: {
+    visibility: string | null;
+    deleted: boolean;
+    outdated: boolean;
+    verified: boolean;
+    resolutionScore: number | null;
+    hasAiSummary: boolean;
+    hasBlockingClaims: boolean;
+  };
+};
+
+/**
+ * Read-only diagnostic for why a thread is/isn't eligible for knowledge promotion.
+ * Intended for admin/debug use; does not mutate state.
+ */
+export async function getKnowledgePromotionDiagnostic(threadId: string): Promise<KnowledgePromotionDiagnostic | null> {
+  try {
+    const thread = await prisma.thread.findUnique({
+      where: { id: threadId },
+      select: {
+        id: true,
+        aiSummary: true,
+        visibility: true,
+        deletedAt: true,
+        isOutdated: true,
+        verifiedAt: true,
+        resolutionScore: true,
+        messages: {
+          where: { deletedAt: null, claims: { some: { status: { in: BLOCKING_CLAIM_STATUSES } } } },
+          select: { id: true },
+          take: 1,
+        },
+      },
+    });
+    if (!thread) return null;
+
+    const reasons: string[] = [];
+    const hasBlockingClaims = thread.messages.length > 0;
+    const hasAiSummary = Boolean(thread.aiSummary?.trim());
+    const verified = thread.verifiedAt !== null;
+    const deleted = thread.deletedAt !== null;
+    const outdated = thread.isOutdated === true;
+
+    if (thread.visibility !== 'PUBLIC') reasons.push('Thread is not public');
+    if (deleted) reasons.push('Thread is deleted');
+    if (outdated) reasons.push('Thread is marked outdated');
+    if (!verified) reasons.push('Thread is not human-verified');
+    if ((thread.resolutionScore ?? 0) <= KNOWLEDGE_PROMOTION_THRESHOLD) reasons.push(`Resolution score is not above ${KNOWLEDGE_PROMOTION_THRESHOLD}`);
+    if (!hasAiSummary) reasons.push('AI summary is missing');
+    if (hasBlockingClaims) reasons.push('Thread has disputed or contested claims');
+
+    return {
+      threadId: thread.id,
+      eligible: reasons.length === 0,
+      reasons,
+      signals: {
+        visibility: thread.visibility,
+        deleted,
+        outdated,
+        verified,
+        resolutionScore: thread.resolutionScore ?? null,
+        hasAiSummary,
+        hasBlockingClaims,
+      },
+    };
+  } catch (error) {
+    logger.error('[knowledge-promotion] diagnostic failed', error, { threadId });
+    return null;
+  }
+}
+
 // Alias for cron readability
 export const autoPromoteKnowledgePages = promoteThreadsToKnowledgePages;

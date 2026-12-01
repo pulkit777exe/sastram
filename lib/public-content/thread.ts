@@ -182,6 +182,19 @@ export const PUBLIC_REPORT_NOINDEX_THRESHOLD = 1;
 export const PUBLIC_REPORT_SOFT_HIDE_THRESHOLD = 2;
 
 /**
+ * Reporter emails excluded from distinct-reporter suppression counting.
+ * Default empty preserves current behavior. Policy decision: auto-mod/system
+ * reporters may be treated as signals instead of distinct human reporters.
+ * See docs/DECISION-RESEARCH.md.
+ */
+export const SUPPRESSION_EXCLUDED_REPORTER_EMAILS: string[] = [];
+
+function suppressionReporterWhere() {
+  if (SUPPRESSION_EXCLUDED_REPORTER_EMAILS.length === 0) return {};
+  return { reporter: { email: { notIn: SUPPRESSION_EXCLUDED_REPORTER_EMAILS } } };
+}
+
+/**
  * Counts distinct pending reporters for a thread. Reports with a null
  * reporterId are excluded because they cannot be attributed to a distinct
  * user; this keeps anonymous/null-reporter records from escalating
@@ -194,6 +207,7 @@ export const getPendingDistinctReporterCount = cache(async (threadId: string): P
       status: 'PENDING',
       reporterId: { not: null },
       message: { threadId },
+      ...suppressionReporterWhere(),
     },
   });
   return groups.length;
@@ -204,15 +218,28 @@ export async function getPendingDistinctReporterCountsByThreadIds(
 ): Promise<Map<string, number>> {
   if (threadIds.length === 0) return new Map();
 
-  const rows = await prisma.$queryRaw<Array<{ threadId: string; count: number | bigint }>>`
-    SELECT m."threadId" AS "threadId", COUNT(DISTINCT r."reporterId")::int AS "count"
-    FROM "reports" r
-    INNER JOIN "messages" m ON m."id" = r."messageId"
-    WHERE r."status" = 'PENDING'
-      AND r."reporterId" IS NOT NULL
-      AND m."threadId" IN (${Prisma.join(threadIds)})
-    GROUP BY m."threadId"
-  `;
+  const rows =
+    SUPPRESSION_EXCLUDED_REPORTER_EMAILS.length === 0
+      ? await prisma.$queryRaw<Array<{ threadId: string; count: number | bigint }>>`
+          SELECT m."threadId" AS "threadId", COUNT(DISTINCT r."reporterId")::int AS "count"
+          FROM "reports" r
+          INNER JOIN "messages" m ON m."id" = r."messageId"
+          WHERE r."status" = 'PENDING'
+            AND r."reporterId" IS NOT NULL
+            AND m."threadId" IN (${Prisma.join(threadIds)})
+          GROUP BY m."threadId"
+        `
+      : await prisma.$queryRaw<Array<{ threadId: string; count: number | bigint }>>`
+          SELECT m."threadId" AS "threadId", COUNT(DISTINCT r."reporterId")::int AS "count"
+          FROM "reports" r
+          INNER JOIN "messages" m ON m."id" = r."messageId"
+          INNER JOIN "users" u ON u."id" = r."reporterId"
+          WHERE r."status" = 'PENDING'
+            AND r."reporterId" IS NOT NULL
+            AND u."email" NOT IN (${Prisma.join(SUPPRESSION_EXCLUDED_REPORTER_EMAILS)})
+            AND m."threadId" IN (${Prisma.join(threadIds)})
+          GROUP BY m."threadId"
+        `;
 
   return new Map(rows.map((row) => [row.threadId, Number(row.count)]));
 }
