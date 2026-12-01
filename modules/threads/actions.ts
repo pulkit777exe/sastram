@@ -34,7 +34,7 @@ import { rateLimit } from '@/lib/services/rate-limit';
 import { prisma } from '@/lib/infrastructure/prisma';
 import { enforceNewAccountWriteLimitOrThrow } from '@/lib/services/new-account-limits';
 import { buildClaimRowsFromEvidence, computeClaimStatus, toClaimSummary } from '@/modules/claims';
-import { reconcileKnowledgePageForThread } from '@/lib/services/knowledge-promotion';
+import { getKnowledgePromotionDiagnostic, reconcileKnowledgePageForThread } from '@/lib/services/knowledge-promotion';
 import type { ResearchEvidence, Source } from '@/modules/ai-search/types';
 
 const PAGE_SIZE = 50;
@@ -145,6 +145,18 @@ export const deleteThreadAction = createServerAction(
     await deleteThread(threadId);
     infraThreadSideEffects.revalidateDashboard();
     return actionSuccess(null);
+  }
+);
+
+export const getKnowledgePromotionDiagnosticAction = createServerAction(
+  { schema: threadIdSchema, actionName: 'getKnowledgePromotionDiagnosticAction' },
+  async ({ threadId }) => {
+    const session = await requireSessionOrThrow();
+    assertAdminOrThrow(session.user);
+
+    const diagnostic = await getKnowledgePromotionDiagnostic(threadId);
+    if (!diagnostic) throw new AppError('Thread not found', 'NOT_FOUND', 404);
+    return actionSuccess(diagnostic);
   }
 );
 
