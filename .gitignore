@@ -60,6 +60,7 @@ docs/*
 !docs/DEPLOYMENT.md
 !docs/PHASE-5-PREREQUISITES.md
 !docs/DECISION-RESEARCH.md
+!docs/ABUSE-OPS-RUNBOOK.md
 !docs/adr/
 !docs/adr/**
 !docs/plans/
