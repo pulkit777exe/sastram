@@ -138,6 +138,7 @@ export async function getPublicThreadMessages(threadId: string, limit = 50): Pro
 export const getPublicKnowledgeBySlug = cache(async (slug: string) => {
   return prisma.knowledgePage.findFirst({
     where: {
+      status: 'ACTIVE',
       thread: {
         slug,
         visibility: 'PUBLIC',

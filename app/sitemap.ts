@@ -25,7 +25,7 @@ export async function generateSitemaps() {
     const [threadCount, knowledgeCount] = await Promise.all([
       prisma.thread.count({ where: { visibility: 'PUBLIC', deletedAt: null } }),
       prisma.knowledgePage.count({
-        where: { thread: { visibility: 'PUBLIC', deletedAt: null, isOutdated: false, verifiedAt: { not: null } } },
+        where: { status: 'ACTIVE', thread: { visibility: 'PUBLIC', deletedAt: null, isOutdated: false, verifiedAt: { not: null } } },
       }),
     ]);
     const threadPages = Math.max(1, Math.ceil(threadCount / PAGE_SIZE));
@@ -108,7 +108,7 @@ export default async function sitemap(props: {
     if (id.startsWith('knowledge-')) {
       const page = Number(id.split('-')[1] || 0);
       const pages = await prisma.knowledgePage.findMany({
-        where: { thread: { visibility: 'PUBLIC', deletedAt: null, isOutdated: false, verifiedAt: { not: null } } },
+        where: { status: 'ACTIVE', thread: { visibility: 'PUBLIC', deletedAt: null, isOutdated: false, verifiedAt: { not: null } } },
         select: {
           updatedAt: true,
           thread: {

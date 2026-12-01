@@ -916,18 +916,27 @@ model CollectionItem {
   @@map("collection_items")
 }
 
+enum KnowledgePageStatus {
+  ACTIVE
+  DEMOTED
+}
+
 model KnowledgePage {
-  id                 String                    @id @default(cuid())
-  threadId           String                    @unique
-  version            Int                       @default(1)
-  synthesizedContent String                    @db.Text
+  id                 String                     @id @default(cuid())
+  threadId           String                     @unique
+  status             KnowledgePageStatus        @default(ACTIVE)
+  version            Int                        @default(1)
+  synthesizedContent String                     @db.Text
   embedding          Unsupported("vector(768)")?
   embeddingModel     String?
-  createdAt          DateTime                  @default(now())
-  updatedAt          DateTime                  @updatedAt
+  demotedAt          DateTime?
+  demotedReason      String?
+  createdAt          DateTime                   @default(now())
+  updatedAt          DateTime                   @updatedAt
 
   thread Thread @relation(fields: [threadId], references: [id], onDelete: Cascade)
 
+  @@index([status])
   @@map("knowledge_pages")
 }
 

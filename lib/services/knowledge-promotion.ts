@@ -54,13 +54,13 @@ const INELIGIBLE_PAGE_THREAD = {
 };
 
 /**
- * Remove pages whose thread is no longer a public, verified, current answer.
- * The relation filter is one query and also covers rows whose thread was
- * deleted (the FK cascade normally removes those first).
+ * Soft-demote pages whose thread is no longer a public, verified, current answer.
+ * Keeps history/audit trail instead of deleting rows.
  */
 async function demoteIneligiblePages(): Promise<number> {
-  const result = await prisma.knowledgePage.deleteMany({
-    where: { thread: INELIGIBLE_PAGE_THREAD },
+  const result = await prisma.knowledgePage.updateMany({
+    where: { status: 'ACTIVE', thread: INELIGIBLE_PAGE_THREAD },
+    data: { status: 'DEMOTED', demotedAt: new Date(), demotedReason: 'Thread no longer meets knowledge promotion criteria' },
   });
   return result.count;
 }
@@ -99,26 +99,38 @@ export async function reconcileKnowledgePageForThread(threadId: string): Promise
       thread.messages.length === 0;
 
     if (!eligible) {
-      await prisma.knowledgePage.deleteMany({ where: { threadId } });
+      await prisma.knowledgePage.updateMany({
+        where: { threadId, status: 'ACTIVE' },
+        data: { status: 'DEMOTED', demotedAt: new Date(), demotedReason: 'Thread no longer meets knowledge promotion criteria' },
+      });
       return;
     }
 
     const synthesizedContent = thread.aiSummary?.trim() ?? '';
     if (!synthesizedContent) {
-      await prisma.knowledgePage.deleteMany({ where: { threadId } });
+      await prisma.knowledgePage.updateMany({
+        where: { threadId, status: 'ACTIVE' },
+        data: { status: 'DEMOTED', demotedAt: new Date(), demotedReason: 'AI summary missing' },
+      });
       return;
     }
 
     const existing = await prisma.knowledgePage.findUnique({
       where: { threadId },
-      select: { id: true, synthesizedContent: true },
+      select: { id: true, synthesizedContent: true, status: true },
     });
-    if (existing?.synthesizedContent === synthesizedContent) return;
+    if (existing?.synthesizedContent === synthesizedContent && existing.status === 'ACTIVE') return;
 
     await prisma.knowledgePage.upsert({
       where: { threadId },
-      create: { threadId, synthesizedContent, version: 1 },
-      update: { synthesizedContent, version: { increment: 1 } },
+      create: { threadId, synthesizedContent, version: 1, status: 'ACTIVE', demotedAt: null, demotedReason: null },
+      update: {
+        synthesizedContent,
+        status: 'ACTIVE',
+        demotedAt: null,
+        demotedReason: null,
+        version: existing?.synthesizedContent === synthesizedContent ? undefined : { increment: 1 },
+      },
     });
   } catch (error) {
     logger.error('[knowledge-promotion] targeted reconcile failed', error, { threadId });
@@ -201,11 +213,11 @@ export async function promoteThreadsToKnowledgePages(): Promise<KnowledgePromoti
         }
 
         // Read the current page so version only advances on a real content change.
-        let existing: { id: string; synthesizedContent: string; version: number } | null = null;
+        let existing: { id: string; synthesizedContent: string; version: number; status: string } | null = null;
         try {
           existing = await prisma.knowledgePage.findUnique({
             where: { threadId: thread.id },
-            select: { id: true, synthesizedContent: true, version: true },
+            select: { id: true, synthesizedContent: true, version: true, status: true },
           });
         } catch (error) {
           logger.error('[knowledge-promotion] failed to check existing page', error, {
@@ -215,7 +227,9 @@ export async function promoteThreadsToKnowledgePages(): Promise<KnowledgePromoti
           continue;
         }
 
-        if (existing && existing.synthesizedContent === synthesizedContent) {
+        const contentChanged = !existing || existing.synthesizedContent !== synthesizedContent;
+        const statusChanged = existing?.status !== 'ACTIVE';
+        if (!contentChanged && !statusChanged) {
           unchanged++;
           continue;
         }
@@ -227,10 +241,16 @@ export async function promoteThreadsToKnowledgePages(): Promise<KnowledgePromoti
               threadId: thread.id,
               synthesizedContent,
               version: 1,
+              status: 'ACTIVE',
+              demotedAt: null,
+              demotedReason: null,
             },
             update: {
               synthesizedContent,
-              version: { increment: 1 },
+              status: 'ACTIVE',
+              demotedAt: null,
+              demotedReason: null,
+              ...(contentChanged ? { version: { increment: 1 } } : {}),
             },
           });
         } catch (error) {

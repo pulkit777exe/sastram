@@ -21,7 +21,7 @@ async function countEmbeddedThreads(): Promise<number> {
 
 async function countEmbeddedKnowledgePages(): Promise<number> {
   const rows = await prisma.$queryRaw<Array<{ count: bigint | number }>>`
-    SELECT COUNT(*)::int AS count FROM "knowledge_pages" WHERE "embedding" IS NOT NULL
+    SELECT COUNT(*)::int AS count FROM "knowledge_pages" WHERE "embedding" IS NOT NULL AND "status" = 'ACTIVE'
   `;
   return Number(rows[0]?.count ?? 0);
 }
@@ -57,9 +57,9 @@ export async function embedKnowledgePageById(pageId: string): Promise<boolean> {
   if (!isEmbeddingConfigured()) return false;
   const page = await prisma.knowledgePage.findUnique({
     where: { id: pageId },
-    select: { id: true, synthesizedContent: true, thread: { select: { name: true } } },
+    select: { id: true, status: true, synthesizedContent: true, thread: { select: { name: true } } },
   });
-  if (!page) return false;
+  if (!page || page.status !== 'ACTIVE') return false;
   const source = knowledgePageEmbeddingSource(page.thread.name, page.synthesizedContent);
   if (!source) return false;
   const result = await embedText(source);
@@ -121,6 +121,7 @@ export async function backfillKnowledgePageEmbeddings(limit: number): Promise<{ 
     FROM "knowledge_pages" kp
     JOIN "threads" t ON t."id" = kp."threadId"
     WHERE kp."embedding" IS NULL
+      AND kp."status" = 'ACTIVE'
       AND t."deletedAt" IS NULL
     ORDER BY kp."updatedAt" DESC
     LIMIT ${take}

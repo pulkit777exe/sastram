@@ -36,6 +36,7 @@ describe('public knowledge routes', () => {
     const result = await getPublicKnowledgeBySlug('private-thread');
     expect(result).to.equal(null);
     expect(capturedWhere).to.deep.equal({
+      status: 'ACTIVE',
       thread: {
         slug: 'private-thread',
         visibility: 'PUBLIC',

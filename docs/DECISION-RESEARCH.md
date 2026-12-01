@@ -13,6 +13,7 @@ This document supports explicit decisions. It does not approve behavior, schema,
 - **Suppression policy decision:** `lib/public-content/thread.ts` sets `SUPPRESSION_EXCLUDED_REPORTER_EMAILS = ['system@sastram.com']`. Auto-mod system reports remain visible in moderation queues but do not count as distinct human reporters for public noindex/soft-hide thresholds. Revisit if severity-weighted suppression is introduced.
 - **Promotion diagnostic:** `lib/services/knowledge-promotion.ts` exports `getKnowledgePromotionDiagnostic(threadId)` and `modules/threads/actions.ts` exposes admin-only `getKnowledgePromotionDiagnosticAction` for read-only eligibility reasoning.
 - **Correction lineage (Option B, additive start):** `AiSearchResult.supersededAt/supersededByResultId` added (forward-only migration `20261201120000_add_ai_search_result_supersession`); `appendSearchResultToSession` marks prior session results superseded when a regenerated result is appended. No claim rewrite; no existing read behavior change.
+- **Knowledge page soft-demote (decided 2026-12-01):** `KnowledgePage.status` (`ACTIVE`/`DEMOTED`), `demotedAt`, `demotedReason` added (forward-only migration `20261201120001_soft_demote_knowledge_pages`). Promotion/reconcile demote by status transition instead of deleting rows; public/sitemap/embedding reads filter `ACTIVE`.
 
 ## 1. Correction lineage / propagation & synthesis claim-linkage
 
@@ -103,7 +104,7 @@ model CorrectionEvent {
 ### Current codebase state
 
 - **Promotion gate** (`lib/services/knowledge-promotion.ts`): PUBLIC, not deleted, not outdated, `verifiedAt != null`, `resolutionScore > 85`, non-empty `aiSummary`, no blocking `DISPUTED/CONTESTED` claims on non-deleted messages.
-- **Demotion is destructive:** ineligible knowledge pages are deleted; no demotion reason/history state.
+- **Demotion is now soft (decided 2026-12-01):** ineligible knowledge pages transition to `DEMOTED` with timestamp/reason; public/sitemap/embedding reads filter `ACTIVE`. History is preserved.
 - **Reconciliation:** targeted `reconcileKnowledgePageForThread` on relevant changes; cron global promote/demote. Best-effort error handling.
 - **Read guard:** `getPublicKnowledgeBySlug` requires PUBLIC/live/not outdated/verified and no blocking claims; it does not recheck score/aiSummary (relies on lifecycle + reconcile/cron). This is intentional defense-in-depth but creates drift risk.
 - **Credibility signals:** AI resolution score is AI-estimated; confidence decays by provenance age (`modules/threads/confidence-decay.ts`, 30d grace, 90d half-life, min 0.05). Human verification is separate. Claim status from vote net/total. Topic credibility is heuristic, request-cached, explicitly not user expertise.

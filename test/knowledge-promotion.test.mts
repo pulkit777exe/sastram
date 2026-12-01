@@ -19,7 +19,7 @@ describe('knowledge promotion', () => {
     const upserts: unknown[] = [];
 
     restore = installFakePrisma({
-      'knowledgePage.deleteMany': async () => ({ count: 0 }),
+      'knowledgePage.updateMany': async () => ({ count: 0 }),
       'thread.findMany': async (args: { where: unknown }) => {
         candidateWhere = args.where;
         return [
@@ -58,9 +58,15 @@ describe('knowledge promotion', () => {
         threadId: 'thread-ready',
         synthesizedContent: 'A real synthesized answer.',
         version: 1,
+        status: 'ACTIVE',
+        demotedAt: null,
+        demotedReason: null,
       },
       update: {
         synthesizedContent: 'A real synthesized answer.',
+        status: 'ACTIVE',
+        demotedAt: null,
+        demotedReason: null,
         version: { increment: 1 },
       },
     });
@@ -72,7 +78,7 @@ describe('knowledge promotion', () => {
     let upserted = false;
 
     restore = installFakePrisma({
-      'knowledgePage.deleteMany': async () => ({ count: 0 }),
+      'knowledgePage.updateMany': async () => ({ count: 0 }),
       'thread.findMany': async () => [{ id: 'thread-no-summary', aiSummary: null }],
       'knowledgePage.findUnique': async () => null,
       'knowledgePage.upsert': async () => {
@@ -92,12 +98,13 @@ describe('knowledge promotion', () => {
     let upserted = false;
 
     restore = installFakePrisma({
-      'knowledgePage.deleteMany': async () => ({ count: 0 }),
+      'knowledgePage.updateMany': async () => ({ count: 0 }),
       'thread.findMany': async () => [{ id: 'thread-ready', aiSummary: 'Same answer.' }],
       'knowledgePage.findUnique': async () => ({
         id: 'page-ready',
         synthesizedContent: 'Same answer.',
         version: 4,
+        status: 'ACTIVE',
       }),
       'knowledgePage.upsert': async () => {
         upserted = true;
@@ -116,12 +123,13 @@ describe('knowledge promotion', () => {
     const upserts: unknown[] = [];
 
     restore = installFakePrisma({
-      'knowledgePage.deleteMany': async () => ({ count: 0 }),
+      'knowledgePage.updateMany': async () => ({ count: 0 }),
       'thread.findMany': async () => [{ id: 'thread-ready', aiSummary: 'New answer.' }],
       'knowledgePage.findUnique': async () => ({
         id: 'page-ready',
         synthesizedContent: 'Old answer.',
         version: 4,
+        status: 'ACTIVE',
       }),
       'knowledgePage.upsert': async (args: unknown) => {
         upserts.push(args);
@@ -138,20 +146,26 @@ describe('knowledge promotion', () => {
         threadId: 'thread-ready',
         synthesizedContent: 'New answer.',
         version: 1,
+        status: 'ACTIVE',
+        demotedAt: null,
+        demotedReason: null,
       },
       update: {
         synthesizedContent: 'New answer.',
+        status: 'ACTIVE',
+        demotedAt: null,
+        demotedReason: null,
         version: { increment: 1 },
       },
     });
   });
 
-  it('demotes pages whose thread is private, deleted, outdated, or below threshold', async () => {
-    let demoteWhere: unknown;
+  it('soft-demotes pages whose thread is private, deleted, outdated, or below threshold', async () => {
+    let demoteArgs: unknown;
 
     restore = installFakePrisma({
-      'knowledgePage.deleteMany': async (args: { where: unknown }) => {
-        demoteWhere = args.where;
+      'knowledgePage.updateMany': async (args: unknown) => {
+        demoteArgs = args;
         return { count: 3 };
       },
       'thread.findMany': async () => [],
@@ -160,7 +174,9 @@ describe('knowledge promotion', () => {
     const result = await promoteThreadsToKnowledgePages();
 
     expect(result.demoted).to.equal(3);
-    expect(demoteWhere).to.deep.equal({
+    const args = demoteArgs as { where: unknown; data: Record<string, unknown> };
+    expect(args.where).to.deep.equal({
+      status: 'ACTIVE',
       thread: {
         OR: [
           { deletedAt: { not: null } },
@@ -180,5 +196,8 @@ describe('knowledge promotion', () => {
         ],
       },
     });
+    expect(args.data.status).to.equal('DEMOTED');
+    expect(args.data.demotedReason).to.be.a('string');
+    expect(args.data.demotedAt).to.be.instanceOf(Date);
   });
 });
