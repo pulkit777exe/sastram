@@ -126,7 +126,7 @@ export async function appendSearchResultToSession(
     });
     if (updated.count === 0) return false;
 
-    await prisma.aiSearchResult.create({
+    const created = await prisma.aiSearchResult.create({
       data: {
         sessionId,
         queryHash,
@@ -141,6 +141,13 @@ export async function appendSearchResultToSession(
         sources: (sources ?? []) as unknown as Prisma.InputJsonValue,
         expiresAt: new Date(Date.now() + 6 * 60 * 60 * 1000),
       },
+      select: { id: true },
+    });
+
+    // Option B lineage marker: keep old results for audit, but mark them superseded.
+    await prisma.aiSearchResult.updateMany({
+      where: { sessionId, id: { not: created.id }, supersededAt: null },
+      data: { supersededAt: new Date(), supersededByResultId: created.id },
     });
 
     return true;

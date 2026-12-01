@@ -769,6 +769,8 @@ model AiSearchResult {
   sources       Json // Source[] — title, url, domain, tier, confidence, contentFetched
   expiresAt     DateTime // TTL varies by query type
   hitCount      Int      @default(0)
+  supersededAt  DateTime? // Set when a newer forceRefresh result is appended to the same session
+  supersededByResultId String? // Points to the newer result that superseded this one
   createdAt     DateTime @default(now())
 
   session AiSearchSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)

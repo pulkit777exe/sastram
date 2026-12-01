@@ -6,12 +6,13 @@
 
 This document supports explicit decisions. It does not approve behavior, schema, or policy changes. Any schema change must be forward-only, idempotent, and never edit applied migrations.
 
-## 0. Current code hooks (already shipped, behavior-neutral)
+## 0. Current code hooks (already shipped)
 
 - **Claim vote integrity:** `modules/threads/actions.ts` uses `FOR UPDATE` row lock in `voteClaimAction` to prevent lost count/status updates.
 - **Report resolution invariant:** dead `updateReportStatusAction` bypass removed; `resolveReport` service path remains the real resolution path.
 - **Suppression policy decision:** `lib/public-content/thread.ts` sets `SUPPRESSION_EXCLUDED_REPORTER_EMAILS = ['system@sastram.com']`. Auto-mod system reports remain visible in moderation queues but do not count as distinct human reporters for public noindex/soft-hide thresholds. Revisit if severity-weighted suppression is introduced.
 - **Promotion diagnostic:** `lib/services/knowledge-promotion.ts` exports `getKnowledgePromotionDiagnostic(threadId)` and `modules/threads/actions.ts` exposes admin-only `getKnowledgePromotionDiagnosticAction` for read-only eligibility reasoning.
+- **Correction lineage (Option B, additive start):** `AiSearchResult.supersededAt/supersededByResultId` added (forward-only migration `20261201120000_add_ai_search_result_supersession`); `appendSearchResultToSession` marks prior session results superseded when a regenerated result is appended. No claim rewrite; no existing read behavior change.
 
 ## 1. Correction lineage / propagation & synthesis claim-linkage
 
