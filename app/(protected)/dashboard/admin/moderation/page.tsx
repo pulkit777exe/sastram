@@ -1,5 +1,4 @@
-import { assertAdmin } from '@/modules/auth';
-import { getSession } from '@/modules/auth';
+import { assertCanModerate, getSession } from '@/modules/auth';
 import { getReports, getReportStats } from '@/modules/reports';
 import { getBannedUsers } from '@/modules/moderation';
 import { queryActivities } from '@/modules/activity/repository';
@@ -9,7 +8,7 @@ import { BannedUsersList } from '@/components/admin/banned-users-list';
 export default async function ModerationPage() {
   const session = await getSession();
   if (!session) return null;
-  assertAdmin(session.user);
+  assertCanModerate(session.user);
 
   const [reportsResult, statsResult, bannedUsersResult, userActivities] = await Promise.all([
     getReports({ status: 'PENDING', limit: 20 }),

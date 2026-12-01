@@ -74,7 +74,7 @@ describe('public knowledge routes', () => {
     ).to.equal(false);
   });
 
-  it('counts distinct pending reporters and excludes null reporterId', async () => {
+  it('counts distinct pending reporters and excludes null/system reporters', async () => {
     let capturedArgs: unknown;
     restore = installFakePrisma({
       'report.groupBy': async (args: unknown) => {
@@ -92,6 +92,7 @@ describe('public knowledge routes', () => {
         status: 'PENDING',
         reporterId: { not: null },
         message: { threadId: 'thread-distinct-1' },
+        reporter: { email: { notIn: ['system@sastram.com'] } },
       },
     });
   });

@@ -21,6 +21,7 @@ import {
   LogOut,
   LineChart,
   Tags,
+  Scale,
 } from 'lucide-react';
 import { cn } from '@/lib/utils/cn';
 import { Badge } from '@/components/ui/badge';
@@ -37,6 +38,7 @@ import { AnimatedIcon } from '@/components/ui/animated-icon';
 import { useNotification } from '@/components/bootstrap-provider';
 import { signOut } from '@/lib/services/auth-client';
 import { ReferFriendDialog } from '@/components/dashboard/refer-friend-dialog';
+import { canModerate } from '@/lib/config/permissions';
 
 export function Sidebar({
   name,
@@ -147,7 +149,7 @@ export function Sidebar({
     { icon: Settings, label: 'Settings', href: '/dashboard/settings' },
   ];
 
-  if (role === 'ADMIN') {
+  if (canModerate(role)) {
     navItems.push(
       {
         icon: Flag,
@@ -159,6 +161,16 @@ export function Sidebar({
         label: 'Moderation',
         href: '/dashboard/admin/moderation',
       },
+      {
+        icon: Scale,
+        label: 'Appeals',
+        href: '/dashboard/admin/appeals',
+      }
+    );
+  }
+
+  if (role === 'ADMIN') {
+    navItems.push(
       {
         icon: LineChart,
         label: 'System Health',

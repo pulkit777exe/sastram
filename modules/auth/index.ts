@@ -4,8 +4,11 @@ export {
   requireSessionOrThrow,
   isAdmin,
   isAdminUser,
+  canModerateUser,
   assertAdmin,
   assertAdminOrThrow,
+  assertCanModerate,
+  assertCanModerateOrThrow,
   requireReadOrThrow,
   requireWriteOrThrow,
 } from './session';

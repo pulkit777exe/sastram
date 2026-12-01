@@ -10,7 +10,7 @@ This document supports explicit decisions. It does not approve behavior, schema,
 
 - **Claim vote integrity:** `modules/threads/actions.ts` uses `FOR UPDATE` row lock in `voteClaimAction` to prevent lost count/status updates.
 - **Report resolution invariant:** dead `updateReportStatusAction` bypass removed; `resolveReport` service path remains the real resolution path.
-- **Suppression policy hook:** `lib/public-content/thread.ts` exports `SUPPRESSION_EXCLUDED_REPORTER_EMAILS` (default `[]`, current behavior). This makes auto-mod/system reporter weighting an explicit policy toggle.
+- **Suppression policy decision:** `lib/public-content/thread.ts` sets `SUPPRESSION_EXCLUDED_REPORTER_EMAILS = ['system@sastram.com']`. Auto-mod system reports remain visible in moderation queues but do not count as distinct human reporters for public noindex/soft-hide thresholds. Revisit if severity-weighted suppression is introduced.
 - **Promotion diagnostic:** `lib/services/knowledge-promotion.ts` exports `getKnowledgePromotionDiagnostic(threadId)` and `modules/threads/actions.ts` exposes admin-only `getKnowledgePromotionDiagnosticAction` for read-only eligibility reasoning.
 
 ## 1. Correction lineage / propagation & synthesis claim-linkage
@@ -194,7 +194,7 @@ model KnowledgePage {
 
 ### Recommendation
 
-- Keep **A**. Decide **B** explicitly; if chosen, set `SUPPRESSION_EXCLUDED_REPORTER_EMAILS` to the agreed system reporter emails and document rationale.
+- Keep **A**. **B decided (2026-12-01):** auto-mod system reporter (`system@sastram.com`) excluded from distinct-reporter suppression counting via `SUPPRESSION_EXCLUDED_REPORTER_EMAILS`; human/community reports still drive thresholds. Revisit with severity weighting/abuse simulation.
 - Before C/D, run abuse simulation (brigading, self-report loops, malicious mass reports, auto-mod false positives).
 - For reporter transparency, prefer templated outcome categories over freeform moderator notes.
 

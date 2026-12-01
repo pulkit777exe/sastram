@@ -9,7 +9,7 @@ import { auth } from '@/lib/services/auth';
 import { prisma } from '@/lib/infrastructure/prisma';
 import { logger } from '@/lib/infrastructure/logger';
 import { AppError } from '@/lib/utils/errors';
-import { isAdmin } from '@/lib/config/permissions';
+import { canModerate, isAdmin } from '@/lib/config/permissions';
 import { safeRedirectPath } from '@/lib/utils/safe-redirect';
 import { requireReadOrThrow, requireWriteOrThrow } from '@/lib/thread-access';
 import { getSessionCookie } from 'better-auth/cookies';
@@ -242,5 +242,21 @@ export function assertAdmin(user: SessionUser | undefined | null) {
 export function assertAdminOrThrow(user: SessionUser | undefined | null): void {
   if (!isAdminUser(user)) {
     throw new AppError('Forbidden: admin access required', 'FORBIDDEN', 403);
+  }
+}
+
+export function canModerateUser(user: SessionUser | undefined | null): boolean {
+  return canModerate(user?.role);
+}
+
+export function assertCanModerate(user: SessionUser | undefined | null) {
+  if (!canModerateUser(user)) {
+    redirect('/dashboard');
+  }
+}
+
+export function assertCanModerateOrThrow(user: SessionUser | undefined | null): void {
+  if (!canModerateUser(user)) {
+    throw new AppError('Forbidden: moderator access required', 'FORBIDDEN', 403);
   }
 }

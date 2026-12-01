@@ -1,5 +1,4 @@
-import { assertAdmin } from '@/modules/auth';
-import { getSession } from '@/modules/auth';
+import { assertCanModerate, getSession } from '@/modules/auth';
 import { getReports } from '@/modules/reports/actions';
 import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
@@ -14,7 +13,7 @@ import { cn } from '@/lib/utils/cn';
 export default async function ReportsPage() {
   const session = await getSession();
   if (!session) return null;
-  assertAdmin(session.user);
+  assertCanModerate(session.user);
 
   const reportsResult = await getReports();
   const reports = reportsResult.data ?? [];
