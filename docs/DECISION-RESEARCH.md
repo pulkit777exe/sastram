@@ -1,161 +1,271 @@
 # Decision Research: Correction, Promotion, Moderation, Legal/Ops
 
 > **Status:** Research/options memo. **Not a product decision, not a legal opinion, not a commitment.**  
-> **Date:** 2026-11-30  
-> **Grounding:** current `main` codebase + read-only explore passes + targeted external research.
+> **Updated:** 2026-12-01 (deeper research pass)  
+> **Grounding:** `main` codebase + read-only explore passes + external research (W3C PROV, Copyright Office, trust & safety transparency sources).
 
-This document captures options and tradeoffs for the four residual decision areas in `ROADMAP.md` / `docs/DOC-MISMATCHES.md`. It is intended to support explicit decisions; it should not be treated as approval to change behavior, schema, or policy.
+This document supports explicit decisions. It does not approve behavior, schema, or policy changes. Any schema change must be forward-only, idempotent, and never edit applied migrations.
+
+## 0. Current code hooks (already shipped, behavior-neutral)
+
+- **Claim vote integrity:** `modules/threads/actions.ts` uses `FOR UPDATE` row lock in `voteClaimAction` to prevent lost count/status updates.
+- **Report resolution invariant:** dead `updateReportStatusAction` bypass removed; `resolveReport` service path remains the real resolution path.
+- **Suppression policy hook:** `lib/public-content/thread.ts` exports `SUPPRESSION_EXCLUDED_REPORTER_EMAILS` (default `[]`, current behavior). This makes auto-mod/system reporter weighting an explicit policy toggle.
+- **Promotion diagnostic:** `lib/services/knowledge-promotion.ts` exports `getKnowledgePromotionDiagnostic(threadId)` and `modules/threads/actions.ts` exposes admin-only `getKnowledgePromotionDiagnosticAction` for read-only eligibility reasoning.
 
 ## 1. Correction lineage / propagation & synthesis claim-linkage
 
 ### Current codebase state
 
-- **No correction model/lineage.** `prisma/schema.prisma` defines `Claim`, `ClaimVote`, `AiSearchSession`, `AiSearchResult`; there is no `MessageCorrection`, correction event, or claim-version model. `AiSearchResult` stores `synthesis` (text), `citations` (JSON), `evidence` (JSON), `sources` (JSON).
-- **Claim linkage is snapshot-at-creation.** `modules/threads/actions.ts:createVerificationThreadAction` builds claims from `result.evidence + result.sources` via `modules/claims/service.ts:buildClaimRowsFromEvidence`, then creates a PUBLIC thread + initial message + claims in one transaction. Claims store denormalized source label/url/excerpt/confidence and start `OPEN`.
-- **Regeneration is minimal, not propagating.** `/api/ai/forum-search` accepts `forceRefresh`; `modules/ai-search/service.ts` bypasses cache; `modules/ai-search/repository.ts:appendSearchResultToSession` appends a new result to the same owned session. Forced regen is not written to shared cache. Latest-result reads use `take: 1`.
-- **UI is honest about the gap.** `components/thread/claim-list.tsx` shows “Some claims may need correction or review...” and states regenerating the source AI answer does not update materialized claims. `SynthesisCard` exposes regenerate when session/evidence exists.
-- **Propagation today is narrow.** Claim votes update status (`modules/claims/status.ts`: total<2 OPEN; net>=2 CONFIRMED; net<=-2 DISPUTED; else CONTESTED) and best-effort reconcile knowledge page. Knowledge reconciliation demotes ineligible pages when blocking disputed/contested claims exist. It does not rewrite claims from newer evidence.
+- **No correction model/lineage.** `prisma/schema.prisma` has `Claim`, `ClaimVote`, `AiSearchSession`, `AiSearchResult`; no correction event, claim-set version, or supersession model.
+- **Claim linkage is snapshot-at-creation.** `createVerificationThreadAction` (`modules/threads/actions.ts`) materializes `Claim` rows from `AiSearchResult.evidence + sources` via `modules/claims/service.ts:buildClaimRowsFromEvidence`. Claims store denormalized source label/url/excerpt/confidence and start `OPEN`.
+- **Regeneration is minimal.** `/api/ai/forum-search` supports `forceRefresh`; `modules/ai-search/service.ts` bypasses cache; `repository.appendSearchResultToSession` appends a new result to the same owned session. Forced regen is not written to shared query cache. Reads take latest result (`take: 1`).
+- **UI is honest.** `components/thread/claim-list.tsx` warns regeneration does not update materialized claims; shows “needs correction/review” when disputed/contested claims exist.
+- **Propagation is narrow.** Claim votes update status (`modules/claims/status.ts`) and best-effort reconcile knowledge page. Knowledge reconciliation blocks/demotes on disputed/contested claims; it does not rewrite claims from newer evidence.
 
 ### Observed risks
 
 - **Stale/divergent truth:** regenerated synthesis can improve while materialized claims remain stale.
-- **No auditability:** users cannot see what changed, why, or which evidence superseded prior evidence.
-- **Integrity risk:** vote updates were read-modify-write; a row-lock fix was applied in this pass (`modules/threads/actions.ts`, `FOR UPDATE` on `claims`) to prevent lost concurrent count/status updates. This fixes count integrity, not lineage.
-- **LLM evidence compliance:** synthesis parsing can degrade when evidence/citations are malformed; claim creation rejects when no claimable evidence exists (good), but quality still depends on model output.
-- **Denormalized source snapshots:** `Claim.sourceId/sourceUrl/sourceLabel` are not canonical FK-linked source records.
+- **No auditability:** no old->new linkage, no actor/reason/diff, no supersession state.
+- **LLM evidence compliance:** evidence/citations can be incomplete; creation rejects when no claimable evidence exists.
+- **Denormalized source snapshots:** claim source fields are not canonical source records.
 
-### External research patterns (informing, not prescriptive)
+### Research (external patterns)
 
-- **Claim-level provenance / audit trails:** provenance systems model entities, activities, agents, and derivation/supersession relationships (W3C PROV concepts). For AI answers, traceability is stronger when claims map to evidence IDs and transformation/run versions, not only answer-to-document links. Sources: [W3C PROV overview concepts](https://www.w3.org/TR/prov-overview/), [CloudNala - Data lineage for AI answers](https://cloudnala.co.za/insights/data-lineage-for-ai-answers), [kgbuilder.dev - auditable AI answers with provenance](https://kgbuilder.dev/guides/provenance-auditable-ai-answers).
-- **Correction/retraction as first-class events:** retractions/corrections should be represented as events/nodes with their own provenance, not silent status flips. This supports downstream invalidation and audit. Source: [Provenance-Native Audit Infrastructure for LLM-Maintained Wiki Knowledge Systems](https://media.sciltp.com/articles/2608004851/2608004851.pdf).
-- **Traceability for multi-step generation:** final-output checking is insufficient; provenance and error localization matter. Source: [Microsoft Research VeriTrail](https://www.microsoft.com/en-us/research/blog/veritrail-detecting-hallucination-and-tracing-provenance-in-multi-step-ai-workflows/).
-- **Versioned source references:** mutable links are insufficient for historical tracing; retain version identifiers, retrieved passages/hashes, and transformation metadata where auditability is required. Source: [Tracing an Agent Answer Back to a Source Version](https://dnotitia.com/blog/tracing-agent-answer-back-to-source-version).
-- **Correction workflow separation:** distinguish the AI answer record from the authoritative/corrected source or approved guidance; verify by re-asking and recording outcome. Source: [Ones.com - track and verify source-document corrections](https://ones.com/blog/how-to-track-and-verify-source-document-corrections-for-conflicting-ai-knowledge-answers).
+- **W3C PROV model:** PROV represents provenance through Entities, Activities, and Agents, with relations such as derivation, generation, use, attribution, and association. PROV-O is the OWL ontology; PROV-DM/PROV-CONSTRAINTS define the model/constraints. For corrections, provenance models commonly represent a revised entity as derived from a prior entity (revision/supersession), rather than mutating history in place. Sources: [PROV-O](https://www.w3.org/TR/prov-o/), [PROV-DM](https://www.w3.org/TR/prov-dm/), [PROV Primer](https://www.w3.org/TR/prov-primer/).
+- **Corrections/retractions as events:** audit systems benefit from first-class correction/retraction events with their own provenance, enabling downstream invalidation and traceability. Source: [Provenance-Native Audit Infrastructure for LLM-Maintained Wiki Knowledge Systems](https://media.sciltp.com/articles/2608004851/2608004851.pdf).
+- **Multi-step traceability:** final-output checking is insufficient; provenance and error localization are needed. Source: [Microsoft Research VeriTrail](https://www.microsoft.com/en-us/research/blog/veritrail-detecting-hallucination-and-tracing-provenance-in-multi-step-ai-workflows/).
+- **Versioned evidence:** mutable links are insufficient for historical tracing; retain version IDs, retrieved passages/hashes, and transformation metadata where auditability matters. Source: [Tracing an Agent Answer Back to a Source Version](https://dnotitia.com/blog/tracing-agent-answer-back-to-source-version).
+- **Correction workflow separation:** distinguish AI answer record from authoritative/corrected source; verify by re-asking and recording outcome. Source: [Ones.com](https://ones.com/blog/how-to-track-and-verify-source-document-corrections-for-conflicting-ai-knowledge-answers).
 
-### Options
+### Decision options
 
 | Option | Description | Pros | Cons / risks | Schema |
 |---|---|---|---|---|
-| **A. Correction event + claim-set versioning** | Add `CorrectionEvent`/`ClaimSetVersion` (names TBD) linking prior result/claims to new result/claims; store actor, reason, timestamp, diff summary, status. Keep old claims immutable; mark superseded. | Auditable; supports review; avoids silent overwrite. | More model/UI complexity; migration + backfill policy needed. | Yes |
-| **B. Superseded marker, no rewrite** | When regenerating, mark existing materialized claim set as “superseded by newer AI result” with link to session/result; require explicit human/community re-materialization. | Low risk; honest; no destructive rewrite. | Stale claims remain visible until acted on; UX can be noisy. | Small/medium |
-| **C. Manual re-materialize flow** | Allow authorized user to create a new claim set/version from regenerated evidence, with diff/review screen. | Human control; preserves old record. | Operational burden; can lag. | Yes |
-| **D. Auto-rewrite claims** | Regeneration replaces claim text/source/status in place. | Fast convergence. | **High risk**: destroys audit trail, can overwrite community verification, hard to rollback. | Maybe |
+| **A. Correction event + claim-set versioning** | Add immutable correction event and claim-set versions; link old->new result/claims; store actor, reason, diff summary, status. Old claims remain auditable. | Auditable, rollback-friendly, supports review. | Most complexity; migration/backfill/UI needed. | Yes |
+| **B. Superseded marker, no rewrite** | Mark materialized claim set as superseded when newer regeneration exists; link to session/result; require explicit re-materialization. | Low risk, honest, no destructive overwrite. | Stale claims remain until action; UX needs clarity. | Small/medium |
+| **C. Manual re-materialize flow** | Authorized user creates new claim set/version from regenerated evidence with diff/review. | Human control, preserves history. | Operational burden; may lag. | Yes |
+| **D. Auto-rewrite claims** | Regeneration overwrites claims in place. | Fast convergence. | **High risk:** destroys audit trail, can overwrite community verification, hard rollback. | Maybe |
 
-### Recommendation for decision
+### Proposed schema sketch (PROPOSAL ONLY — not a migration)
 
-- **Do not choose D** without lineage, permissions, and rollback design.
-- Prefer **A or B** as first step. B can be implemented before A if schema appetite is low, but B still needs a clear product semantics decision.
-- Any implementation should preserve: immutable historical evidence, explicit actor/reason, old->new linkage, and a read path that can explain “current” vs “superseded”.
+```prisma
+// PROPOSAL ONLY - do not apply without product/schema decision.
+enum ClaimSetStatus {
+  ACTIVE
+  SUPERSEDED
+  NEEDS_REVIEW
+  ARCHIVED
+}
+
+model ClaimSet {
+  id              String         @id @default(cuid())
+  threadId        String
+  messageId       String
+  sourceSessionId String?
+  sourceResultId  String?
+  status          ClaimSetStatus @default(ACTIVE)
+  version         Int            @default(1)
+  supersededById  String?
+  createdById     String?
+  createdAt       DateTime       @default(now())
+  // claims Claim[]
+}
+
+model CorrectionEvent {
+  id               String   @id @default(cuid())
+  threadId         String
+  claimSetId       String?
+  fromResultId     String?
+  toResultId       String?
+  actorUserId      String?
+  actorType        String   // user | system | ai_regen
+  reason           String?
+  diffSummary      String?
+  createdAt        DateTime @default(now())
+}
+```
+
+**Design constraints if adopted:**
+- Never overwrite historical claim rows in place; create new version or mark superseded.
+- Store actor type/id, reason, timestamp, and source/result IDs.
+- Expose “current / superseded / needs review” in UI with links to evidence.
+- Keep re-materialization permissioned (owner/moderator/admin - product decision).
+
+### Recommendation
+
+- **Reject D** as default. Prefer **B** as low-risk first step, **A/C** when ready for schema-backed lineage.
+- Add explicit state: `ACTIVE | SUPERSEDED | NEEDS_REVIEW` before any propagation.
 
 ## 2. Promotion / credibility convergence
 
 ### Current codebase state
 
-- **Promotion gate** (`lib/services/knowledge-promotion.ts`): `visibility===PUBLIC`, not deleted, not outdated, `verifiedAt!=null`, `resolutionScore > KNOWLEDGE_PROMOTION_THRESHOLD` (85), non-empty `aiSummary`, and no blocking claims (`DISPUTED|CONTESTED`) on non-deleted messages.
-- **Demotion is destructive.** Ineligible knowledge pages are `deleteMany`'d; no `publishedAt/demotedAt/status/reason` history.
-- **Reconciliation is best-effort.** `reconcileKnowledgePageForThread` is targeted; cron promotes/demotes globally (`app/api/cron/promote-knowledge/route.ts`). Many callers swallow errors.
-- **Read-time defense in depth.** `lib/public-content/thread.ts:getPublicKnowledgeBySlug` only serves knowledge where thread is PUBLIC/live/not outdated/verified and has no blocking claims. It does not recheck score>85 or aiSummary; it assumes page lifecycle + cron/reconcile. This is close but not identical to promotion eligibility.
-- **Credibility signals are separate.** AI resolution score (`resolutionScore`) is AI-estimated; confidence decays over provenance age (`modules/threads/confidence-decay.ts`, 30d grace, 90d half-life, min 0.05). Human verification is separate (`verifiedAt/verifiedBy`). Claim statuses come from vote net/total. Topic credibility is derived heuristic (`modules/tags/repository.ts`) and explicitly not user expertise.
-- **Public trust UI** labels AI-estimated values and includes claim-aware hints (`lib/utils/resolution-explanation.ts`, `/q`, `/k`).
+- **Promotion gate** (`lib/services/knowledge-promotion.ts`): PUBLIC, not deleted, not outdated, `verifiedAt != null`, `resolutionScore > 85`, non-empty `aiSummary`, no blocking `DISPUTED/CONTESTED` claims on non-deleted messages.
+- **Demotion is destructive:** ineligible knowledge pages are deleted; no demotion reason/history state.
+- **Reconciliation:** targeted `reconcileKnowledgePageForThread` on relevant changes; cron global promote/demote. Best-effort error handling.
+- **Read guard:** `getPublicKnowledgeBySlug` requires PUBLIC/live/not outdated/verified and no blocking claims; it does not recheck score/aiSummary (relies on lifecycle + reconcile/cron). This is intentional defense-in-depth but creates drift risk.
+- **Credibility signals:** AI resolution score is AI-estimated; confidence decays by provenance age (`modules/threads/confidence-decay.ts`, 30d grace, 90d half-life, min 0.05). Human verification is separate. Claim status from vote net/total. Topic credibility is heuristic, request-cached, explicitly not user expertise.
+- **Diagnostic hook added:** `getKnowledgePromotionDiagnostic(threadId)` returns eligibility/reasons/signals (no UI yet).
 
 ### Observed risks
 
-- **Policy encoded as constants.** 85 threshold, vote thresholds, decay constants, topic-credibility heuristics are product policy with code-only visibility.
-- **History loss on demotion.** Hard to audit why page disappeared/reappeared; version increments only while row exists.
-- **Brigading sensitivity.** One contested claim on any non-deleted message blocks promotion/knowledge eligibility.
-- **Eligibility drift.** Promotion and read guards are similar but not identical; safe refactor should extract shared invariants without changing intentional differences.
-- **Summary quality dependency.** No aiSummary means no knowledge page, even if otherwise eligible.
+- **Policy encoded as constants.** Thresholds/heuristics have product impact without explicit policy owner/change log.
+- **History loss on demotion.** Hard to audit why page disappeared/reappeared.
+- **Brigading sensitivity.** One contested claim can block promotion.
+- **Eligibility drift.** Similar but not identical predicates in promotion vs public read.
 
-### Options
+### Research patterns
+
+- **Soft-delete/demotion auditability:** content lifecycle systems benefit from explicit state transitions (active/demoted/archived), reason codes, actor, and timestamps over destructive deletes when auditability matters.
+- **Signal separation:** provenance, quality, safety, and human review should be labeled distinctly; collapsing them into one score hides tradeoffs.
+- **Defense-in-depth:** read guards should be equal or stricter than promotion criteria for public exposure; differences must be intentional and documented.
+
+### Decision options
 
 | Option | Description | Pros | Cons / risks | Schema |
 |---|---|---|---|---|
-| **A. Policy registry / explicit thresholds** | Centralize signal meanings, thresholds, owners, and change log; expose admin “why not promoted”. | Low behavior risk; governance clarity. | Requires discipline; no immediate UX capability. | No/Small |
-| **B. Soft-demote knowledge pages** | Add lifecycle state (`ACTIVE/DEMOTED`), reason, timestamps, last eligible snapshot. | Auditability, restore, analytics. | Schema/migration; read/write/sitemap changes. | Yes |
-| **C. Weighted blocking** | Require N contested claims, or weight by reporter/trust/evidence; or separate “warning” vs “block”. | Less noisy blocking. | Can weaken safety; gaming risk; harder to explain. | Maybe |
-| **D. Provenance-first labels** | Keep conservative gate; improve labels: “human verified”, “AI-estimated”, “claim-contested”, “stale provenance”. | Honest UX; low risk. | Doesn’t change eligibility. | No |
+| **A. Policy registry + diagnostics** | Centralize thresholds, signal meanings, owners; expose admin “why not promoted” using diagnostic. | Low risk, high clarity. | No behavior change. | No/Small |
+| **B. Soft-demote knowledge pages** | Add lifecycle state, demotion reason, timestamps, last eligibility snapshot. | Auditability, restore, analytics. | Migration/read/write/sitemap updates. | Yes |
+| **C. Weighted blocking** | Require N contested claims or weighted trust/safety signal before blocking. | Less brigading sensitivity. | Can weaken safety; gaming risk. | Maybe |
+| **D. Provenance-first labels** | Keep gate; improve UI labels (human verified, AI-estimated, claim-contested, stale provenance). | Honest, low risk. | No eligibility change. | No |
 
-### Recommendation for decision
+### Proposed soft-demote sketch (PROPOSAL ONLY)
 
-- Start with **A + D** (policy clarity, no behavior change). Consider **B** before changing eligibility rules because history/audit will be needed to evaluate any policy experiment.
-- Any threshold change should define: signal purpose, owner, rollback, metrics, and abuse scenario.
+```prisma
+// PROPOSAL ONLY
+enum KnowledgePageStatus {
+  ACTIVE
+  DEMOTED
+  ARCHIVED
+}
+
+model KnowledgePage {
+  // existing fields...
+  status         KnowledgePageStatus @default(ACTIVE)
+  demotedAt      DateTime?
+  demotedReason  String?
+  lastEligibleAt DateTime?
+}
+```
+
+**If adopted:** sitemap/public read should serve only `ACTIVE`; cron/reconcile should set status/reason instead of deleting; admin should see reason history.
+
+### Recommendation
+
+- Start with **A + D** now. Do **B** before threshold experiments. Treat C as policy experiment only after abuse simulation.
 
 ## 3. Report / moderation policy
 
 ### Current codebase state
 
-- **Creation path:** `modules/reports/actions.ts:createReport` requires auth, `rateLimit` `report` 5/15m, dedup `(messageId, reporterId)`, thread read access, no self-report. Creates PENDING report, records activity, notifies moderators/admins, revalidates public paths.
-- **Auto-mod path:** `modules/messages/moderation-processor.ts` creates PENDING `OTHER` report as `system@sastram.com` user when moderation action != ALLOW.
-- **Suppression:** `lib/public-content/thread.ts` counts distinct pending reporters, excluding null reporterId. `>=1` noindex, `>=2` soft-hide. Applied to `/q`, `/k`, sitemap. Auto-mod system reporter has real ID and can count.
-- **My Reports:** reporter-owned, limited fields/status legend; no moderator identity/resolution note/action/PII.
-- **Resolution:** `resolveReport` (service) is the real path - action enum, note required for non-dismiss, suspend duration, firstResponseAt on first response, message removal/bans, user notifications for warn/suspend/ban, optional generic reporter notification, activity log, revalidation. **Dead bypass removed in this pass:** unused `updateReportStatusAction`/schema/type removed.
-- **Role boundaries:** report review/context/resolution MODERATOR+ADMIN by action guard; admin dashboard pages ADMIN-only; moderation rules config/admin health/SLA ADMIN-only; My Reports reporter-owned. Ban appeals are separate jury flow.
+- **Creation:** auth, rate limit `report` 5/15m, dedup `(messageId, reporterId)`, thread read access required, no self-report, creates PENDING report, logs activity, notifies moderators/admins.
+- **Auto-mod:** creates PENDING `OTHER` report as `system@sastram.com` when moderation action != ALLOW.
+- **Suppression:** distinct pending reporters, null reporterId excluded; `>=1` noindex, `>=2` soft-hide; applied to `/q`, `/k`, sitemap. Auto-mod system reporter currently counts because it has real reporterId.
+- **Policy hook added:** `SUPPRESSION_EXCLUDED_REPORTER_EMAILS` (default `[]`) makes weighting explicit without behavior change.
+- **My Reports:** reporter-owned, limited status/timestamps/excerpt; no moderator identity/resolution note/action/PII.
+- **Resolution:** `resolveReport` is canonical; note required for non-dismiss; firstResponseAt set on first response; message removal/bans/user notifications as applicable; optional generic reporter notification. Dead status-only bypass removed.
+- **Roles:** report review MODERATOR+ADMIN; admin dashboard pages ADMIN-only; rules/config/admin health/SLA ADMIN-only.
 
 ### Observed risks
 
-- **Brigading/suppression tradeoff.** Low thresholds favor safety/SEO hygiene but can suppress legitimate content.
-- **Auto-mod weighting ambiguity.** System auto-mod reports count as distinct reporters by current implementation; policy intent should be explicit.
-- **Transparency vs privacy/gaming.** Reporter gets generic status only; good for privacy, limited feedback.
-- **Moderator UX scope mismatch.** Capability exists beyond admin-only UI in places; needs explicit product decision.
-- **No report-decision appeal.** Ban appeal exists, report outcome appeal does not.
-- **Escalation incomplete.** `Report.escalatedAt` exists in schema; no app path observed. Treat as deferred, not silently meaningful.
+- **Brigading/suppression tradeoff.** Low thresholds favor rapid harm reduction but can suppress legitimate content.
+- **Auto-mod weighting ambiguity.** System reports count by default; decide intentionally.
+- **Transparency vs privacy/gaming.** Reporter gets generic status; good privacy, limited feedback.
+- **No report-decision appeal.** Ban appeal exists; report outcome appeal does not.
+- **Escalation incomplete.** `Report.escalatedAt` exists, no app path observed.
 
-### Options
+### Research (trust & safety / transparency patterns)
 
-| Option | Description | Pros | Cons / risks |
-|---|---|---|---|
-| **A. Keep unified resolution invariant** | All status transitions go through service invariant; no status-only bypass. | Audit/SLA/notification consistency. | Less ad-hoc flexibility. |
-| **B. Auto-mod as signal, not reporter** | Exclude system/auto-mod from distinct-reporter suppression count, or weight separately. | Reduces accidental suppression; clearer semantics. | May reduce rapid response to severe auto-mod flags; product/policy choice. |
-| **C. Tiered suppression** | Category/severity/trust-aware thresholds; e.g. immediate hide only for high-severity categories with confidence. | Better precision. | Complex; false negatives dangerous. |
-| **D. Reporter resolution templates** | Expose templated reason class (“policy violation”, “insufficient evidence”, “wrong venue”) without moderator identity/freeform note. | More transparency. | Information leakage/gaming; needs careful taxonomy. |
-| **E. Moderator workspace** | Either give MODERATOR a scoped report UI or narrow capabilities to match ADMIN-only UI. | Operational clarity. | Scope/permission product decision. |
+- **Reporter acknowledgment and closure:** good reporting UX acknowledges receipt, sets expectations, and provides outcome updates where safe. Avoid promising timelines or outcomes. Sources: [ActivityPub T&S reporting UX issue](https://github.com/swicg/activitypub-trust-and-safety/issues/71), [LillyTech reporter notification](https://lillytechsystems.com/ai-content-moderation/user-reporting/reporter-notification.html).
+- **Transparency reporting:** periodic aggregate reporting can improve accountability (counts, categories, actions, appeals/outcomes), but should avoid exposing personal data or enabling gaming. Sources: [Santa Clara Principles / transparency reporting discussions](https://www.lawfaremedia.org/article/toward-greater-content-moderation-transparency-reporting), [Mandatory Transparency Reporting Regulation paper](https://papers.ssrn.com/sol3/Delivery.cfm?abstractid=5227491).
+- **Appeals/oversight:** separate enforcement from appeal review where possible; document criteria and preserve audit trail. Appeal channels should be accessible but abuse-resistant.
+- **Safety-by-default:** for high-risk content, temporary restriction can be appropriate, but thresholds should be reviewed for false positives/brigading.
 
-### Recommendation for decision
+### Decision options
 
-- Keep **A** as invariant (already improved by removing dead bypass).
-- Make an explicit decision on **B** before threshold tuning.
-- Treat **C/D/E** as policy+UX decisions with abuse simulations and privacy review.
+| Option | Description | Pros | Cons / risks | Schema |
+|---|---|---|---|---|
+| **A. Keep unified resolution invariant** | All report status changes go through canonical service. | Audit/SLA consistency. | Less ad-hoc. | No |
+| **B. Auto-mod as signal** | Exclude system/auto-mod emails from distinct-reporter suppression count or weight separately. | Clear semantics; less accidental suppression. | May delay response to severe auto-mod flags. | No |
+| **C. Tiered suppression** | Category/severity/trust-aware thresholds. | Better precision. | Complex; false negatives dangerous. | Maybe |
+| **D. Reporter resolution templates** | Templated reason classes visible to reporter (no moderator identity/freeform note). | Better transparency. | Gaming/info leakage. | Maybe |
+| **E. Moderator workspace scope** | Give MODERATOR scoped report UI or align capabilities to ADMIN-only UI. | Operational clarity. | Product/permission decision. | No |
+
+### Recommendation
+
+- Keep **A**. Decide **B** explicitly; if chosen, set `SUPPRESSION_EXCLUDED_REPORTER_EMAILS` to the agreed system reporter emails and document rationale.
+- Before C/D, run abuse simulation (brigading, self-report loops, malicious mass reports, auto-mod false positives).
+- For reporter transparency, prefer templated outcome categories over freeform moderator notes.
 
 ## 4. Formal legal / abuse-ops maturity
 
 ### Current codebase state
 
-- Public draft pages exist: Terms, Privacy, Cookies, DMCA, AI Use. They include draft/not-legal-advice notices.
-- `SECURITY.md` has vulnerability disclosure scope/timeline and now excludes abuse/content/privacy/copyright requests.
-- In-app report flow, My Reports, ban appeals, admin moderation/reporting exist. DMCA page routes to in-app reporting where available and GitHub issues; warns against sensitive personal data in public issues; includes emergency boundary and no-guarantee language.
-- Docs state legal/abuse hardening is partial (`ROADMAP.md`, `docs/DOC-MISMATCHES.md`).
+- Draft/not-legal-advice policy pages: Terms, Privacy, Cookies, DMCA, AI Use.
+- `SECURITY.md` covers vulnerabilities; now excludes abuse/content/privacy/copyright reports.
+- In-app reports, My Reports, ban appeals, admin moderation exist. DMCA page includes no-guarantee, emergency boundary, sensitive-data caution.
+- No private auditable abuse case workflow; public GitHub issue routing is unsuitable for sensitive reports.
+
+### Research (public, high-level; not legal advice)
+
+- **DMCA 512 safe harbor (general):** U.S. Copyright Office describes Section 512 safe harbor conditions and notice/counter-notice process. Service providers generally need designated agent registration, repeat infringer policy, and expeditious response processes; specific notice/counter-notice elements are statutory. Sources: [U.S. Copyright Office DMCA](https://www.copyright.gov/dmca/), [Section 512 resources](https://www.copyright.gov/512/).
+- **Notice/counter-notice basics (general):** valid notices/counter-notices require specific elements; providers should have clear processes and avoid making legal determinations beyond process requirements. Counsel must confirm applicability and jurisdiction. Sources: [Copyright Alliance DMCA overview](https://copyrightalliance.org/education/copyright-law-explained/the-digital-millennium-copyright-act-dmca/), [LegalClarity 512 overview](https://legalclarity.org/dmca-512-safe-harbor-and-takedown-procedure).
+- **Trust & safety ops:** private intake, case IDs, audit trail, role-based access, data minimization, escalation runbooks, and periodic tabletop exercises are standard operational controls.
+- **Transparency boundary:** do not promise removal/action/timeframes publicly; internal SLOs can exist as operational targets.
 
 ### Gaps
 
-- **No formal legal sign-off/ownership.** Draft copy is not counsel-reviewed policy.
-- **No private auditable abuse case workflow.** Public GitHub issues are unsuitable for sensitive DMCA/privacy/safety reports.
-- **No defined internal SLO/runbook published as commitment.** Correct to avoid public guarantees, but internal targets and escalation paths should exist.
-- **Regulatory/process unknowns.** Jurisdiction, controller/contact details, retention/deletion windows, DSAR process, notice/counter-notice workflow, child-safety/escalation playbooks need legal/ops ownership.
+- No counsel-reviewed legal text/ownership.
+- No private DMCA/abuse intake and case management.
+- No retention/deletion/DSAR/counter-notice runbook approved by legal/privacy owner.
+- No emergency escalation playbook beyond generic “contact local authorities”.
 
-### Research-informed ops checklist (not legal advice)
+### Decision options
 
-- **Intake:** private channel for copyright/privacy/safety reports; public channel only for non-sensitive issues. Preserve case ID, timestamp, reporter channel, affected content, action taken.
-- **Triage:** severity categories, emergency escalation path (law enforcement/local emergency services - platform is not emergency service), SLA targets as internal objectives only.
-- **Takedown/counter-notice:** counsel-defined workflow; auditable notices; avoid overpromising timelines; separate security from abuse.
-- **Data handling:** minimize sensitive data in tickets; access controls; retention/deletion schedule approved by legal/privacy owner.
-- **Transparency:** publish what the system can/can’t promise; keep reporter/moderator privacy boundaries explicit.
-- **Verification:** periodic tabletop exercises for abuse report, DMCA, account compromise, and wrongful suppression scenarios.
+| Option | Description | Pros | Cons / risks | Owner |
+|---|---|---|---|---|
+| **A. Counsel + policy ownership** | Legal review of Terms/Privacy/DMCA/AI Use; define jurisdiction, controller/contact, retention, DSAR, takedown/counter-notice. | Real compliance posture. | Time/cost; requires owner. | Legal/Product |
+| **B. Private abuse intake** | Private form/email/ticketing with case IDs, sensitive-data handling, role-based access. | Safer for reporters; auditable. | Ops burden. | Ops/Engineering |
+| **C. Internal runbook/SLOs** | Internal-only targets, severity matrix, escalation, tabletop drills. | Operational readiness. | Must not become public promise. | Ops/Trust & Safety |
+| **D. Public transparency report** | Periodic aggregate metrics. | Accountability. | Privacy/gaming risk; needs careful aggregation. | Product/Legal/Ops |
 
-### Recommendation for decision
+### Proposed DMCA/abuse case intake checklist (PROPOSAL - ops template, not legal advice)
 
-- Treat as a **program**: legal owner + ops owner + engineering owner. Engineering can add private intake/case audit hooks, but should not invent legal policy.
+- [ ] Private intake channel (not public GitHub issues for sensitive reports).
+- [ ] Case ID, received timestamp, channel, reporter contact, affected URLs/content IDs.
+- [ ] Category: copyright/DMCA, abuse, privacy, safety, other.
+- [ ] Triage severity and emergency escalation (if immediate danger, direct to local emergency services).
+- [ ] Evidence preservation (minimal necessary; access-controlled).
+- [ ] Action log: reviewer, decision, timestamp, rationale, user/content action.
+- [ ] Reporter/appellant notification template (no guarantees, no sensitive internal details).
+- [ ] Retention/deletion schedule approved by legal/privacy owner.
+- [ ] Counsel-reviewed DMCA notice/counter-notice workflow before external claims.
+
+### Recommendation
+
+- Treat as a **program**, not copy changes. Engineering can build private intake/case audit hooks; legal/ops must own policy and commitments.
 
 ## Suggested decision order
 
-1. **Report resolution invariant** - done for dead bypass; decide any remaining status-mutation paths.
-2. **Auto-mod suppression weighting** - explicit policy decision, small code change once decided.
-3. **Correction lineage model** - decide B vs A; avoid auto-rewrite.
-4. **Knowledge promotion history/eligibility semantics** - A+D now, B if schema work accepted.
-5. **Legal/abuse ops program** - parallel non-code process with counsel/ops ownership.
+1. **Auto-mod suppression weighting** - explicit policy decision; code hook already exists.
+2. **Correction lineage model** - choose B or A; never D by default.
+3. **Promotion lifecycle/auditability** - add diagnostics UI/admin reason visibility; evaluate soft-demote.
+4. **Report transparency/moderator scope** - templated reporter outcomes and moderator workspace scope.
+5. **Legal/abuse ops program** - counsel review + private intake + runbook.
 
-## Appendix: code references
+## Research sources
 
-- Correction/claims: `prisma/schema.prisma`, `modules/claims/{status,service,types}.ts`, `modules/threads/actions.ts`, `modules/ai-search/{synthesis,citations,repository,service}.ts`, `app/api/ai/forum-search/route.ts`, `components/thread/claim-list.tsx`, `components/ai-search/SynthesisCard.tsx`.
-- Promotion/credibility: `lib/services/knowledge-promotion.ts`, `lib/public-content/thread.ts`, `lib/utils/resolution-explanation.ts`, `modules/threads/confidence-decay.ts`, `modules/tags/repository.ts`, `app/api/cron/promote-knowledge/route.ts`, `app/k/[slug]/page.tsx`, `app/q/[slug]/page.tsx`.
-- Reports/moderation: `modules/reports/{actions,service,schemas}.ts`, `modules/messages/moderation-processor.ts`, `lib/public-content/thread.ts`, `lib/services/rate-limit.ts`, `components/admin/report-action-dialog.tsx`, `app/(protected)/dashboard/reports/page.tsx`.
-- Legal/abuse: `app/(public)/{terms,privacy,cookies,dmca,ai-use}/page.tsx`, `SECURITY.md`, `app/banned/page.tsx`, `modules/appeals/*`, `docs/DOC-MISMATCHES.md`, `ROADMAP.md`.
+- W3C PROV-O: https://www.w3.org/TR/prov-o/
+- W3C PROV-DM: https://www.w3.org/TR/prov-dm/
+- W3C PROV Primer: https://www.w3.org/TR/prov-primer/
+- Microsoft Research VeriTrail: https://www.microsoft.com/en-us/research/blog/veritrail-detecting-hallucination-and-tracing-provenance-in-multi-step-ai-workflows/
+- Provenance-Native Audit Infrastructure (claim-level provenance/retraction): https://media.sciltp.com/articles/2608004851/2608004851.pdf
+- Versioned tracing: https://dnotitia.com/blog/tracing-agent-answer-back-to-source-version
+- U.S. Copyright Office DMCA: https://www.copyright.gov/dmca/
+- U.S. Copyright Office Section 512 resources: https://www.copyright.gov/512/
+- Copyright Alliance DMCA overview: https://copyrightalliance.org/education/copyright-law-explained/the-digital-millennium-copyright-act-dmca/
+- Transparency/moderation reporting discussion: https://www.lawfaremedia.org/article/toward-greater-content-moderation-transparency-reporting
+- Reporting UX / reporter notification patterns: https://github.com/swicg/activitypub-trust-and-safety/issues/71
+
+*External sources are informational and may change; verify before making policy/legal decisions.*
