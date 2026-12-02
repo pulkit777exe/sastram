@@ -52,6 +52,20 @@ enum ReportCategory {
   OTHER
 }
 
+enum ReportOutcomeCategory {
+  NO_VIOLATION
+  ACTION_TAKEN
+  INSUFFICIENT_EVIDENCE
+  WRONG_CHANNEL
+  ALREADY_RESOLVED
+}
+
+enum ReportAppealStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
 enum AppealStatus {
   PENDING
   APPROVED
@@ -115,6 +129,12 @@ enum ClaimVoteType {
   DISPUTE
 }
 
+enum ClaimSetStatus {
+  ACTIVE
+  SUPERSEDED
+  NEEDS_REVIEW
+}
+
 enum ForkKind {
   ASSUMPTION
   CONTINUE
@@ -173,6 +193,8 @@ model User {
   reactions        Reaction[]
   notifications    Notification[]
   reports          Report[]             @relation("Reporter")
+  reportAppeals    ReportAppeal[]       @relation("ReportAppealReporter")
+  reviewedReportAppeals ReportAppeal[]  @relation("ReportAppealReviewer")
   invitations      ThreadInvitation[]   @relation("InvitationSender")
   receivedInvitations ThreadInvitation[] @relation("InvitationInvitee")
   bans             UserBan[]            @relation("BannedUser")
@@ -193,6 +215,7 @@ model User {
   collections      Collection[]
   bounties         Bounty[]
   claimVotes       ClaimVote[]
+  createdClaimSets ClaimSet[]           @relation("ClaimSetCreator")
 
   // [email] single dropped 2026-10-19: leftmost prefix of the @unique above.
   @@index([status])
@@ -355,6 +378,7 @@ model Message {
   appeals         Appeal[]         @relation("MessageAppeal")
   poll            Poll?
   collectionItems CollectionItem[]
+  claimSets       ClaimSet[]
   claims          Claim[]
 
   @@index([threadId, createdAt])
@@ -573,21 +597,23 @@ model AppealVote {
 }
 
 model Report {
-  id              String         @id @default(cuid())
-  messageId       String
-  reporterId      String?
-  category        ReportCategory
-  details         String?        @db.Text
-  status          ReportStatus   @default(PENDING)
-  resolvedBy      String?
-  resolution      String?
-  escalatedAt     DateTime?
-  firstResponseAt DateTime?
-  createdAt       DateTime       @default(now())
-  updatedAt       DateTime       @updatedAt
+  id                     String                 @id @default(cuid())
+  messageId              String
+  reporterId             String?
+  category               ReportCategory
+  details                String?                @db.Text
+  status                 ReportStatus           @default(PENDING)
+  reporterOutcomeCategory ReportOutcomeCategory?
+  resolvedBy             String?
+  resolution             String?
+  escalatedAt            DateTime?
+  firstResponseAt        DateTime?
+  createdAt              DateTime               @default(now())
+  updatedAt              DateTime               @updatedAt
 
-  message  Message @relation(fields: [messageId], references: [id], onDelete: Cascade)
-  reporter User?   @relation("Reporter", fields: [reporterId], references: [id], onDelete: SetNull)
+  message  Message      @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  reporter User?        @relation("Reporter", fields: [reporterId], references: [id], onDelete: SetNull)
+  appeal   ReportAppeal?
 
   @@index([messageId])
   @@index([status])
@@ -595,6 +621,27 @@ model Report {
   @@index([status, updatedAt])
   @@index([reporterId])
   @@map("reports")
+}
+
+model ReportAppeal {
+  id         String             @id @default(cuid())
+  reportId   String             @unique
+  reporterId String
+  reason     String             @db.Text
+  status     ReportAppealStatus @default(PENDING)
+  reviewedBy String?
+  reviewNote String?            @db.Text
+  createdAt  DateTime           @default(now())
+  updatedAt  DateTime           @updatedAt
+  resolvedAt DateTime?
+
+  report   Report @relation(fields: [reportId], references: [id], onDelete: Cascade)
+  reporter User   @relation("ReportAppealReporter", fields: [reporterId], references: [id], onDelete: Cascade)
+  reviewer User?  @relation("ReportAppealReviewer", fields: [reviewedBy], references: [id], onDelete: SetNull)
+
+  @@index([reporterId])
+  @@index([status, createdAt])
+  @@map("report_appeals")
 }
 
 model UserBan {
@@ -798,8 +845,34 @@ model ThreadRelation {
   @@map("thread_relations")
 }
 
+model ClaimSet {
+  id                    String         @id @default(cuid())
+  messageId             String
+  version               Int            @default(1)
+  status                ClaimSetStatus @default(ACTIVE)
+  sourceSessionId       String?
+  sourceResultId        String?
+  createdById           String?
+  supersededAt          DateTime?
+  supersedesClaimSetId  String?        @unique
+  createdAt             DateTime       @default(now())
+  updatedAt             DateTime       @updatedAt
+
+  message           Message  @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  createdBy         User?    @relation("ClaimSetCreator", fields: [createdById], references: [id], onDelete: SetNull)
+  supersedesClaimSet ClaimSet? @relation("ClaimSetSupersession", fields: [supersedesClaimSetId], references: [id], onDelete: SetNull)
+  supersededByClaimSet ClaimSet? @relation("ClaimSetSupersession")
+  claims            Claim[]
+
+  @@index([messageId, status])
+  @@index([messageId, version])
+  @@index([sourceSessionId])
+  @@map("claim_sets")
+}
+
 model Claim {
   id           String      @id @default(cuid())
+  claimSetId   String?
   messageId    String
   position     Int
   text         String      @db.Text
@@ -814,9 +887,11 @@ model Claim {
   createdAt    DateTime    @default(now())
   updatedAt    DateTime    @updatedAt
 
-  message Message     @relation(fields: [messageId], references: [id], onDelete: Cascade)
-  votes   ClaimVote[]
+  claimSet ClaimSet?   @relation(fields: [claimSetId], references: [id], onDelete: Cascade)
+  message  Message     @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  votes    ClaimVote[]
 
+  @@index([claimSetId, position])
   @@index([messageId, position])
   @@index([messageId])
   @@map("claims")
