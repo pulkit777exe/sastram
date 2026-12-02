@@ -5,7 +5,7 @@ import { prisma } from '@/lib/infrastructure/prisma';
 import { requireSession } from '@/modules/auth';
 import { z } from 'zod';
 import { REPORT_STATUS, REPORT_CATEGORY_LABELS } from '@/lib/config/constants';
-import { createReportSchema, resolveReportSchema, myReportsFiltersSchema } from './schemas';
+import { createReportAppealSchema, createReportSchema, myReportsFiltersSchema, resolveReportAppealSchema, resolveReportSchema } from './schemas';
 import { dispatch } from '@/modules/notifications/dispatcher';
 import { requireModerationRole } from '@/modules/policy';
 import { recordActivity } from '@/modules/activity/repository';
@@ -261,9 +261,17 @@ export const getMyReports = withValidation(
         id: true,
         category: true,
         status: true,
+        reporterOutcomeCategory: true,
         details: true,
         createdAt: true,
         updatedAt: true,
+        appeal: {
+          select: {
+            status: true,
+            createdAt: true,
+            resolvedAt: true,
+          },
+        },
         message: {
           select: {
             id: true,
@@ -289,9 +297,15 @@ export const getMyReports = withValidation(
       id: r.id,
       category: r.category,
       status: r.status,
+      reporterOutcomeCategory: r.reporterOutcomeCategory,
       details: r.details,
       createdAt: r.createdAt,
       updatedAt: r.updatedAt,
+      appeal: r.appeal ? {
+        status: r.appeal.status,
+        createdAt: r.appeal.createdAt,
+        resolvedAt: r.appeal.resolvedAt,
+      } : null,
       target: {
         thread: {
           id: r.message.thread.id,
@@ -578,6 +592,7 @@ export async function resolveReport(data: {
   note: string;
   notifyReporter: boolean;
   duration?: string;
+  reporterOutcomeCategory?: 'NO_VIOLATION' | 'ACTION_TAKEN' | 'INSUFFICIENT_EVIDENCE' | 'WRONG_CHANNEL' | 'ALREADY_RESOLVED';
 }) {
   const parsed = resolveReportSchema.safeParse(data);
   if (!parsed.success) {
@@ -612,6 +627,105 @@ export async function resolveReport(data: {
       const errorCode = toActionErrorCode(error.code);
       return actionFailure(errorCode, error.message);
     }
+    return actionFailure('INTERNAL_ERROR', 'Something went wrong');
+  }
+}
+
+
+export async function createReportAppealAction(data: { reportId: string; reason: string }) {
+  const parsed = createReportAppealSchema.safeParse(data);
+  if (!parsed.success) {
+    return actionFailure('VALIDATION_ERROR', parsed.error.issues[0]?.message ?? 'Invalid input');
+  }
+
+  try {
+    const session = await requireSession();
+    const userId = session.user.id;
+
+    const rl = await rateLimit({ key: `report-appeal:${userId}`, type: 'report' });
+    if (!rl.success) {
+      return actionFailure('RATE_LIMITED', 'Too many appeal requests. Please try again later.');
+    }
+
+    const report = await prisma.report.findFirst({
+      where: { id: parsed.data.reportId, reporterId: userId },
+      select: { id: true, status: true, appeal: { select: { id: true } } },
+    });
+
+    if (!report) return actionFailure('NOT_FOUND', 'Report not found');
+    if (report.status === 'PENDING') {
+      return actionFailure('VALIDATION_ERROR', 'This report is still pending review.');
+    }
+    if (report.appeal) {
+      return actionFailure('CONFLICT', 'An appeal has already been submitted for this report.');
+    }
+
+    await prisma.reportAppeal.create({
+      data: {
+        reportId: report.id,
+        reporterId: userId,
+        reason: parsed.data.reason.trim(),
+      },
+    });
+
+    revalidatePath(ROUTES.DASHBOARD_REPORTS);
+    revalidatePath(ROUTES.ADMIN_REPORTS);
+    revalidatePath(ROUTES.ADMIN_MODERATION);
+    return actionSuccess({ message: 'Appeal submitted for review.' });
+  } catch (error) {
+    logger.error('[createReportAppealAction]', error);
+    return actionFailure('INTERNAL_ERROR', 'Something went wrong');
+  }
+}
+
+export async function resolveReportAppealAction(data: { reportId: string; decision: 'APPROVED' | 'REJECTED'; note?: string }) {
+  const parsed = resolveReportAppealSchema.safeParse(data);
+  if (!parsed.success) {
+    return actionFailure('VALIDATION_ERROR', parsed.error.issues[0]?.message ?? 'Invalid input');
+  }
+
+  try {
+    const session = await requireModerationRole();
+
+    const appeal = await prisma.reportAppeal.findUnique({
+      where: { reportId: parsed.data.reportId },
+      select: { id: true, status: true, reportId: true },
+    });
+    if (!appeal) return actionFailure('NOT_FOUND', 'Report appeal not found');
+    if (appeal.status !== 'PENDING') {
+      return actionFailure('CONFLICT', 'This appeal has already been reviewed.');
+    }
+
+    await prisma.$transaction(async (tx) => {
+      await tx.reportAppeal.update({
+        where: { id: appeal.id },
+        data: {
+          status: parsed.data.decision,
+          reviewedBy: session.user.id,
+          reviewNote: parsed.data.note?.trim() || null,
+          resolvedAt: new Date(),
+        },
+      });
+
+      if (parsed.data.decision === 'APPROVED') {
+        await tx.report.update({
+          where: { id: appeal.reportId },
+          data: {
+            status: 'PENDING',
+            reporterOutcomeCategory: null,
+            resolvedBy: null,
+            resolution: null,
+          },
+        });
+      }
+    });
+
+    revalidatePath(ROUTES.DASHBOARD_REPORTS);
+    revalidatePath(ROUTES.ADMIN_REPORTS);
+    revalidatePath(ROUTES.ADMIN_MODERATION);
+    return actionSuccess({ message: parsed.data.decision === 'APPROVED' ? 'Appeal approved.' : 'Appeal rejected.' });
+  } catch (error) {
+    logger.error('[resolveReportAppealAction]', error);
     return actionFailure('INTERNAL_ERROR', 'Something went wrong');
   }
 }

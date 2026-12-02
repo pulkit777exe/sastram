@@ -34,6 +34,20 @@ export const REPORT_ACTION_OPTIONS = [
 
 export type ReportAction = (typeof REPORT_ACTION_OPTIONS)[number]['value'];
 
+const REPORTER_OUTCOME_OPTIONS = [
+  { value: 'NO_VIOLATION', label: 'No violation found' },
+  { value: 'ACTION_TAKEN', label: 'Action taken' },
+  { value: 'INSUFFICIENT_EVIDENCE', label: 'Insufficient evidence' },
+  { value: 'WRONG_CHANNEL', label: 'Wrong channel' },
+  { value: 'ALREADY_RESOLVED', label: 'Already resolved' },
+] as const;
+
+type ReporterOutcomeCategory = (typeof REPORTER_OUTCOME_OPTIONS)[number]['value'];
+
+function defaultOutcomeForAction(action: ReportAction | null): ReporterOutcomeCategory {
+  return action === 'DISMISS' ? 'NO_VIOLATION' : 'ACTION_TAKEN';
+}
+
 const DURATION_OPTIONS = [
   { value: '1h', label: '1 hour' },
   { value: '6h', label: '6 hours' },
@@ -98,6 +112,7 @@ export function ReportActionDialog({
   const [note, setNote] = useState('');
   const [notifyReporter, setNotifyReporter] = useState(true);
   const [duration, setDuration] = useState<string>('24h');
+  const [reporterOutcomeCategory, setReporterOutcomeCategory] = useState<ReporterOutcomeCategory>(defaultOutcomeForAction(action));
   const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
@@ -106,6 +121,7 @@ export function ReportActionDialog({
     setNote('');
     setDuration('24h');
     setNotifyReporter(true);
+    setReporterOutcomeCategory(defaultOutcomeForAction(action));
   }, [action, open]);
 
   async function handleSubmit() {
@@ -123,6 +139,7 @@ export function ReportActionDialog({
       note: note.trim(),
       notifyReporter,
       duration: selectedAction === 'SUSPEND_USER' ? duration : undefined,
+      reporterOutcomeCategory,
     });
     setSubmitting(false);
 
@@ -150,7 +167,11 @@ export function ReportActionDialog({
             <Label>Reported user action</Label>
             <Select
               value={selectedAction ?? undefined}
-              onValueChange={(value) => setSelectedAction(value as ReportAction)}
+              onValueChange={(value) => {
+                const next = value as ReportAction;
+                setSelectedAction(next);
+                setReporterOutcomeCategory(defaultOutcomeForAction(next));
+              }}
             >
               <SelectTrigger>
                 <SelectValue placeholder="Select action" />
@@ -197,6 +218,28 @@ export function ReportActionDialog({
             {selectedAction !== 'DISMISS' && (
               <p className="text-xs text-muted-foreground">A short reason helps keep moderation decisions clear and auditable.</p>
             )}
+          </div>
+
+          <div className="space-y-2">
+            <Label>Reporter-facing outcome</Label>
+            <Select
+              value={reporterOutcomeCategory}
+              onValueChange={(value) => setReporterOutcomeCategory(value as ReporterOutcomeCategory)}
+            >
+              <SelectTrigger>
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {REPORTER_OUTCOME_OPTIONS.map((option) => (
+                  <SelectItem key={option.value} value={option.value}>
+                    {option.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <p className="text-xs text-muted-foreground">
+              Templated label shown to the reporter. Moderator identity and private notes are never exposed.
+            </p>
           </div>
 
           <div className="flex items-center gap-2">

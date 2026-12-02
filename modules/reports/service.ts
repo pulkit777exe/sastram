@@ -36,9 +36,21 @@ function getRestrictionNotification(action: string, note: string, banExpiresAt: 
   return { title: 'Account Suspended', message: `Your account has been suspended until ${until}. Reason: ${note}` };
 }
 
-function getReporterMessage(action: string): string {
-  if (action === 'DISMISS') return 'Your report has been reviewed. No violation was found.';
-  return 'Thank you for your report. Action has been taken.';
+function getReporterMessage(category: string): string {
+  switch (category) {
+    case 'NO_VIOLATION':
+      return 'Your report was reviewed. No policy violation was found based on available information.';
+    case 'ACTION_TAKEN':
+      return 'Your report was reviewed and action was taken where appropriate.';
+    case 'INSUFFICIENT_EVIDENCE':
+      return 'Your report was reviewed, but there was not enough evidence to take action.';
+    case 'WRONG_CHANNEL':
+      return 'Your report was reviewed. Please use the appropriate channel for this type of concern (for example, copyright/DMCA).';
+    case 'ALREADY_RESOLVED':
+      return 'Your report was reviewed. This issue has already been addressed or is being handled.';
+    default:
+      return 'Your report was reviewed.';
+  }
 }
 
 function getResultMessage(action: string): string {
@@ -62,6 +74,7 @@ async function applyReportResolutionTransaction(
   note: string,
   action: string,
   resolvedStatus: string,
+  reporterOutcomeCategory: 'NO_VIOLATION' | 'ACTION_TAKEN' | 'INSUFFICIENT_EVIDENCE' | 'WRONG_CHANNEL' | 'ALREADY_RESOLVED',
   isFirstResponse: boolean,
   banExpiresAt: Date | null,
   removesMessage: boolean,
@@ -72,6 +85,7 @@ async function applyReportResolutionTransaction(
       status: resolvedStatus as Prisma.ReportUpdateInput['status'],
       resolution: note,
       resolvedBy: resolverId,
+      reporterOutcomeCategory,
     };
     if (isFirstResponse) {
       reportUpdateData.firstResponseAt = new Date();
@@ -95,7 +109,8 @@ async function dispatchResolutionNotifications(
   note: string,
   banExpiresAt: Date | null,
   duration: string | undefined,
-  notifyReporter: boolean
+  notifyReporter: boolean,
+  reporterOutcomeCategory: string
 ) {
   if (report.message.senderId) {
     if (action === 'WARN_USER') {
@@ -122,7 +137,7 @@ async function dispatchResolutionNotifications(
       recipients: { userIds: [report.reporterId] },
       category: 'SYSTEM',
       title: 'Report Updated',
-      message: getReporterMessage(action),
+      message: getReporterMessage(reporterOutcomeCategory),
       data: { reportId: report.id, linkUrl: ROUTES.DASHBOARD_REPORTS },
     });
   }
@@ -143,6 +158,7 @@ export async function resolveReport(params: {
   note: string;
   notifyReporter: boolean;
   duration?: string;
+  reporterOutcomeCategory?: 'NO_VIOLATION' | 'ACTION_TAKEN' | 'INSUFFICIENT_EVIDENCE' | 'WRONG_CHANNEL' | 'ALREADY_RESOLVED';
   resolverId: string;
 }): Promise<{ message: string }> {
   const { reportId, action, note, notifyReporter, duration, resolverId } = params;
@@ -154,6 +170,7 @@ export async function resolveReport(params: {
   const banExpiresAt = getBanExpiresAt(action, duration);
   const isFirstResponse = report.status === 'PENDING' && report.firstResponseAt === null;
   const resolvedStatus = action === 'DISMISS' ? 'DISMISSED' : 'RESOLVED';
+  const reporterOutcomeCategory = params.reporterOutcomeCategory ?? (action === 'DISMISS' ? 'NO_VIOLATION' : 'ACTION_TAKEN');
 
   await applyReportResolutionTransaction(
     reportId,
@@ -163,13 +180,14 @@ export async function resolveReport(params: {
     note,
     action,
     resolvedStatus,
+    reporterOutcomeCategory,
     isFirstResponse,
     banExpiresAt,
     removesMessage,
     restrictsAccount
   );
 
-  await dispatchResolutionNotifications(report, action, note, banExpiresAt, duration, notifyReporter);
+  await dispatchResolutionNotifications(report, action, note, banExpiresAt, duration, notifyReporter, reporterOutcomeCategory);
 
   await recordActivity({
     userId: resolverId,

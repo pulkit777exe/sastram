@@ -1,4 +1,4 @@
-import type { ReportCategory, ReportStatus, UserStatus } from '@prisma/client';
+import type { ReportAppealStatus, ReportCategory, ReportOutcomeCategory, ReportStatus, UserStatus } from '@prisma/client';
 
 /**
  * Report domain types
@@ -131,9 +131,15 @@ export interface MyReportListItem {
   id: string;
   category: ReportCategory;
   status: ReportStatus;
+  reporterOutcomeCategory: ReportOutcomeCategory | null;
   details: string | null;
   createdAt: Date;
   updatedAt: Date;
+  appeal: {
+    status: ReportAppealStatus;
+    createdAt: Date;
+    resolvedAt: Date | null;
+  } | null;
   target: {
     thread: {
       id: string;

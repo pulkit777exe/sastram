@@ -11,6 +11,7 @@ import { Badge } from '@/components/ui/badge';
 import TimeAgo from '@/components/ui/TimeAgo';
 import { cn } from '@/lib/utils/cn';
 import type { MyReportListItem } from '@/modules/reports/types';
+import { ReportAppealForm } from '@/components/reports/report-appeal-form';
 
 export const metadata: Metadata = {
   title: 'My Reports - Sastram',
@@ -30,6 +31,14 @@ const STATUS_LABELS: Record<MyReportListItem['status'], string> = {
   PENDING: 'Pending review',
   RESOLVED: 'Action taken',
   DISMISSED: 'No violation found',
+};
+
+const OUTCOME_LABELS: Record<NonNullable<MyReportListItem['reporterOutcomeCategory']>, string> = {
+  NO_VIOLATION: 'No violation found',
+  ACTION_TAKEN: 'Action taken',
+  INSUFFICIENT_EVIDENCE: 'Insufficient evidence',
+  WRONG_CHANNEL: 'Wrong reporting channel',
+  ALREADY_RESOLVED: 'Already resolved',
 };
 
 function ReportCard({ report }: { report: MyReportListItem }) {
@@ -66,6 +75,22 @@ function ReportCard({ report }: { report: MyReportListItem }) {
           </div>
         </div>
 
+        {report.reporterOutcomeCategory && (
+          <div className="space-y-1">
+            <p className="text-xs font-medium uppercase tracking-wide text-ink-3">Outcome</p>
+            <p className="text-sm text-ink-2">{OUTCOME_LABELS[report.reporterOutcomeCategory]}</p>
+          </div>
+        )}
+
+        {report.appeal && (
+          <div className="space-y-1">
+            <p className="text-xs font-medium uppercase tracking-wide text-ink-3">Appeal</p>
+            <p className="text-sm text-ink-2">
+              {report.appeal.status === 'PENDING' ? 'Appeal pending review' : report.appeal.status === 'APPROVED' ? 'Appeal approved' : 'Appeal reviewed'}
+            </p>
+          </div>
+        )}
+
         {report.details && (
           <div className="space-y-1">
             <p className="text-xs font-medium uppercase tracking-wide text-ink-3">Your note</p>
@@ -91,6 +116,12 @@ function ReportCard({ report }: { report: MyReportListItem }) {
             </p>
           )}
         </div>
+
+        {report.status !== 'PENDING' && !report.appeal && (
+          <div className="pt-2">
+            <ReportAppealForm reportId={report.id} />
+          </div>
+        )}
       </CardContent>
     </Card>
   );
