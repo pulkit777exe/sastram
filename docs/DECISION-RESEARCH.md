@@ -6,14 +6,23 @@
 
 This document supports explicit decisions. It does not approve behavior, schema, or policy changes. Any schema change must be forward-only, idempotent, and never edit applied migrations.
 
-## 0. Current code hooks (already shipped)
+## 0. Current code hooks (already shipped / 2026-12-02)
 
 - **Claim vote integrity:** `modules/threads/actions.ts` uses `FOR UPDATE` row lock in `voteClaimAction` to prevent lost count/status updates.
 - **Report resolution invariant:** dead `updateReportStatusAction` bypass removed; `resolveReport` service path remains the real resolution path.
 - **Suppression policy decision:** `lib/public-content/thread.ts` sets `SUPPRESSION_EXCLUDED_REPORTER_EMAILS = ['system@sastram.com']`. Auto-mod system reports remain visible in moderation queues but do not count as distinct human reporters for public noindex/soft-hide thresholds. Revisit if severity-weighted suppression is introduced.
-- **Promotion diagnostic:** `lib/services/knowledge-promotion.ts` exports `getKnowledgePromotionDiagnostic(threadId)` and `modules/threads/actions.ts` exposes admin-only `getKnowledgePromotionDiagnosticAction` for read-only eligibility reasoning.
-- **Correction lineage (Option B, additive start):** `AiSearchResult.supersededAt/supersededByResultId` added (forward-only migration `20261201120000_add_ai_search_result_supersession`); `appendSearchResultToSession` marks prior session results superseded when a regenerated result is appended. `Thread.verificationSessionId` added (forward-only migration `20261201120002_add_thread_verification_session_id`) and set by verification thread creation for lineage. No claim rewrite; no existing read behavior change.
+- **Promotion diagnostic:** `lib/services/knowledge-promotion.ts` exports `getKnowledgePromotionDiagnostic(threadId)` and `modules/threads/actions.ts` exposes admin-only `getKnowledgePromotionDiagnosticAction` for read-only eligibility reasoning; admin-only dashboard UI added.
+- **Correction lineage (Option B, additive start):** `AiSearchResult.supersededAt/supersededByResultId` added (forward-only migration `20261201120000_add_ai_search_result_supersession`); `appendSearchResultToSession` marks prior session results superseded when a regenerated result is appended. `Thread.verificationSessionId` added (forward-only migration `20261201120002_add_thread_verification_session_id`) and set by verification thread creation for lineage.
+- **Claim-set versioning (decided 2026-12-02, 1A/B/C):** `ClaimSet`/`ClaimSetStatus` + `Claim.claimSetId` added (forward-only migration `20261202120000_add_claim_sets`) with legacy backfill. Verification thread creation creates an ACTIVE claim set. Reads/blocking checks filter ACTIVE claim sets (legacy null treated active). `rematerializeClaimSetAction` is an explicit, authorized, auditable action (owner+moderator+admin); it supersedes the old active set and creates a fresh ACTIVE set with fresh votes/status. Old claims/votes are preserved. No automatic rewrite of materialized claims.
 - **Knowledge page soft-demote (decided 2026-12-01):** `KnowledgePage.status` (`ACTIVE`/`DEMOTED`), `demotedAt`, `demotedReason` added (forward-only migration `20261201120001_soft_demote_knowledge_pages`). Promotion/reconcile demote by status transition instead of deleting rows; public/sitemap/embedding reads filter `ACTIVE`.
+- **Report outcome + appeal (decided 2026-12-02, 3B/B/A):** `Report.reporterOutcomeCategory` and `ReportAppeal` added (forward-only migration `20261202120001_add_report_outcome_and_appeal`). Moderators set templated reporter-facing outcome category; reporter sees category/templated label, never moderator identity/private notes. One rate-limited reporter appeal/reopen request for resolved/dismissed reports; moderator/admin reviews; approved appeal reopens report to PENDING for re-review. Suppression thresholds unchanged.
+
+## 0.1 User-confirmed decisions (2026-12-02)
+
+- **1. Lineage (A,B,C):** A - marker-only stale banner now; B - owner+moderator+admin can re-materialize; C - preserve historical claim sets/votes; new claim sets start fresh. No automatic rewriting of materialized claims. Re-materialization is explicit, authorized, auditable.
+- **2. Promotion (A,B,B):** A - any DISPUTED/CONTESTED active claim blocks promotion/active knowledge; B - promotion thresholds documented and owned, not runtime-admin-configurable yet; B - admin-only "why not promoted" diagnostics UI.
+- **3. Moderation (B,B,A):** B - templated reporter outcome category visible to reporter (no moderator identity/private note); B - one reporter appeal/reopen request for dismissed/resolved reports, rate-limited, moderator-reviewed; A - keep current suppression thresholds until abuse simulation and evidence justify change.
+- **4. Legal/ops (TBD/TBD/project owner, A now + B later, A, A):** Legal owner TBD (external counsel), Ops/T&S owner TBD (named human operator), Engineering owner project owner. Intake: dedicated abuse email/form now, in-app private abuse/DMCA form + admin case queue later. No public legal assurances/SLA/DMCA guarantees before counsel review. DMCA/counter-notice remains draft/manual until counsel review.
 
 ## 1. Correction lineage / propagation & synthesis claim-linkage
 
