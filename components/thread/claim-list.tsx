@@ -8,7 +8,7 @@ import { Badge } from '@/components/ui/badge';
 import { cn } from '@/lib/utils/cn';
 import { toasts } from '@/lib/utils/toast';
 import { isSafePublicUrl } from '@/lib/services/content-safety';
-import { rematerializeClaimSetAction, voteClaimAction } from '@/modules/threads/actions';
+import { getClaimSetHistoryAction, rematerializeClaimSetAction, voteClaimAction } from '@/modules/threads/actions';
 
 type UiClaim = {
   id: string;
@@ -107,6 +107,9 @@ export function ClaimList({
   const [items, setItems] = useState<UiClaim[]>(sorted);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [rematerializing, setRematerializing] = useState(false);
+  const [showHistory, setShowHistory] = useState(false);
+  const [historyItems, setHistoryItems] = useState<Array<{ id: string; version: number; status: string; createdAt: string | Date; supersededAt: string | Date | null; _count: { claims: number } }>>([]);
+  const [loadingHistory, setLoadingHistory] = useState(false);
   const needsCorrection = useMemo(
     () => sorted.some((claim) => claim.status === 'DISPUTED' || claim.status === 'CONTESTED'),
     [sorted]
@@ -130,6 +133,20 @@ export function ClaimList({
       toasts.error('Failed to refresh claims');
     } finally {
       setRematerializing(false);
+    }
+  }
+
+  async function toggleHistory() {
+    const next = !showHistory;
+    setShowHistory(next);
+    if (next && historyItems.length === 0 && threadId && !loadingHistory) {
+      setLoadingHistory(true);
+      try {
+        const res = await getClaimSetHistoryAction({ threadId });
+        if (res?.ok) setHistoryItems(res.data?.claimSets ?? []);
+      } finally {
+        setLoadingHistory(false);
+      }
     }
   }
 
@@ -189,6 +206,37 @@ export function ClaimList({
           <ClaimRow key={claim.id} claim={claim} onVote={onVote} busy={busyId === claim.id} />
         ))}
       </ul>
+
+      {threadId && (
+        <div className="mt-3 border-t border-line/40 pt-2">
+          <button
+            type="button"
+            className="text-[11px] text-ink-3 hover:text-ink underline underline-offset-2"
+            onClick={toggleHistory}
+          >
+            {showHistory ? 'Hide claim history' : 'View claim history'}
+          </button>
+          {showHistory && (
+            <div className="mt-2 space-y-1 text-[11px] text-ink-2">
+              {loadingHistory ? (
+                <p className="text-ink-3">Loading history...</p>
+              ) : historyItems.length === 0 ? (
+                <p className="text-ink-3">No claim history available.</p>
+              ) : (
+                historyItems.map((s) => (
+                  <div key={s.id} className="flex flex-wrap items-center gap-2 rounded-control border border-line/40 px-2 py-1">
+                    <span className="font-medium text-ink">v{s.version}</span>
+                    <span>{s.status}</span>
+                    <span>{s._count.claims} claims</span>
+                    <span className="text-ink-3">{new Date(s.createdAt).toLocaleDateString()}</span>
+                    {s.supersededAt && <span className="text-ink-3">superseded {new Date(s.supersededAt).toLocaleDateString()}</span>}
+                  </div>
+                ))
+              )}
+            </div>
+          )}
+        </div>
+      )}
     </section>
   );
 }

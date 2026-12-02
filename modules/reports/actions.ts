@@ -713,8 +713,7 @@ export async function resolveReportAppealAction(data: { reportId: string; decisi
           data: {
             status: 'PENDING',
             reporterOutcomeCategory: null,
-            resolvedBy: null,
-            resolution: null,
+            // Preserve resolution/resolvedBy for internal audit trail; report is reopened for re-review.
           },
         });
       }

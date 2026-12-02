@@ -1,7 +1,7 @@
 'use server';
 
 import { z } from 'zod';
-import { requireSessionOrThrow, assertAdminOrThrow } from '@/modules/auth';
+import { getSession, requireSessionOrThrow, assertAdminOrThrow } from '@/modules/auth';
 import { revalidatePath } from 'next/cache';
 import { buildThreadSlug } from '@/modules/threads/slug';
 import { createThread, deleteThread, updateThreadVerified } from './write';
@@ -522,8 +522,13 @@ export const rematerializeClaimSetAction = createServerAction(
       const activeSet = await tx.claimSet.findFirst({
         where: { messageId, status: 'ACTIVE' },
         orderBy: { version: 'desc' },
-        select: { id: true, version: true },
+        select: { id: true, version: true, sourceResultId: true },
       });
+
+      if (activeSet?.sourceResultId && activeSet.sourceResultId === latestResult.id) {
+        throw new AppError('Claims are already based on the latest AI answer', 'CONFLICT', 409);
+      }
+
       const nextVersion = (activeSet?.version ?? 0) + 1;
 
       if (activeSet) {
@@ -583,6 +588,45 @@ export const rematerializeClaimSetAction = createServerAction(
     void reconcileKnowledgePageForThread(threadId).catch(() => undefined);
 
     return actionSuccess({ claimSetId: rematerialized.id, version: rematerialized.version });
+  }
+);
+
+const claimSetHistoryInput = z.object({
+  threadId: z.string().cuid(),
+});
+
+export const getClaimSetHistoryAction = createServerAction(
+  { schema: claimSetHistoryInput, actionName: 'getClaimSetHistoryAction' },
+  async ({ threadId }) => {
+    const session = await getSession();
+    const thread = await prisma.thread.findUnique({
+      where: { id: threadId },
+      select: { id: true, visibility: true, createdBy: true, deletedAt: true },
+    });
+    if (!thread || thread.deletedAt) throw new AppError('Thread not found', 'NOT_FOUND', 404);
+
+    if (thread.visibility !== 'PUBLIC') {
+      if (!session?.user?.id) throw new AppError('Unauthorized', 'UNAUTHORIZED', 401);
+      await requireReadOrThrow(threadId, session.user.id, session.user.role);
+    }
+
+    const sets = await prisma.claimSet.findMany({
+      where: { message: { threadId, deletedAt: null } },
+      select: {
+        id: true,
+        version: true,
+        status: true,
+        sourceSessionId: true,
+        sourceResultId: true,
+        createdAt: true,
+        supersededAt: true,
+        _count: { select: { claims: true } },
+      },
+      orderBy: [{ createdAt: 'desc' }, { version: 'desc' }],
+      take: 20,
+    });
+
+    return actionSuccess({ claimSets: sets });
   }
 );
 
