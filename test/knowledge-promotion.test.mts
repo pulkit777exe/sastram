@@ -46,7 +46,7 @@ describe('knowledge promotion', () => {
         messages: {
           some: {
             deletedAt: null,
-            claims: { some: { status: { in: ['DISPUTED', 'CONTESTED'] } } },
+            claims: { some: { status: { in: ['DISPUTED', 'CONTESTED'] }, OR: [{ claimSet: { status: 'ACTIVE' } }, { claimSetId: null }] } },
           },
         },
       },
@@ -189,7 +189,7 @@ describe('knowledge promotion', () => {
             messages: {
               some: {
                 deletedAt: null,
-                claims: { some: { status: { in: ['DISPUTED', 'CONTESTED'] } } },
+                claims: { some: { status: { in: ['DISPUTED', 'CONTESTED'] }, OR: [{ claimSet: { status: 'ACTIVE' } }, { claimSetId: null }] } },
               },
             },
           },

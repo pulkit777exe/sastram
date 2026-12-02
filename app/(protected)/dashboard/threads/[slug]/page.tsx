@@ -20,6 +20,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { ThreadDetailsPanel } from '@/components/thread/thread-details-panel';
 import { DetailCard } from '@/components/ui/detail-card';
 import { CollectionSaveButton } from '@/components/collections/CollectionSaveButton';
+import { KnowledgePromotionDiagnostic } from '@/components/admin/knowledge-promotion-diagnostic';
 import { canManageView } from '@/lib/thread-access/client';
 import { Loader2 } from 'lucide-react';
 
@@ -141,6 +142,7 @@ async function ThreadContent({
       isBookmarked={thread.isBookmarked}
       tags={thread.tags}
       createdBy={thread.createdBy}
+      hasNewerAiResult={thread.hasNewerAiResult}
     />
   );
 }
@@ -218,12 +220,15 @@ async function ThreadSidebar({
       <ParticipantsCard threadId={thread.id} ownerId={thread.createdBy} />
 
       {isAdmin(session.user) && (
-        <Link
-          href={`/dashboard/admin?threadId=${thread.id}`}
-          className="flex items-center justify-center w-full py-2.5 text-xs font-medium border border-line rounded-card text-ink-2 hover:text-ink hover:bg-hover transition-colors"
-        >
-          Manage Thread
-        </Link>
+        <>
+          <KnowledgePromotionDiagnostic threadId={thread.id} />
+          <Link
+            href={`/dashboard/admin?threadId=${thread.id}`}
+            className="flex items-center justify-center w-full py-2.5 text-xs font-medium border border-line rounded-card text-ink-2 hover:text-ink hover:bg-hover transition-colors"
+          >
+            Manage Thread
+          </Link>
+        </>
       )}
     </aside>
   );

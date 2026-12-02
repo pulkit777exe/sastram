@@ -46,7 +46,7 @@ describe('public knowledge routes', () => {
         messages: {
           none: {
             deletedAt: null,
-            claims: { some: { status: { in: ['DISPUTED', 'CONTESTED'] } } },
+            claims: { some: { status: { in: ['DISPUTED', 'CONTESTED'] }, OR: [{ claimSet: { status: 'ACTIVE' } }, { claimSetId: null }] } },
           },
         },
       },

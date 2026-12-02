@@ -134,6 +134,7 @@ export type ThreadWithFullContext = {
   supersedeProposedAt: Date | null;
   supersedeDecidedBy: string | null;
   supersedeDecidedAt: Date | null;
+  verificationSessionId: string | null;
   author: {
     id: string;
     name: string | null;
@@ -142,6 +143,14 @@ export type ThreadWithFullContext = {
   tags: ThreadTag[];
   aiSearchSession: ThreadAiSearchSession;
   poll: ThreadPoll;
+  activeClaimSet: {
+    id: string;
+    version: number;
+    sourceResultId: string | null;
+    sourceSessionId: string | null;
+    createdAt: Date;
+  } | null;
+  hasNewerAiResult: boolean;
   _count: {
     messages: number;
   };
@@ -151,7 +160,7 @@ export type ThreadWithFullContext = {
 
 type ThreadRow = Omit<
   ThreadWithFullContext,
-  'tags' | '_count' | 'isBookmarked' | 'isSubscribed'
+  'tags' | '_count' | 'isBookmarked' | 'isSubscribed' | 'activeClaimSet' | 'hasNewerAiResult'
 > & {
   tags: ThreadTag[] | null;
   message_count: number | null;
@@ -439,6 +448,7 @@ export async function getThreadMessagesPaginated(
       // No votes: poll tallies come from the getPollResults groupBy seam.
       poll: { select: { id: true, question: true, options: true, isActive: true, expiresAt: true, createdAt: true } },
       claims: {
+        where: { OR: [{ claimSet: { status: 'ACTIVE' } }, { claimSetId: null }] },
         select: {
           id: true,
           messageId: true,
@@ -514,6 +524,7 @@ async function fetchThreadRow(slug: string, uid: string): Promise<ThreadRow | nu
         s."supersedeProposedAt" as "supersedeProposedAt",
         s."supersedeDecidedBy" as "supersedeDecidedBy",
         s."supersedeDecidedAt" as "supersedeDecidedAt",
+        s."verificationSessionId" as "verificationSessionId",
         CASE WHEN u.id IS NULL THEN NULL ELSE json_build_object(
           'id', u.id,
           'name', u.name,
@@ -571,16 +582,41 @@ async function isPrivateThreadAccessible(row: ThreadRow, userId?: string): Promi
   );
 }
 
-function mapThreadRowToDto(row: ThreadRow): ThreadWithFullContext {
+function mapThreadRowToDto(row: ThreadRow, extras?: { activeClaimSet: ThreadWithFullContext['activeClaimSet']; hasNewerAiResult: boolean }): ThreadWithFullContext {
   const { message_count, is_bookmarked, is_subscribed, tags, ...thread } = row;
   return {
     ...thread,
     tags: tags ?? [],
     aiSearchSession: null,
+    activeClaimSet: extras?.activeClaimSet ?? null,
+    hasNewerAiResult: extras?.hasNewerAiResult ?? false,
     _count: { messages: message_count ?? 0 },
     isBookmarked: is_bookmarked ?? false,
     isSubscribed: is_subscribed ?? false,
   };
+}
+
+async function getClaimLineageExtras(threadId: string, verificationSessionId: string | null) {
+  if (!verificationSessionId) return { activeClaimSet: null, hasNewerAiResult: false };
+
+  const [activeClaimSet, latestResult] = await Promise.all([
+    prisma.claimSet.findFirst({
+      where: { status: 'ACTIVE', message: { threadId, deletedAt: null } },
+      orderBy: [{ version: 'desc' }, { createdAt: 'desc' }],
+      select: { id: true, version: true, sourceResultId: true, sourceSessionId: true, createdAt: true },
+    }),
+    prisma.aiSearchResult.findFirst({
+      where: { sessionId: verificationSessionId },
+      orderBy: { createdAt: 'desc' },
+      select: { id: true },
+    }),
+  ]);
+
+  const hasNewerAiResult = Boolean(
+    activeClaimSet?.sourceResultId && latestResult?.id && activeClaimSet.sourceResultId !== latestResult.id
+  );
+
+  return { activeClaimSet, hasNewerAiResult };
 }
 
 export const getThreadWithFullContext = cache(
@@ -590,6 +626,7 @@ export const getThreadWithFullContext = cache(
     if (!row) return null;
     const allowed = await isPrivateThreadAccessible(row, userId);
     if (!allowed) return null;
-    return mapThreadRowToDto(row);
+    const extras = await getClaimLineageExtras(row.id, row.verificationSessionId);
+    return mapThreadRowToDto(row, extras);
   }
 );

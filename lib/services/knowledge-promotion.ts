@@ -32,11 +32,15 @@ const EMPTY_RESULT: KnowledgePromotionResult = {
 
 export const BLOCKING_CLAIM_STATUSES: Array<'DISPUTED' | 'CONTESTED'> = ['DISPUTED', 'CONTESTED'];
 
+const ACTIVE_CLAIM_WHERE = {
+  OR: [{ claimSet: { status: 'ACTIVE' as const } }, { claimSetId: null }],
+};
+
 const HAS_BLOCKING_CLAIMS = {
   messages: {
     some: {
       deletedAt: null,
-      claims: { some: { status: { in: BLOCKING_CLAIM_STATUSES } } },
+      claims: { some: { status: { in: BLOCKING_CLAIM_STATUSES }, ...ACTIVE_CLAIM_WHERE } },
     },
   },
 };
@@ -82,7 +86,7 @@ export async function reconcileKnowledgePageForThread(threadId: string): Promise
         verifiedAt: true,
         resolutionScore: true,
         messages: {
-          where: { deletedAt: null, claims: { some: { status: { in: BLOCKING_CLAIM_STATUSES } } } },
+          where: { deletedAt: null, claims: { some: { status: { in: BLOCKING_CLAIM_STATUSES }, ...ACTIVE_CLAIM_WHERE } } },
           select: { id: true },
           take: 1,
         },
@@ -325,7 +329,7 @@ export async function getKnowledgePromotionDiagnostic(threadId: string): Promise
         verifiedAt: true,
         resolutionScore: true,
         messages: {
-          where: { deletedAt: null, claims: { some: { status: { in: BLOCKING_CLAIM_STATUSES } } } },
+          where: { deletedAt: null, claims: { some: { status: { in: BLOCKING_CLAIM_STATUSES }, ...ACTIVE_CLAIM_WHERE } } },
           select: { id: true },
           take: 1,
         },

@@ -153,6 +153,7 @@ interface ThreadLiveWrapperProps {
   tags?: ThreadTagItem[];
   /** Thread creator id — feeds pin/delete view predicates (null = unknown, fail-closed). */
   createdBy?: string | null;
+  hasNewerAiResult?: boolean;
 }
 
 export function ThreadLiveWrapper({
@@ -176,6 +177,7 @@ export function ThreadLiveWrapper({
   isBookmarked,
   tags = [],
   createdBy,
+  hasNewerAiResult = false,
 }: ThreadLiveWrapperProps) {
   // Editable thread metadata — EditThreadDialog updates these in place.
   const [title, setTitle] = useState(initialTitle);
@@ -412,6 +414,7 @@ export function ThreadLiveWrapper({
   // Derived flags — cheap, no memo
   const hasPinnedMessage = pinnedMessage !== null;
   const isEmptyThread = liveMessages.length === 0;
+  const canRematerializeClaims = currentUser.id === createdBy || currentUser.role === 'MODERATOR' || currentUser.role === 'ADMIN';
   const hasMoreToLoad = threadMessages.hasMoreMessages;
   const isLoadingMore = threadMessages.isLoadingMore;
   // Clamp: live arrivals can make displayed totals stale; never show a negative/confusing count.
@@ -534,6 +537,8 @@ export function ThreadLiveWrapper({
                 onMessageUpdate={threadMessages.applyMessagePatch}
                 firstUnreadMessageId={readReceipts.firstUnreadMessageId}
                 scrollContainerRef={scrollContainerRef}
+                hasNewerAiResult={hasNewerAiResult}
+                canRematerialize={canRematerializeClaims}
               />
             </ErrorBoundary>
           )}

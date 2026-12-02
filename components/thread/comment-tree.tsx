@@ -73,6 +73,8 @@ interface CommentTreeProps {
   onMessageUpdate?: (messageId: string, updates: Partial<Message>) => void;
   firstUnreadMessageId: string | null;
   scrollContainerRef: RefObject<HTMLDivElement | null>;
+  hasNewerAiResult?: boolean;
+  canRematerialize?: boolean;
 }
 
 export function CommentTree({
@@ -86,6 +88,8 @@ export function CommentTree({
   onMessageUpdate,
   firstUnreadMessageId,
   scrollContainerRef,
+  hasNewerAiResult = false,
+  canRematerialize = false,
 }: CommentTreeProps) {
   const [activeReplyId, setActiveReplyId] = useState<string | null>(null);
   const [collapsedIds, setCollapsedIds] = useState<Set<string>>(new Set());
@@ -224,7 +228,7 @@ export function CommentTree({
   return (
     <ThreadDataProvider value={dataContextValue}>
       <ThreadUIStateProvider value={uiStateContextValue}>
-        <MessageList messages={messages} firstUnreadMessageId={firstUnreadMessageId} />
+        <MessageList messages={messages} firstUnreadMessageId={firstUnreadMessageId} hasNewerAiResult={hasNewerAiResult} canRematerialize={canRematerialize} />
       </ThreadUIStateProvider>
     </ThreadDataProvider>
   );

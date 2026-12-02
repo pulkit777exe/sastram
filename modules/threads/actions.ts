@@ -409,20 +409,6 @@ export const createVerificationThreadAction = createServerAction(
             create: {
               content: safeInitial,
               senderId: session.user.id,
-              claims: {
-                create: claimRows.map((c) => ({
-                  position: c.position,
-                  text: c.text,
-                  status: c.status,
-                  sourceId: c.sourceId,
-                  sourceLabel: c.sourceLabel,
-                  sourceUrl: c.sourceUrl,
-                  excerpt: c.excerpt,
-                  confidence: c.confidence,
-                  confirmCount: 0,
-                  disputeCount: 0,
-                })),
-              },
             },
           },
         },
@@ -434,7 +420,42 @@ export const createVerificationThreadAction = createServerAction(
           },
         },
       });
-      return { thread, messageId: thread.messages[0]?.id ?? null };
+
+      const messageId = thread.messages[0]?.id ?? null;
+      if (!messageId) return { thread, messageId: null };
+
+      const claimSet = await tx.claimSet.create({
+        data: {
+          messageId,
+          version: 1,
+          status: 'ACTIVE',
+          sourceSessionId: sessionId,
+          sourceResultId: result.id,
+          createdById: session.user.id,
+        },
+        select: { id: true },
+      });
+
+      if (claimRows.length > 0) {
+        await tx.claim.createMany({
+          data: claimRows.map((c) => ({
+            claimSetId: claimSet.id,
+            messageId,
+            position: c.position,
+            text: c.text,
+            status: c.status,
+            sourceId: c.sourceId,
+            sourceLabel: c.sourceLabel,
+            sourceUrl: c.sourceUrl,
+            excerpt: c.excerpt,
+            confidence: c.confidence,
+            confirmCount: 0,
+            disputeCount: 0,
+          })),
+        });
+      }
+
+      return { thread, messageId };
     });
 
     if (!created.messageId) {
@@ -443,6 +464,125 @@ export const createVerificationThreadAction = createServerAction(
 
     infraThreadSideEffects.revalidateDashboard();
     return actionSuccess({ slug: created.thread.slug, threadId: created.thread.id, messageId: created.messageId });
+  }
+);
+
+const rematerializeClaimSetInput = z.object({
+  threadId: z.string().cuid(),
+});
+
+export const rematerializeClaimSetAction = createServerAction(
+  { schema: rematerializeClaimSetInput, actionName: 'rematerializeClaimSetAction' },
+  async ({ threadId }) => {
+    const session = await requireSessionOrThrow();
+    await requireManageOrThrow(threadId, session.user.id, session.user.role);
+
+    const thread = await prisma.thread.findUnique({
+      where: { id: threadId },
+      select: {
+        id: true,
+        slug: true,
+        verificationSessionId: true,
+        messages: {
+          orderBy: { createdAt: 'asc' },
+          take: 1,
+          select: { id: true },
+        },
+      },
+    });
+    if (!thread) throw new AppError('Thread not found', 'NOT_FOUND', 404);
+    if (!thread.verificationSessionId) {
+      throw new AppError('This thread is not linked to an AI search session', 'VALIDATION_ERROR', 400);
+    }
+    const messageId = thread.messages[0]?.id;
+    if (!messageId) throw new AppError('Verification message not found', 'NOT_FOUND', 404);
+
+    const aiSession = await prisma.aiSearchSession.findFirst({
+      where: { id: thread.verificationSessionId, userId: session.user.id, deletedAt: null },
+      include: { results: { orderBy: { createdAt: 'desc' }, take: 1 } },
+    });
+    // Allow moderators/admins to rematerialize even if they don't own session? 2B says owner+mods/admins.
+    // If session owner differs, moderators/admins should still be able to use latest result if accessible.
+    const aiSessionAny = aiSession ?? await prisma.aiSearchSession.findFirst({
+      where: { id: thread.verificationSessionId, deletedAt: null },
+      include: { results: { orderBy: { createdAt: 'desc' }, take: 1 } },
+    });
+    if (!aiSessionAny || !aiSessionAny.results[0]) {
+      throw new AppError('No AI search result available for re-materialization', 'NOT_FOUND', 404);
+    }
+    const latestResult = aiSessionAny.results[0];
+    const evidence = (latestResult.evidence as unknown as ResearchEvidence[] | null) ?? [];
+    const sources = (latestResult.sources as unknown as Source[] | null) ?? [];
+    const claimRows = buildClaimRowsFromEvidence(evidence, sources);
+    if (claimRows.length === 0) {
+      throw new AppError('No claimable evidence available in the latest AI result', 'VALIDATION_ERROR', 400);
+    }
+
+    const rematerialized = await prisma.$transaction(async (tx) => {
+      const activeSet = await tx.claimSet.findFirst({
+        where: { messageId, status: 'ACTIVE' },
+        orderBy: { version: 'desc' },
+        select: { id: true, version: true },
+      });
+      const nextVersion = (activeSet?.version ?? 0) + 1;
+
+      if (activeSet) {
+        await tx.claimSet.update({
+          where: { id: activeSet.id },
+          data: { status: 'SUPERSEDED', supersededAt: new Date() },
+        });
+      }
+
+      const newSet = await tx.claimSet.create({
+        data: {
+          messageId,
+          version: nextVersion,
+          status: 'ACTIVE',
+          sourceSessionId: thread.verificationSessionId,
+          sourceResultId: latestResult.id,
+          createdById: session.user.id,
+          supersedesClaimSetId: activeSet?.id ?? null,
+        },
+        select: { id: true, version: true },
+      });
+
+      await tx.claim.createMany({
+        data: claimRows.map((c) => ({
+          claimSetId: newSet.id,
+          messageId,
+          position: c.position,
+          text: c.text,
+          status: c.status,
+          sourceId: c.sourceId,
+          sourceLabel: c.sourceLabel,
+          sourceUrl: c.sourceUrl,
+          excerpt: c.excerpt,
+          confidence: c.confidence,
+          confirmCount: 0,
+          disputeCount: 0,
+        })),
+      });
+
+      return newSet;
+    });
+
+    try {
+      const { recordActivity } = await import('@/modules/activity/repository');
+      await recordActivity({
+        userId: session.user.id,
+        type: 'CLAIM_SET_REMATERIALIZED',
+        entityType: 'Thread',
+        entityId: threadId,
+        metadata: { claimSetVersion: rematerialized.version, sourceResultId: latestResult.id },
+      });
+    } catch { /* best-effort audit */ }
+
+    revalidatePath(`/q/${thread.slug}`);
+    revalidatePath(`/k/${thread.slug}`);
+    revalidatePath(`/dashboard/threads/${thread.slug}`);
+    void reconcileKnowledgePageForThread(threadId).catch(() => undefined);
+
+    return actionSuccess({ claimSetId: rematerialized.id, version: rematerialized.version });
   }
 );
 
@@ -458,8 +598,8 @@ export const voteClaimAction = createServerAction(
     const rl = await rateLimit({ key: `vote-claim:${session.user.id}`, type: 'message' });
     if (!rl.success) throw new AppError('Too many votes, slow down', 'RATE_LIMITED', 429);
 
-    const claim = await prisma.claim.findUnique({
-      where: { id: claimId },
+    const claim = await prisma.claim.findFirst({
+      where: { id: claimId, OR: [{ claimSet: { status: 'ACTIVE' } }, { claimSetId: null }] },
       select: { id: true, message: { select: { threadId: true, thread: { select: { slug: true } } } } },
     });
     if (!claim || !claim.message) {
@@ -476,8 +616,8 @@ export const voteClaimAction = createServerAction(
         where: { claimId_userId: { claimId, userId: session.user.id } },
         select: { type: true },
       });
-      const current = await tx.claim.findUnique({
-        where: { id: claimId },
+      const current = await tx.claim.findFirst({
+        where: { id: claimId, OR: [{ claimSet: { status: 'ACTIVE' } }, { claimSetId: null }] },
         select: { confirmCount: true, disputeCount: true },
       });
       if (!current) throw new AppError('Claim not found', 'NOT_FOUND', 404);

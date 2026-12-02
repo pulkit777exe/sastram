@@ -292,7 +292,10 @@ export const getTagCredibilitySummary = cache(async (
       };
     }
 
-    const claimWhere = { message: { threadId: { in: threadIds }, deletedAt: null } };
+    const claimWhere = {
+      message: { threadId: { in: threadIds }, deletedAt: null },
+      OR: [{ claimSet: { status: 'ACTIVE' as const } }, { claimSetId: null }],
+    };
     const [grouped, agg] = await Promise.all([
       prisma.claim.groupBy({
         by: ['status'],

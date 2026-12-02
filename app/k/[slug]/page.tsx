@@ -109,7 +109,10 @@ export default async function KnowledgePage({ params }: Props) {
 
   const thread = page.thread as typeof page.thread & { isOutdated?: boolean | null; verifiedBy?: string | null };
   const claimRows = await prisma.claim.findMany({
-    where: { message: { threadId: page.thread.id, deletedAt: null } },
+    where: {
+      message: { threadId: page.thread.id, deletedAt: null },
+      OR: [{ claimSet: { status: 'ACTIVE' } }, { claimSetId: null }],
+    },
     select: { status: true },
   });
   const claimSignal = summarizeClaimSignal(claimRows);

@@ -90,6 +90,7 @@ export async function getPublicThreadMessages(threadId: string, limit = 50): Pro
       senderId: true,
       sender: { select: { id: true, name: true, image: true } },
       claims: {
+        where: { OR: [{ claimSet: { status: 'ACTIVE' } }, { claimSetId: null }] },
         select: {
           id: true,
           messageId: true,
@@ -148,7 +149,7 @@ export const getPublicKnowledgeBySlug = cache(async (slug: string) => {
         messages: {
           none: {
             deletedAt: null,
-            claims: { some: { status: { in: [...BLOCKING_CLAIM_STATUSES] } } },
+            claims: { some: { status: { in: [...BLOCKING_CLAIM_STATUSES] }, OR: [{ claimSet: { status: 'ACTIVE' } }, { claimSetId: null }] } },
           },
         },
       },

@@ -36,6 +36,8 @@ import {
 interface MessageListProps {
   messages: Message[];
   firstUnreadMessageId: string | null;
+  hasNewerAiResult?: boolean;
+  canRematerialize?: boolean;
 }
 
 // Compute whether each top-level message is compact (same sender, within 60s)
@@ -75,7 +77,7 @@ function buildRepliesMap(messages: Message[]): Map<string, Message[]> {
   return map;
 }
 
-export function MessageList({ messages, firstUnreadMessageId }: MessageListProps) {
+export function MessageList({ messages, firstUnreadMessageId, hasNewerAiResult = false, canRematerialize = false }: MessageListProps) {
   const { scrollContainerRef } = useThreadDataContext();
 
   // React attaches an ancestor's host ref after child layout effects have run,
@@ -172,6 +174,8 @@ export function MessageList({ messages, firstUnreadMessageId }: MessageListProps
               isCompact={isCompact}
               isFirstUnread={msg.id === firstUnreadMessageId}
               replies={replies}
+              hasNewerAiResult={hasNewerAiResult}
+              canRematerialize={canRematerialize}
             />
           </div>
         );
@@ -199,6 +203,8 @@ interface MessageRowProps {
   isCompact: boolean;
   isFirstUnread: boolean;
   replies: Message[];
+  hasNewerAiResult?: boolean;
+  canRematerialize?: boolean;
 }
 
 // getRepliesForParent returns a fresh sorted array each render, so the default
@@ -210,6 +216,8 @@ export function areMessageRowPropsEqual(prev: MessageRowProps, next: MessageRowP
   if (prev.message !== next.message) return false;
   if (prev.isCompact !== next.isCompact) return false;
   if (prev.isFirstUnread !== next.isFirstUnread) return false;
+  if (prev.hasNewerAiResult !== next.hasNewerAiResult) return false;
+  if (prev.canRematerialize !== next.canRematerialize) return false;
   if (prev.replies === next.replies) return true;
   if (prev.replies.length !== next.replies.length) return false;
   for (let i = 0; i < prev.replies.length; i++) {
@@ -223,6 +231,8 @@ const MessageRow = React.memo(function MessageRow({
   isCompact,
   isFirstUnread,
   replies,
+  hasNewerAiResult = false,
+  canRematerialize = false,
 }: MessageRowProps) {
   const {
     threadId,
@@ -586,7 +596,12 @@ const MessageRow = React.memo(function MessageRow({
           )}
 
           {message.claims && message.claims.length > 0 && !isEditing && (
-            <ClaimList claims={message.claims} />
+            <ClaimList
+              claims={message.claims}
+              hasNewerAiResult={hasNewerAiResult}
+              canRematerialize={canRematerialize}
+              threadId={threadId}
+            />
           )}
 
           <MessageReactions reactions={reactions} onToggle={handleToggleReaction} isPending={isReacting} />

@@ -1,13 +1,14 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
-import { ThumbsDown, ThumbsUp, ExternalLink } from 'lucide-react';
+import { useRouter } from 'next/navigation';
+import { ThumbsDown, ThumbsUp, ExternalLink, RefreshCw } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { cn } from '@/lib/utils/cn';
 import { toasts } from '@/lib/utils/toast';
 import { isSafePublicUrl } from '@/lib/services/content-safety';
-import { voteClaimAction } from '@/modules/threads/actions';
+import { rematerializeClaimSetAction, voteClaimAction } from '@/modules/threads/actions';
 
 type UiClaim = {
   id: string;
@@ -90,10 +91,22 @@ function ClaimRow({
   );
 }
 
-export function ClaimList({ claims }: { claims: UiClaim[] }) {
+export function ClaimList({
+  claims,
+  hasNewerAiResult = false,
+  canRematerialize = false,
+  threadId,
+}: {
+  claims: UiClaim[];
+  hasNewerAiResult?: boolean;
+  canRematerialize?: boolean;
+  threadId?: string;
+}) {
+  const router = useRouter();
   const sorted = useMemo(() => [...claims].sort((a, b) => (a.position ?? 0) - (b.position ?? 0)), [claims]);
   const [items, setItems] = useState<UiClaim[]>(sorted);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [rematerializing, setRematerializing] = useState(false);
   const needsCorrection = useMemo(
     () => sorted.some((claim) => claim.status === 'DISPUTED' || claim.status === 'CONTESTED'),
     [sorted]
@@ -101,6 +114,24 @@ export function ClaimList({ claims }: { claims: UiClaim[] }) {
 
   // Sync when server data changes (e.g. revalidation/navigation).
   useEffect(() => setItems(sorted), [sorted]);
+
+  async function handleRematerialize() {
+    if (!threadId || rematerializing) return;
+    setRematerializing(true);
+    try {
+      const res = await rematerializeClaimSetAction({ threadId });
+      if (res?.ok) {
+        toasts.success('Claims refreshed from the latest AI answer. Previous claim set is preserved in history.');
+        router.refresh();
+      } else {
+        toasts.error(res?.error || 'Failed to refresh claims');
+      }
+    } catch {
+      toasts.error('Failed to refresh claims');
+    } finally {
+      setRematerializing(false);
+    }
+  }
 
   async function onVote(claimId: string, type: 'CONFIRM' | 'DISPUTE') {
     setBusyId(claimId);
@@ -127,6 +158,23 @@ export function ClaimList({ claims }: { claims: UiClaim[] }) {
         <h4 className="text-xs font-semibold uppercase tracking-wide text-ink-3">Claims to verify</h4>
         <span className="text-[11px] text-ink-3">Confirm or dispute each claim</span>
       </div>
+      {hasNewerAiResult && (
+        <div className="mb-2 rounded-control border border-sky-500/25 bg-sky-500/10 px-3 py-2 text-[12px] leading-relaxed text-sky-900 dark:text-sky-200">
+          <p className="font-medium">A newer AI answer exists</p>
+          <p className="mt-0.5 text-sky-900/90 dark:text-sky-200/90">
+            These claims are a preserved snapshot from an earlier AI answer. They were not automatically rewritten.
+            {canRematerialize ? ' You can create a fresh claim set from the latest answer; previous claims and votes stay in history.' : ''}
+          </p>
+          {canRematerialize && threadId && (
+            <div className="mt-2">
+              <Button size="sm" variant="outline" onClick={handleRematerialize} disabled={rematerializing}>
+                <RefreshCw className={cn('mr-1.5 h-3.5 w-3.5', rematerializing && 'animate-spin')} />
+                {rematerializing ? 'Refreshing claims...' : 'Refresh claims from latest answer'}
+              </Button>
+            </div>
+          )}
+        </div>
+      )}
       {needsCorrection && (
         <div className="mb-2 rounded-control border border-amber-500/25 bg-amber-500/10 px-3 py-2 text-[12px] leading-relaxed text-amber-900 dark:text-amber-200">
           <p className="font-medium">Some claims may need correction or review</p>
