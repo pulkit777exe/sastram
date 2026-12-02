@@ -729,3 +729,42 @@ export async function resolveReportAppealAction(data: { reportId: string; decisi
     return actionFailure('INTERNAL_ERROR', 'Something went wrong');
   }
 }
+
+
+export async function getPendingReportAppeals() {
+  try {
+    await requireModerationRole();
+    const appeals = await prisma.reportAppeal.findMany({
+      where: { status: 'PENDING' },
+      select: {
+        id: true,
+        reportId: true,
+        reason: true,
+        createdAt: true,
+        report: {
+          select: {
+            id: true,
+            category: true,
+            status: true,
+            reporterOutcomeCategory: true,
+            createdAt: true,
+            message: {
+              select: {
+                content: true,
+                thread: { select: { name: true, slug: true } },
+                sender: { select: { name: true, email: true } },
+              },
+            },
+            reporter: { select: { name: true, email: true } },
+          },
+        },
+      },
+      orderBy: { createdAt: 'asc' },
+      take: 50,
+    });
+    return actionSuccess(appeals);
+  } catch (error) {
+    logger.error('[getPendingReportAppeals]', error);
+    return actionFailure('INTERNAL_ERROR', 'Something went wrong');
+  }
+}

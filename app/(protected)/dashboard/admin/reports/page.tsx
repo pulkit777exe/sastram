@@ -1,11 +1,12 @@
 import { assertCanModerate, getSession } from '@/modules/auth';
-import { getReports } from '@/modules/reports/actions';
+import { getPendingReportAppeals, getReports } from '@/modules/reports/actions';
 import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Flag, CheckCircle, Eye } from 'lucide-react';
 import Link from 'next/link';
 import TimeAgo from '@/components/ui/TimeAgo';
 import { ReportActions } from '@/components/admin/report-actions';
+import { ReportAppealActions } from '@/components/admin/report-appeal-actions';
 import { Report } from '@/modules/reports';
 import { REPORT_CATEGORY_LABELS } from '@/lib/config/constants';
 import { cn } from '@/lib/utils/cn';
@@ -15,8 +16,9 @@ export default async function ReportsPage() {
   if (!session) return null;
   assertCanModerate(session.user);
 
-  const reportsResult = await getReports();
+  const [reportsResult, appealsResult] = await Promise.all([getReports(), getPendingReportAppeals()]);
   const reports = reportsResult.data ?? [];
+  const pendingAppeals = appealsResult.data ?? [];
 
   const pendingReports = reports.filter((r) => r.status === 'PENDING');
   const resolvedReports = reports.filter(
@@ -70,6 +72,38 @@ export default async function ReportsPage() {
       </div>
 
       <section className="space-y-6">
+        {pendingAppeals.length > 0 && (
+          <div>
+            <h2 className="text-xl font-semibold text-ink mb-4">Report Appeals</h2>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              {pendingAppeals.map((appeal) => (
+                <Card key={appeal.id} className="bg-surface border-line">
+                  <CardContent className="p-6 space-y-3">
+                    <div className="flex items-center gap-2">
+                      <Badge className="bg-amber-500/10 text-amber-700 border border-amber-500/20">Appeal pending</Badge>
+                      <span className="text-xs text-ink-3"><TimeAgo date={appeal.createdAt} /></span>
+                    </div>
+                    <div className="text-sm text-ink-2">
+                      <p><span className="text-ink-3">Reporter:</span> {appeal.report.reporter?.name || appeal.report.reporter?.email || 'Unknown'}</p>
+                      <p><span className="text-ink-3">Thread:</span> {appeal.report.message.thread.name}</p>
+                      <p><span className="text-ink-3">Category:</span> {REPORT_CATEGORY_LABELS[appeal.report.category] ?? appeal.report.category}</p>
+                    </div>
+                    <div className="bg-field rounded-control p-3 border border-line/50">
+                      <p className="text-xs text-ink-3 mb-1">Appeal reason:</p>
+                      <p className="text-sm text-ink whitespace-pre-wrap break-words">{appeal.reason}</p>
+                    </div>
+                    <div className="bg-field rounded-control p-3 border border-line/50">
+                      <p className="text-xs text-ink-3 mb-1">Reported message:</p>
+                      <p className="text-sm text-ink whitespace-pre-wrap break-words">{appeal.report.message.content}</p>
+                    </div>
+                    <ReportAppealActions reportId={appeal.reportId} />
+                  </CardContent>
+                </Card>
+              ))}
+            </div>
+          </div>
+        )}
+
         <div>
           <h2 className="text-xl font-semibold text-ink mb-4">Pending Reports</h2>
           {pendingReports.length === 0 ? (
