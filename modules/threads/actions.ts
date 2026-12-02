@@ -403,6 +403,7 @@ export const createVerificationThreadAction = createServerAction(
           slug: buildThreadSlug(safeTitle),
           createdBy: session.user.id,
           visibility: 'PUBLIC',
+          verificationSessionId: sessionId,
           messageCount: 1,
           messages: {
             create: {

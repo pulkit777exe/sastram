@@ -271,6 +271,7 @@ model Thread {
   verifiedBy      String?
   isOutdated      Boolean   @default(false)
   aiSummary       String?   @db.Text
+  verificationSessionId String? // AI search session that produced this verification thread (lineage)
   threadDna       Json?
   embedding       Unsupported("vector(768)")?
   embeddingModel  String?
@@ -320,6 +321,7 @@ model Thread {
   @@index([forkedFromId])
   @@index([forkedFromId, forkKind])
   @@index([supersedeStatus])
+  @@index([verificationSessionId])
   @@map("threads")
 }
 
