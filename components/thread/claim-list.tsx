@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
+import { diffWords } from 'diff';
 import { ThumbsDown, ThumbsUp, ExternalLink, RefreshCw } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -303,6 +304,24 @@ export function ClaimList({
                                     {cur && <p className="text-[10px] text-ink-3">{cur.status}</p>}
                                   </div>
                                 </div>
+                                {changed && (
+                                  <div className="mt-1 rounded-control border border-line/30 bg-surface/60 p-2">
+                                    <p className="text-[10px] text-ink-3 mb-1">Text diff (selected → current)</p>
+                                    <p className="text-[11px] leading-relaxed text-ink-2">
+                                      {diffWords(sel?.text ?? '', cur?.text ?? '').map((part, i) => (
+                                        <span
+                                          key={i}
+                                          className={cn(
+                                            part.added && 'bg-emerald-500/15 text-emerald-800 dark:text-emerald-200',
+                                            part.removed && 'bg-red-500/15 text-red-800 dark:text-red-200 line-through'
+                                          )}
+                                        >
+                                          {part.value}
+                                        </span>
+                                      ))}
+                                    </p>
+                                  </div>
+                                )}
                               </div>
                             );
                           });
