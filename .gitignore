@@ -61,6 +61,10 @@ docs/*
 !docs/PHASE-5-PREREQUISITES.md
 !docs/DECISION-RESEARCH.md
 !docs/ABUSE-OPS-RUNBOOK.md
+!docs/PROMOTION-POLICY.md
+!docs/ABUSE-SIMULATION.md
+!docs/LEGAL-OPS-INTAKE.md
+!docs/MIGRATION-RUNBOOK.md
 !docs/adr/
 !docs/adr/**
 !docs/plans/
