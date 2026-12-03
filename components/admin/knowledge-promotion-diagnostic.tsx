@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { getKnowledgePromotionDiagnosticAction } from '@/modules/threads/actions';
+import { getClaimSetHistoryAction, getKnowledgePromotionDiagnosticAction } from '@/modules/threads/actions';
 
 type Diagnostic = {
   eligible: boolean;
@@ -19,21 +19,35 @@ type Diagnostic = {
   };
 };
 
+type ClaimSetHistoryItem = {
+  id: string;
+  version: number;
+  status: string;
+  createdAt: string | Date;
+  supersededAt: string | Date | null;
+  _count: { claims: number };
+};
+
 export function KnowledgePromotionDiagnostic({ threadId }: { threadId: string }) {
   const [loading, setLoading] = useState(false);
   const [diagnostic, setDiagnostic] = useState<Diagnostic | null>(null);
+  const [claimSets, setClaimSets] = useState<ClaimSetHistoryItem[]>([]);
   const [error, setError] = useState<string | null>(null);
 
   async function load() {
     setLoading(true);
     setError(null);
-    const res = await getKnowledgePromotionDiagnosticAction({ threadId });
+    const [res, historyRes] = await Promise.all([
+      getKnowledgePromotionDiagnosticAction({ threadId }),
+      getClaimSetHistoryAction({ threadId }),
+    ]);
     setLoading(false);
     if (res?.ok && res.data) {
       setDiagnostic(res.data as Diagnostic);
     } else {
       setError(res?.error || 'Failed to load diagnostic');
     }
+    if (historyRes?.ok) setClaimSets(historyRes.data?.claimSets ?? []);
   }
 
   return (
@@ -68,6 +82,20 @@ export function KnowledgePromotionDiagnostic({ threadId }: { threadId: string })
               <span>AI summary: {String(diagnostic.signals.hasAiSummary)}</span>
               <span>Blocking claims: {String(diagnostic.signals.hasBlockingClaims)}</span>
             </div>
+          </div>
+        )}
+        {claimSets.length > 0 && (
+          <div className="rounded-control border border-line/60 p-3 space-y-1">
+            <p className="font-medium text-ink">Claim set history (audit)</p>
+            {claimSets.map((s) => (
+              <div key={s.id} className="flex flex-wrap gap-2 text-[11px] text-ink-3">
+                <span className="text-ink-2">v{s.version}</span>
+                <span>{s.status}</span>
+                <span>{s._count.claims} claims</span>
+                <span>{new Date(s.createdAt).toLocaleString()}</span>
+                {s.supersededAt && <span>superseded {new Date(s.supersededAt).toLocaleString()}</span>}
+              </div>
+            ))}
           </div>
         )}
       </CardContent>
