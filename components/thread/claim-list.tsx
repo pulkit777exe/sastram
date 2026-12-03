@@ -8,7 +8,7 @@ import { Badge } from '@/components/ui/badge';
 import { cn } from '@/lib/utils/cn';
 import { toasts } from '@/lib/utils/toast';
 import { isSafePublicUrl } from '@/lib/services/content-safety';
-import { getClaimSetHistoryAction, rematerializeClaimSetAction, voteClaimAction } from '@/modules/threads/actions';
+import { getClaimSetClaimsAction, getClaimSetHistoryAction, rematerializeClaimSetAction, voteClaimAction } from '@/modules/threads/actions';
 
 type UiClaim = {
   id: string;
@@ -110,6 +110,9 @@ export function ClaimList({
   const [showHistory, setShowHistory] = useState(false);
   const [historyItems, setHistoryItems] = useState<Array<{ id: string; version: number; status: string; createdAt: string | Date; supersededAt: string | Date | null; _count: { claims: number } }>>([]);
   const [loadingHistory, setLoadingHistory] = useState(false);
+  const [selectedHistorySetId, setSelectedHistorySetId] = useState<string | null>(null);
+  const [comparisonSet, setComparisonSet] = useState<{ id: string; version: number; status: string; claims: Array<{ id: string; position: number; text: string; status: string; sourceLabel: string | null; sourceUrl: string | null }> } | null>(null);
+  const [loadingComparison, setLoadingComparison] = useState(false);
   const needsCorrection = useMemo(
     () => sorted.some((claim) => claim.status === 'DISPUTED' || claim.status === 'CONTESTED'),
     [sorted]
@@ -139,6 +142,10 @@ export function ClaimList({
   async function toggleHistory() {
     const next = !showHistory;
     setShowHistory(next);
+    if (!next) {
+      setSelectedHistorySetId(null);
+      setComparisonSet(null);
+    }
     if (next && historyItems.length === 0 && threadId && !loadingHistory) {
       setLoadingHistory(true);
       try {
@@ -147,6 +154,31 @@ export function ClaimList({
       } finally {
         setLoadingHistory(false);
       }
+    }
+  }
+
+  async function loadComparison(claimSetId: string) {
+    if (!threadId) return;
+    if (selectedHistorySetId === claimSetId) {
+      setSelectedHistorySetId(null);
+      setComparisonSet(null);
+      return;
+    }
+    setSelectedHistorySetId(claimSetId);
+    setLoadingComparison(true);
+    try {
+      const res = await getClaimSetClaimsAction({ threadId, claimSetId });
+      if (res?.ok && res.data?.claimSet) {
+        const cs = res.data.claimSet;
+        setComparisonSet({
+          id: cs.id,
+          version: cs.version,
+          status: cs.status,
+          claims: cs.claims.map((c) => ({ id: c.id, position: c.position, text: c.text, status: c.status, sourceLabel: c.sourceLabel ?? null, sourceUrl: c.sourceUrl ?? null })),
+        });
+      } else setComparisonSet(null);
+    } finally {
+      setLoadingComparison(false);
     }
   }
 
@@ -223,15 +255,64 @@ export function ClaimList({
               ) : historyItems.length === 0 ? (
                 <p className="text-ink-3">No claim history available.</p>
               ) : (
-                historyItems.map((s) => (
-                  <div key={s.id} className="flex flex-wrap items-center gap-2 rounded-control border border-line/40 px-2 py-1">
-                    <span className="font-medium text-ink">v{s.version}</span>
-                    <span>{s.status}</span>
-                    <span>{s._count.claims} claims</span>
-                    <span className="text-ink-3">{new Date(s.createdAt).toLocaleDateString()}</span>
-                    {s.supersededAt && <span className="text-ink-3">superseded {new Date(s.supersededAt).toLocaleDateString()}</span>}
-                  </div>
-                ))
+                <>
+                  {historyItems.map((s) => (
+                    <button
+                      key={s.id}
+                      type="button"
+                      onClick={() => loadComparison(s.id)}
+                      className={cn(
+                        'flex w-full flex-wrap items-center gap-2 rounded-control border px-2 py-1 text-left',
+                        selectedHistorySetId === s.id ? 'border-brand/40 bg-brand/5' : 'border-line/40 hover:bg-hover/40'
+                      )}
+                    >
+                      <span className="font-medium text-ink">v{s.version}</span>
+                      <span>{s.status}</span>
+                      <span>{s._count.claims} claims</span>
+                      <span className="text-ink-3">{new Date(s.createdAt).toLocaleDateString()}</span>
+                      {s.supersededAt && <span className="text-ink-3">superseded {new Date(s.supersededAt).toLocaleDateString()}</span>}
+                      <span className="ml-auto text-ink-3">{selectedHistorySetId === s.id ? 'Hide diff' : 'Compare'}</span>
+                    </button>
+                  ))}
+                  {selectedHistorySetId && (
+                    <div className="mt-2 rounded-control border border-line/50 bg-canvas/30 p-2 space-y-2">
+                      <p className="text-[11px] font-medium text-ink">Comparison (selected vs current active)</p>
+                      {loadingComparison ? (
+                        <p className="text-ink-3">Loading comparison...</p>
+                      ) : comparisonSet ? (
+                        (() => {
+                          const currentByPos = new Map(items.map((c) => [c.position ?? 0, c]));
+                          const selectedByPos = new Map(comparisonSet.claims.map((c) => [c.position, c]));
+                          const positions = Array.from(new Set([...currentByPos.keys(), ...selectedByPos.keys()])).sort((a,b)=>a-b);
+                          return positions.map((pos) => {
+                            const cur = currentByPos.get(pos);
+                            const sel = selectedByPos.get(pos);
+                            const changed = !cur || !sel || cur.text !== sel.text || cur.status !== sel.status;
+                            return (
+                              <div key={pos} className={cn('rounded-control border px-2 py-1', changed ? 'border-amber-500/30 bg-amber-500/5' : 'border-line/30')}>
+                                <p className="text-[10px] uppercase tracking-wide text-ink-3">Claim {pos + 1} {changed ? '• changed' : '• unchanged'}</p>
+                                <div className="grid gap-1 md:grid-cols-2 mt-1">
+                                  <div>
+                                    <p className="text-[10px] text-ink-3">Selected v{comparisonSet.version}</p>
+                                    <p className="text-ink-2">{sel?.text ?? '—'}</p>
+                                    {sel && <p className="text-[10px] text-ink-3">{sel.status}</p>}
+                                  </div>
+                                  <div>
+                                    <p className="text-[10px] text-ink-3">Current active</p>
+                                    <p className="text-ink-2">{cur?.text ?? '—'}</p>
+                                    {cur && <p className="text-[10px] text-ink-3">{cur.status}</p>}
+                                  </div>
+                                </div>
+                              </div>
+                            );
+                          });
+                        })()
+                      ) : (
+                        <p className="text-ink-3">Unable to load comparison.</p>
+                      )}
+                    </div>
+                  )}
+                </>
               )}
             </div>
           )}

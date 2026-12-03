@@ -595,20 +595,23 @@ const claimSetHistoryInput = z.object({
   threadId: z.string().cuid(),
 });
 
+async function assertThreadReadableForClaimHistory(threadId: string) {
+  const session = await getSession();
+  const thread = await prisma.thread.findUnique({
+    where: { id: threadId },
+    select: { id: true, visibility: true, deletedAt: true },
+  });
+  if (!thread || thread.deletedAt) throw new AppError('Thread not found', 'NOT_FOUND', 404);
+  if (thread.visibility !== 'PUBLIC') {
+    if (!session?.user?.id) throw new AppError('Unauthorized', 'UNAUTHORIZED', 401);
+    await requireReadOrThrow(threadId, session.user.id, session.user.role);
+  }
+}
+
 export const getClaimSetHistoryAction = createServerAction(
   { schema: claimSetHistoryInput, actionName: 'getClaimSetHistoryAction' },
   async ({ threadId }) => {
-    const session = await getSession();
-    const thread = await prisma.thread.findUnique({
-      where: { id: threadId },
-      select: { id: true, visibility: true, createdBy: true, deletedAt: true },
-    });
-    if (!thread || thread.deletedAt) throw new AppError('Thread not found', 'NOT_FOUND', 404);
-
-    if (thread.visibility !== 'PUBLIC') {
-      if (!session?.user?.id) throw new AppError('Unauthorized', 'UNAUTHORIZED', 401);
-      await requireReadOrThrow(threadId, session.user.id, session.user.role);
-    }
+    await assertThreadReadableForClaimHistory(threadId);
 
     const sets = await prisma.claimSet.findMany({
       where: { message: { threadId, deletedAt: null } },
@@ -627,6 +630,45 @@ export const getClaimSetHistoryAction = createServerAction(
     });
 
     return actionSuccess({ claimSets: sets });
+  }
+);
+
+const claimSetClaimsInput = z.object({
+  threadId: z.string().cuid(),
+  claimSetId: z.string().cuid(),
+});
+
+export const getClaimSetClaimsAction = createServerAction(
+  { schema: claimSetClaimsInput, actionName: 'getClaimSetClaimsAction' },
+  async ({ threadId, claimSetId }) => {
+    await assertThreadReadableForClaimHistory(threadId);
+
+    const claimSet = await prisma.claimSet.findFirst({
+      where: { id: claimSetId, message: { threadId, deletedAt: null } },
+      select: {
+        id: true,
+        version: true,
+        status: true,
+        createdAt: true,
+        supersededAt: true,
+        claims: {
+          select: {
+            id: true,
+            position: true,
+            text: true,
+            status: true,
+            sourceLabel: true,
+            sourceUrl: true,
+            excerpt: true,
+            confidence: true,
+          },
+          orderBy: { position: 'asc' },
+          take: 50,
+        },
+      },
+    });
+    if (!claimSet) throw new AppError('Claim set not found', 'NOT_FOUND', 404);
+    return actionSuccess({ claimSet });
   }
 );
 
