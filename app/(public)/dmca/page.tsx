@@ -60,18 +60,26 @@ export default function DmcaPage() {
           <section className="space-y-3">
             <h2 className="text-xl font-semibold text-foreground">4. Contact</h2>
             <p className="text-muted-foreground leading-relaxed">
-              Where available, use in-app reporting for content or behavior concerns. For copyright or takedown concerns, you
-              can also open an issue in the{' '}
-              <a
-                href="https://github.com/pulkit777exe/sastram/issues"
-                target="_blank"
-                rel="noreferrer"
-                className="text-brand hover:underline"
-              >
-                Sastram repository
-              </a>{' '}
-              or use reporting/contact channels provided by this deployment. Do not include sensitive personal information in
-              public repository issues. For security vulnerabilities, follow{' '}
+              Where available, use in-app reporting for content or behavior concerns. For copyright, abuse, privacy, or takedown
+              concerns, use the operator&apos;s configured abuse/legal contact channel for this deployment.
+            </p>
+            {(process.env.ABUSE_CONTACT_EMAIL || process.env.ABUSE_CONTACT_URL) ? (
+              <div className="rounded-control border border-line/60 bg-field px-4 py-3 text-sm text-ink-2 space-y-1">
+                {process.env.ABUSE_CONTACT_EMAIL && (
+                  <p>Abuse/legal contact: <a className="text-brand hover:underline" href={`mailto:${process.env.ABUSE_CONTACT_EMAIL}`}>{process.env.ABUSE_CONTACT_EMAIL}</a></p>
+                )}
+                {process.env.ABUSE_CONTACT_URL && (
+                  <p>Intake form: <a className="text-brand hover:underline" href={process.env.ABUSE_CONTACT_URL} target="_blank" rel="noreferrer">{process.env.ABUSE_CONTACT_URL}</a></p>
+                )}
+                <p className="text-xs text-ink-3">No response-time guarantee. Do not send sensitive personal information unless necessary.</p>
+              </div>
+            ) : (
+              <p className="rounded-control border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+                Abuse/legal contact channel is not configured for this deployment yet. Operators should set <code>ABUSE_CONTACT_EMAIL</code> or <code>ABUSE_CONTACT_URL</code>.
+              </p>
+            )}
+            <p className="text-muted-foreground leading-relaxed">
+              Do not include sensitive personal information in public GitHub issues. For security vulnerabilities, follow{' '}
               <a
                 href="https://github.com/pulkit777exe/sastram/blob/main/SECURITY.md"
                 target="_blank"

@@ -62,6 +62,10 @@ const serverEnvSchema = z.object({
   SENTRY_DSN: z.string().optional(),
   SENTRY_ORG: z.string().optional(),
   SENTRY_PROJECT: z.string().optional(),
+
+  // Optional abuse/legal intake contact (external mailbox/form). No SLA/guarantee.
+  ABUSE_CONTACT_EMAIL: z.string().email().optional(),
+  ABUSE_CONTACT_URL: z.string().url().optional(),
   SENTRY_AUTH_TOKEN: z.string().optional(),
   LOG_LEVEL: z.enum(['debug', 'info', 'warn', 'error']).default('info'),
   MAX_FILE_UPLOAD_MB: z.coerce.number().int().positive().default(10),
