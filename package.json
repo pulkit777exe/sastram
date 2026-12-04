@@ -153,7 +153,8 @@
     "jsdom>undici": "7.30.2",
     "effect": "3.22.5",
     "ws": "^8.23.0",
-    "cross-spawn": "^7.1.0"
+    "cross-spawn": "^7.1.0",
+    "glob": "^14.0.7"
   },
   "trustedDependencies": [
     "@google/genai",
