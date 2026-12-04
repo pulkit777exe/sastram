@@ -1,8 +1,10 @@
 # Migration Runbook
 
-## Pending migrations (as of 2026-12-03)
+## Migration status (as of 2026-12-04)
 
-Apply in order through normal Prisma migration flow:
+Applied to the configured Neon development DB (`ep-gentle-king-aoowzin1.../neondb`, direct endpoint via Prisma config) on 2026-12-04 using `bunx prisma migrate deploy`. Smoke check confirmed new tables queryable (`claim_sets`, `report_appeals`, supersession columns). Other environments/staging/production must still be applied separately using their own direct URLs.
+
+Migrations:
 
 1. `20261201120000_add_ai_search_result_supersession`
 2. `20261201120001_soft_demote_knowledge_pages`
@@ -14,6 +16,7 @@ All are forward-only and idempotent (`IF NOT EXISTS`/guarded where applicable). 
 
 ## Pre-flight
 
+- [x] Configured Neon dev DB applied (2026-12-04). Remaining envs still need apply.
 - [ ] Confirm target DB is correct (staging first, then production). Do not reset or target wrong/non-disposable DB.
 - [ ] Backup/snapshot per environment policy.
 - [ ] Use direct/unpooled connection for `prisma migrate deploy`; app uses pooled connection.
