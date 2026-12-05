@@ -1,5 +1,6 @@
 'use server';
 
+import { z } from 'zod';
 import { logger } from '@/lib/infrastructure/logger';
 import { requireSession } from '@/modules/auth';
 import { revalidatePath } from 'next/cache';
@@ -16,7 +17,10 @@ import {
   revokeInvitation,
 } from './repository';
 import { sendThreadInvitation } from '@/lib/services/email';
+import { rateLimit } from '@/lib/services/rate-limit';
 import type { Role } from '@prisma/client';
+
+const threadIdSchema = z.string().cuid();
 
 function toActionErrorCode(code: string | undefined): ActionErrorCode {
   switch (code) {
@@ -91,6 +95,10 @@ export async function inviteFriendToThread(formData: FormData) {
 
   try {
     const session = await requireSession();
+    const rl = await rateLimit({ key: `invite-thread:${session.user.id}`, type: 'api' });
+    if (!rl.success) {
+      return actionFailure('RATE_LIMITED', 'Too many invitations. Please try again later.');
+    }
 
     const thread = await requireManageableThread(parsed.data.threadId, session.user.id, session.user.role);
     if (!thread) {
@@ -131,16 +139,18 @@ export async function listThreadInvitationsAction(
   threadId: string
 ): Promise<ActionEnvelope<ThreadInvitationView[]>> {
   try {
+    const parsedId = threadIdSchema.safeParse(threadId);
+    if (!parsedId.success) return actionFailure('VALIDATION_ERROR', 'Invalid thread ID');
     const session = await requireSession();
 
-    const thread = await requireManageableThread(threadId, session.user.id, session.user.role);
+    const thread = await requireManageableThread(parsedId.data, session.user.id, session.user.role);
     if (!thread) {
       const exists = await findThreadById(threadId);
       if (!exists) return actionFailure('NOT_FOUND', 'Thread not found');
       return actionFailure('FORBIDDEN', 'Insufficient permissions');
     }
 
-    const invitations = await listThreadInvitations(threadId);
+    const invitations = await listThreadInvitations(parsedId.data);
 
     return actionSuccess(
       invitations.map((i) => ({
@@ -158,9 +168,13 @@ export async function listThreadInvitationsAction(
 
 export async function revokeThreadInvitationAction(invitationId: string) {
   try {
+    const parsedId = threadIdSchema.safeParse(invitationId);
+    if (!parsedId.success) return actionFailure('VALIDATION_ERROR', 'Invalid invitation ID');
     const session = await requireSession();
+    const rl = await rateLimit({ key: `revoke-invite:${session.user.id}`, type: 'api' });
+    if (!rl.success) return actionFailure('RATE_LIMITED', 'Too many requests. Please try again later.');
 
-    const invitation = await findInvitationById(invitationId);
+    const invitation = await findInvitationById(parsedId.data);
 
     if (invitation === null) {
       return actionFailure('NOT_FOUND', 'Invitation not found');
@@ -177,7 +191,7 @@ export async function revokeThreadInvitationAction(invitationId: string) {
       return actionFailure('FORBIDDEN', 'Insufficient permissions');
     }
 
-    await revokeInvitation(invitationId);
+    await revokeInvitation(parsedId.data);
 
     revalidateThreadPath(thread.slug);
     return actionSuccess({ id: invitationId });
