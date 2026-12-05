@@ -70,13 +70,19 @@ async function verifyQstashSignature(
   const currentKey = process.env.QSTASH_CURRENT_SIGNING_KEY;
   const nextKey = process.env.QSTASH_NEXT_SIGNING_KEY;
 
-  // No keys configured: fail-closed in production, skip in dev/build.
+  // No keys configured: fail-closed in production, skip only for explicit local QSTASH_DEV/build.
   if (!currentKey) {
     if (process.env.NODE_ENV === 'production') {
       logger.error('[jobs] QSTASH_CURRENT_SIGNING_KEY missing in production — rejecting');
       return false;
     }
-    return true;
+    const qstashDev = process.env.QSTASH_DEV === 'true' || process.env.QSTASH_DEV === '1';
+    const isBuild = process.env.NEXT_PHASE === 'phase-production-build';
+    if (qstashDev || isBuild) {
+      return true;
+    }
+    logger.warn('[jobs] QSTASH signing keys missing and QSTASH_DEV not enabled — rejecting');
+    return false;
   }
 
   try {
