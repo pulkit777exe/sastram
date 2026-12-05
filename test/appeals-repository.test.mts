@@ -36,6 +36,10 @@ function installFakeTransaction(remainingBanCount = 0): FakeTransaction {
         fake.calls.appealUpdate.push(args);
         return {};
       },
+      updateMany: async (args: CapturedArgs) => {
+        fake.calls.appealUpdate.push(args);
+        return { count: 1 };
+      },
     },
     userBan: {
       updateMany: async (args: CapturedArgs) => {
@@ -88,7 +92,7 @@ describe('Appeals Repository (fake-prisma seam)', () => {
       expect(tx.calls.transactions).to.equal(1);
       expect(tx.calls.appealUpdate).to.have.lengthOf(1);
       const update = tx.calls.appealUpdate[0]!;
-      expect(update.where).to.deep.equal({ id: 'appeal-1' });
+      expect(update.where).to.deep.equal({ id: 'appeal-1', status: 'PENDING' });
       const data = update.data as Record<string, unknown>;
       expect(data.status).to.equal('APPROVED');
       expect(data.moderatorId).to.equal('mod-1');
@@ -154,22 +158,22 @@ describe('Appeals Repository (fake-prisma seam)', () => {
   });
 
   describe('castAppealVote', () => {
-    it('updates the assigned row by id with the vote and reason', async () => {
+    it('updates the assigned row by id with the vote and reason only when unvoted', async () => {
       const captured: CapturedArgs[] = [];
       restores.push(
         installFakePrisma({
-          'appealVote.update': counted(async (args: CapturedArgs) => {
+          'appealVote.updateMany': counted(async (args: CapturedArgs) => {
             captured.push(args);
-            return { id: 'vote-1', vote: 'APPROVED' };
+            return { count: 1 };
           }),
         })
       );
 
       const result = await castAppealVote('vote-1', 'APPROVED', 'looks good');
 
-      expect(result).to.deep.equal({ id: 'vote-1', vote: 'APPROVED' });
+      expect(result).to.equal(1);
       expect(captured).to.deep.equal([
-        { where: { id: 'vote-1' }, data: { vote: 'APPROVED', reason: 'looks good' } },
+        { where: { id: 'vote-1', vote: null }, data: { vote: 'APPROVED', reason: 'looks good' } },
       ]);
     });
 
@@ -177,15 +181,16 @@ describe('Appeals Repository (fake-prisma seam)', () => {
       const captured: CapturedArgs[] = [];
       restores.push(
         installFakePrisma({
-          'appealVote.update': counted(async (args: CapturedArgs) => {
+          'appealVote.updateMany': counted(async (args: CapturedArgs) => {
             captured.push(args);
-            return {};
+            return { count: 1 };
           }),
         })
       );
 
-      await castAppealVote('vote-2', 'REJECTED', null);
+      const result = await castAppealVote('vote-2', 'REJECTED', null);
 
+      expect(result).to.equal(1);
       expect(captured[0]!.data).to.deep.equal({ vote: 'REJECTED', reason: null });
     });
   });

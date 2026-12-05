@@ -18,13 +18,20 @@ export const APPEAL_USER_SELECT = { id: true, name: true, email: true, image: tr
 // report against this user, then their last message.
 export async function resolveAppealMessageId(userId: string, reportId?: string): Promise<string | null> {
   if (reportId) {
-    const report = await prisma.report.findUnique({
-      where: { id: reportId },
+    const report = await prisma.report.findFirst({
+      where: {
+        id: reportId,
+        OR: [
+          { reporterId: userId },
+          { message: { senderId: userId } },
+        ],
+      },
       select: { messageId: true },
     });
     if (report !== null) {
       return report.messageId;
     }
+    // Unscoped/foreign reportId is ignored; fall back to user-owned evidence.
   }
 
   const banReport = await prisma.report.findFirst({
@@ -143,11 +150,12 @@ export async function recountAppealVotes(appealId: string) {
   return prisma.appealVote.findMany({ where: { appealId } });
 }
 
-export async function castAppealVote(voteId: string, vote: AppealVoteDecision, reason: string | null) {
-  return prisma.appealVote.update({
-    where: { id: voteId },
+export async function castAppealVote(voteId: string, vote: AppealVoteDecision, reason: string | null): Promise<number> {
+  const res = await prisma.appealVote.updateMany({
+    where: { id: voteId, vote: null },
     data: { vote, reason },
   });
+  return res.count;
 }
 
 export interface FinalizeAppealParams {
@@ -162,17 +170,20 @@ export interface FinalizeAppealParams {
  * Marks the appeal resolved and applies ban/suspend consequences in one
  * transaction: approval lifts every active ban and restores the account to
  * ACTIVE only when no active ban remains.
+ *
+ * Returns true only when this call transitioned the appeal from PENDING.
  */
-export async function finalizeAppealResolution(params: FinalizeAppealParams): Promise<void> {
+export async function finalizeAppealResolution(params: FinalizeAppealParams): Promise<boolean> {
   const { appealId, appealUserId, approved, response, moderatorId } = params;
   const newStatus = approved ? 'APPROVED' : 'REJECTED';
   const responseValue = response ?? null;
 
-  await prisma.$transaction(async (tx) => {
-    await tx.appeal.update({
-      where: { id: appealId },
+  return prisma.$transaction(async (tx) => {
+    const updated = await tx.appeal.updateMany({
+      where: { id: appealId, status: 'PENDING' },
       data: { status: newStatus, moderatorId, response: responseValue, resolvedAt: new Date() },
     });
+    if (updated.count !== 1) return false;
 
     if (approved && appealUserId) {
       await tx.userBan.updateMany({ where: { userId: appealUserId, isActive: true }, data: { isActive: false } });
@@ -181,5 +192,6 @@ export async function finalizeAppealResolution(params: FinalizeAppealParams): Pr
         await tx.user.update({ where: { id: appealUserId }, data: { status: 'ACTIVE' } });
       }
     }
+    return true;
   });
 }

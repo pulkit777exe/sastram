@@ -262,25 +262,27 @@ export const resolveAppeal = withValidation(
     // Legacy fallback: no jury assigned (old appeals or insufficient moderators)
     // Keep single-moderator behavior so existing tests don't break.
     if (juryVotes.length === 0) {
-      await finalizeAppealResolution({
+      const finalized = await finalizeAppealResolution({
         appealId,
         appealUserId: appeal.userId,
         approved,
         response,
         moderatorId: session.user.id,
       });
-      await notifyAppealResult(appeal.userId, approved, response, appealId);
+      if (finalized) {
+        await notifyAppealResult(appeal.userId, approved, response, appealId);
 
-      await recordActivity({
-        type: 'APPEAL_RESOLVED',
-        entityType: 'Appeal',
-        entityId: appealId,
-        userId: session.user.id,
-        metadata: { approved, userId: appeal.userId, response, jury: false },
-      });
+        await recordActivity({
+          type: 'APPEAL_RESOLVED',
+          entityType: 'Appeal',
+          entityId: appealId,
+          userId: session.user.id,
+          metadata: { approved, userId: appeal.userId, response, jury: false },
+        });
+      }
 
       revalidateAppealPath(ROUTES.ADMIN_APPEALS);
-      return actionSuccess(null);
+      return actionSuccess({ resolved: finalized, approved, approvedCount: approved ? 1 : 0, rejectedCount: approved ? 0 : 1, pendingCount: 0 });
     }
 
     // Jury mode: caller must be one of the assigned jurors
@@ -294,7 +296,10 @@ export const resolveAppeal = withValidation(
 
     const voteValue = voteForApproval(approved);
 
-    await castAppealVote(jurorVote.vote.id, voteValue, response ?? null);
+    const castCount = await castAppealVote(jurorVote.vote.id, voteValue, response ?? null);
+    if (castCount !== 1) {
+      return actionFailure('CONFLICT', 'You have already voted on this appeal');
+    }
 
     await recordActivity({
       type: 'APPEAL_VOTE_CAST',
@@ -316,38 +321,40 @@ export const resolveAppeal = withValidation(
       // KISS: winner is side with more votes; tie -> REJECTED (conservative)
       const finalApproved = tally.approved;
 
-      await finalizeAppealResolution({
+      const finalized = await finalizeAppealResolution({
         appealId,
         appealUserId: appeal.userId,
         approved: finalApproved,
         response,
         moderatorId: session.user.id,
       });
-      await notifyAppealResult(appeal.userId, finalApproved, response, appealId);
+      if (finalized) {
+        await notifyAppealResult(appeal.userId, finalApproved, response, appealId);
 
-      await recordActivity({
-        type: 'APPEAL_RESOLVED',
-        entityType: 'Appeal',
-        entityId: appealId,
-        userId: session.user.id,
-        metadata: {
-          approved: finalApproved,
-          userId: appeal.userId,
-          response,
-          jury: true,
-          approvedCount: tally.approvedCount,
-          rejectedCount: tally.rejectedCount,
-          totalJurors: tally.totalVotes,
-        },
-      });
+        await recordActivity({
+          type: 'APPEAL_RESOLVED',
+          entityType: 'Appeal',
+          entityId: appealId,
+          userId: session.user.id,
+          metadata: {
+            approved: finalApproved,
+            userId: appeal.userId,
+            response,
+            jury: true,
+            approvedCount: tally.approvedCount,
+            rejectedCount: tally.rejectedCount,
+            totalJurors: tally.totalVotes,
+          },
+        });
+      }
 
       revalidateAppealPath(ROUTES.ADMIN_APPEALS);
-      return actionSuccess({ resolved: true, approved: finalApproved, approvedCount: tally.approvedCount, rejectedCount: tally.rejectedCount } as unknown as null);
+      return actionSuccess({ resolved: true, approved: finalApproved, approvedCount: tally.approvedCount, rejectedCount: tally.rejectedCount, pendingCount: 0 });
     }
 
     // Vote recorded but jury not yet decided
     revalidateAppealPath(ROUTES.ADMIN_APPEALS);
-    return actionSuccess({ resolved: false, approvedCount: tally.approvedCount, rejectedCount: tally.rejectedCount, pendingCount: tally.pendingCount } as unknown as null);
+    return actionSuccess({ resolved: false, approved: false, approvedCount: tally.approvedCount, rejectedCount: tally.rejectedCount, pendingCount: tally.pendingCount });
   }
 );
 
