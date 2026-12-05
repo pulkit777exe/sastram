@@ -220,6 +220,8 @@ export const markThreadVerified = createServerAction(
   { schema: threadIdOnly, actionName: 'markThreadVerified' },
   async ({ threadId }) => {
     const session = await requireSessionOrThrow();
+    const rl = await rateLimit({ key: `rematerialize-claims:${session.user.id}`, type: 'message' });
+    if (!rl.success) throw new AppError('Too many requests. Please slow down.', 'RATE_LIMITED', 429);
     await requireManageOrThrow(threadId, session.user.id, session.user.role);
 
     await updateThreadVerified(threadId, session.user.id);
@@ -475,6 +477,8 @@ export const rematerializeClaimSetAction = createServerAction(
   { schema: rematerializeClaimSetInput, actionName: 'rematerializeClaimSetAction' },
   async ({ threadId }) => {
     const session = await requireSessionOrThrow();
+    const rl = await rateLimit({ key: `rematerialize-claims:${session.user.id}`, type: 'message' });
+    if (!rl.success) throw new AppError('Too many requests. Please slow down.', 'RATE_LIMITED', 429);
     await requireManageOrThrow(threadId, session.user.id, session.user.role);
 
     const thread = await prisma.thread.findUnique({

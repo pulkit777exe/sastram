@@ -1,3 +1,4 @@
+import type { ComponentProps } from 'react';
 import { assertCanModerate, getSession } from '@/modules/auth';
 import { getAppeals } from '@/modules/appeals/actions';
 import { AppealsList } from '@/components/admin/appeals-list';
@@ -17,8 +18,7 @@ export default async function AppealsPage() {
         <p className="text-muted-foreground">Review and resolve ban appeals from users.</p>
       </div>
 
-      {/* @ts-expect-error - enriched appeals with jury field */}
-      <AppealsList appeals={appeals} />
+      <AppealsList appeals={appeals as unknown as ComponentProps<typeof AppealsList>['appeals']} />
     </div>
   );
 }
