@@ -274,6 +274,7 @@ const MessageRow = React.memo(function MessageRow({
   const deleteDialogDescId = useId();
   const deleteCancelRef = useRef<HTMLButtonElement | null>(null);
   const reportSelectRef = useRef<HTMLSelectElement | null>(null);
+  const restoreFocusRef = useRef<HTMLElement | null>(null);
 
   useEffect(() => {
     if (!showDeleteConfirm) return;
@@ -282,6 +283,7 @@ const MessageRow = React.memo(function MessageRow({
       if (event.key === 'Escape') {
         event.preventDefault();
         setShowDeleteConfirm(false);
+        queueMicrotask(() => restoreFocusRef.current?.focus?.());
       }
     };
     document.addEventListener('keydown', handleKeyDown);
@@ -294,7 +296,10 @@ const MessageRow = React.memo(function MessageRow({
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
         event.preventDefault();
-        if (!isReporting) setShowReportForm(false);
+        if (!isReporting) {
+          setShowReportForm(false);
+          queueMicrotask(() => restoreFocusRef.current?.focus?.());
+        }
       }
     };
     document.addEventListener('keydown', handleKeyDown);
@@ -636,7 +641,7 @@ const MessageRow = React.memo(function MessageRow({
               onReply={() => onReply(message.id)}
               onEdit={canEdit ? () => setIsEditing(true) : undefined}
               onReact={handleToggleReaction}
-              onReport={canReport ? () => { setReportError(null); setShowReportForm((v) => !v); } : undefined}
+              onReport={canReport ? () => { setReportError(null); setShowReportForm((v) => { if (!v) restoreFocusRef.current = document.activeElement as HTMLElement; else queueMicrotask(() => restoreFocusRef.current?.focus?.()); return !v; }); } : undefined}
               onPin={canPin ? async () => {
                 const wasPinned = message.isPinned;
                 onMessageUpdate(message.id, { isPinned: !wasPinned });
@@ -646,7 +651,7 @@ const MessageRow = React.memo(function MessageRow({
                   toasts.error('Failed to pin message');
                 }
               } : undefined}
-              onDelete={canDelete ? () => setShowDeleteConfirm(true) : undefined}
+              onDelete={canDelete ? () => { restoreFocusRef.current = document.activeElement as HTMLElement; setShowDeleteConfirm(true); } : undefined}
               isPinned={message.isPinned}
               canPin={canPin}
               canDelete={canDelete}
@@ -676,6 +681,7 @@ const MessageRow = React.memo(function MessageRow({
                 if (!res?.error) {
                   onMessageUpdate(message.id, { deletedAt: new Date() });
                   setShowDeleteConfirm(false);
+                  queueMicrotask(() => restoreFocusRef.current?.focus?.());
                 } else {
                   toasts.serverError();
                 }
@@ -688,7 +694,7 @@ const MessageRow = React.memo(function MessageRow({
               ref={deleteCancelRef}
               size="sm"
               variant="ghost"
-              onClick={() => setShowDeleteConfirm(false)}
+              onClick={() => { setShowDeleteConfirm(false); queueMicrotask(() => restoreFocusRef.current?.focus?.()); }}
             >
               Cancel
             </Button>
@@ -746,7 +752,7 @@ const MessageRow = React.memo(function MessageRow({
               />
             </label>
             <div className="flex justify-end gap-2">
-              <Button size="sm" variant="ghost" onClick={() => { setShowReportForm(false); setReportError(null); }} disabled={isReporting}>
+              <Button size="sm" variant="ghost" onClick={() => { setShowReportForm(false); setReportError(null); queueMicrotask(() => restoreFocusRef.current?.focus?.()); }} disabled={isReporting}>
                 Cancel
               </Button>
               <Button
@@ -767,6 +773,7 @@ const MessageRow = React.memo(function MessageRow({
                       setReportDetails('');
                       setReportCategory('SPAM');
                       setReportError(null);
+                      queueMicrotask(() => restoreFocusRef.current?.focus?.());
                     } else {
                       const msg = res?.error || 'Failed to submit report';
                       setReportError(msg);
