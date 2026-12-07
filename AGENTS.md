@@ -38,6 +38,8 @@ Run the smallest relevant gate first, then full gates before claiming done:
 - `bun run audit:gate` (when relevant)
 - `bun test:e2e` (Playwright; needed for UI/flow changes when env is healthy)
 
+Convenience: `bun run verify:fast` (typecheck+lint), `bun run verify` (typecheck+lint+test+build).
+
 ## Database / migrations (safety critical)
 - No schema/migration changes for feature work unless necessary.
 - Migrations must be forward-only and idempotent.
