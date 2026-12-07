@@ -58,13 +58,16 @@ docs/*
 !docs/VIEW-TRANSITIONS-SPEC.md
 !docs/PROMOTION_SYSTEM.md
 !docs/DEPLOYMENT.md
+!docs/FORKING.md
 !docs/PHASE-5-PREREQUISITES.md
+!docs/PHASE-7-CUTS-PROPOSAL.md
 !docs/DECISION-RESEARCH.md
 !docs/ABUSE-OPS-RUNBOOK.md
 !docs/PROMOTION-POLICY.md
 !docs/ABUSE-SIMULATION.md
 !docs/LEGAL-OPS-INTAKE.md
 !docs/MIGRATION-RUNBOOK.md
+!docs/PROJECT-STATE.md
 !docs/adr/
 !docs/adr/**
 !docs/plans/
