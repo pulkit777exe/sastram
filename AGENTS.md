@@ -57,6 +57,7 @@ Convenience: `bun run verify:fast` (typecheck+lint), `bun run verify` (typecheck
 - `scripts/` — operational/dev scripts
 
 ## Change discipline
-- For UI changes: consider mobile + keyboard/a11y + inline error states (not toast-only).
+- For UI changes: consider mobile + keyboard/a11y + inline error states (not toast-only). Run Playwright e2e when the flow/env allows.
 - For server actions/APIs: validate inputs, preserve auth/rate-limit/abuse controls, return safe errors.
 - For docs: update canonical docs or log mismatch in `docs/DOC-MISMATCHES.md`.
+- For migrations/jobs/infra: follow runbooks; coordinate env/operator-owned steps; never fake apply/verification evidence.
