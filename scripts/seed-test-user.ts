@@ -2,8 +2,9 @@ import { prisma } from '@/lib/infrastructure/prisma';
 import { randomUUID } from 'crypto';
 import { hashPassword } from 'better-auth/crypto';
 
-const TEST_EMAIL = 'test@sastram.dev';
-const TEST_PASSWORD = 'TestPassword123!';
+const TEST_EMAIL = process.env.E2E_TEST_EMAIL || 'test@sastram.dev';
+const TEST_PASSWORD = process.env.E2E_TEST_PASSWORD || 'TestPassword123!';
+const TEST_NAME = process.env.E2E_TEST_NAME || 'E2E Test User';
 
 const THIRTY_DAYS_MS = 30 * 24 * 60 * 60 * 1000;
 
@@ -16,11 +17,11 @@ async function main() {
       emailVerified: true,
       status: 'ACTIVE',
       role: 'USER',
-      name: 'Test User',
+      name: TEST_NAME,
     },
     create: {
       email: TEST_EMAIL,
-      name: 'Test User',
+      name: TEST_NAME,
       emailVerified: true,
       status: 'ACTIVE',
       role: 'USER',

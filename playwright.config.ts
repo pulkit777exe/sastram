@@ -1,7 +1,7 @@
 import { defineConfig, devices } from '@playwright/test';
 
 const PORT = process.env.E2E_PORT || '3000';
-const BASE_URL = `http://localhost:${PORT}`;
+const BASE_URL = process.env.E2E_BASE_URL || `http://localhost:${PORT}`;
 
 export default defineConfig({
   testDir: './test/e2e',
@@ -19,7 +19,7 @@ export default defineConfig({
     screenshot: 'only-on-failure',
   },
   projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] } }],
-  // Assumes a Next.js dev server is already running (or pass E2E_BASE to a live server).
+  // Assumes a Next.js dev server is already running (or point E2E_BASE_URL to a live server).
   // To manage the server automatically, set E2E_MANAGE_SERVER=true.
   // Defaults to `bun run dev:next` (Next only) — the plain `dev` script also
   // boots the local QStash emulator, which e2e does not need (no QStash

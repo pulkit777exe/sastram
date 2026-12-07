@@ -127,7 +127,7 @@ New job types: add types in `lib/queue/types.ts`, implement the handler under `l
 - **Never edit applied migrations.** Migrations must be forward-only and idempotent. Apply with `bun run db:deploy` (or the documented data-api path) only against the intended env; never reset/wipe a non-disposable DB. See `docs/MIGRATION-RUNBOOK.md`.
 - **Run `bun run db:extensions` after migrations when needed.** Trigram/GIN search indexes live outside Prisma migration history and are not applied by `prisma migrate deploy`.
 - **Playwright e2e needs a working env.** `bun run test:e2e` manages its own dev server but still needs a working DB/env/app and seeded test data; CI's e2e job is the reference setup.
-- **`bun run check:prod` is a release/prod-config check.** CI runs it with prod-like env; a local `.env` may fail by design.
+- **`bun run check:prod` is a release/prod-config check.** CI supplies prod-like env; it does not auto-load `.env` (use `LOAD_DOTENV=1` to opt in locally).
 - **Don't claim green without evidence.** Paste real command output; don't fake passing tests, security, or legal/compliance guarantees.
 
 ## Project Structure

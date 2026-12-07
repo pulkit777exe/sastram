@@ -36,7 +36,8 @@ Run the smallest relevant gate first, then broader gates before claiming done:
 - `bun run test` (Mocha suite; use `bun run test`, not `bun test`)
 - `bun run build`
 - `bun run audit:gate` (when relevant)
-- `bun run check:prod` (release/prod-config readiness check; CI runs it with prod-like env — local `.env` may fail by design)
+- `bun run check:docs` (canonical harness docs present/not ignored)
+- `bun run check:prod` (release/prod-config readiness check; CI supplies prod-like env; no dotenv auto-load — use `LOAD_DOTENV=1` to opt in locally)
 - `bun run test:e2e` (Playwright; needs a working DB/env/app and seeded test data — CI e2e job is the reference setup)
 
 Local convenience only (not CI-equivalent): `bun run verify:fast` (typecheck+lint) and `bun run verify` (typecheck+lint+build+test). They skip secrets scan, audit, DB deploy+extensions, prod-readiness, Docker boot smoke, and e2e, and assume local env/prereqs where applicable. CI is the source of truth.

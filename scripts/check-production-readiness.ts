@@ -1,5 +1,22 @@
-import 'dotenv/config';
+import { config as loadDotenvConfig } from 'dotenv';
 import { validateEnv } from '@/lib/config/env';
+
+// Load dotenv only when explicitly requested. CI supplies env vars directly;
+// unconditional auto-load made local runs depend on ambient .env state.
+const loadDotenv = process.env.LOAD_DOTENV;
+if (loadDotenv && loadDotenv !== '0' && loadDotenv !== 'false') {
+  const dotenvPath = loadDotenv === '1' || loadDotenv === 'true' ? undefined : loadDotenv;
+  const result = loadDotenvConfig(dotenvPath ? { path: dotenvPath, override: false } : { override: false });
+  if (result.error) {
+    console.error(
+      `Failed to load dotenv file (${dotenvPath ?? '.env'}): ${result.error.message}`,
+    );
+    console.error(
+      'This is a production-config readiness check. Pass env vars explicitly (as CI does) or fix LOAD_DOTENV.',
+    );
+    process.exit(1);
+  }
+}
 
 type Check = {
   name: string;
@@ -7,6 +24,9 @@ type Check = {
   message: string;
   severity: 'error' | 'warning';
 };
+
+const BANNER =
+  'Production config readiness check (validates production env contract). CI supplies env vars explicitly; local runs must pass env vars directly or opt in with LOAD_DOTENV=1 (or LOAD_DOTENV=.env.local).';
 
 const env = process.env;
 const checks: Check[] = [];
@@ -194,6 +214,7 @@ if (warnings.length > 0) {
 if (failures.length > 0) {
   const plural = failures.length === 1 ? '' : 's';
   console.error(`\nProduction readiness failed with ${failures.length} error${plural}.`);
+  console.error(BANNER);
   process.exit(1);
 }
 

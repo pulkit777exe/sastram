@@ -69,7 +69,7 @@ bun run lint
 bun run test
 bun run build
 bun run audit:gate
-bun run check:prod        # release/prod-config check (CI uses prod-like env; local .env may fail by design)
+bun run check:prod        # release/prod-config check (CI supplies prod-like env; no dotenv auto-load; LOAD_DOTENV=1 to opt in)
 bun run test:e2e         # Playwright; needs working DB/env/app + seeded test data (CI e2e job is reference)
 ```
 

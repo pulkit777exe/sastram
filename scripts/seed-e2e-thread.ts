@@ -3,7 +3,7 @@ import { prisma } from '@/lib/infrastructure/prisma';
 // Fixture for test/e2e/smoke.spec.ts ("the known seeded public thread").
 // Idempotent: safe to re-run. The smoke specs reference this slug directly,
 // so it must exist with at least one visible message.
-const TEST_EMAIL = 'test@sastram.dev';
+const TEST_EMAIL = process.env.E2E_TEST_EMAIL || 'test@sastram.dev';
 const FIXTURE_SLUG = 'new-thread-9849b823-5fe6-4f1a-88e0-78178fd06a1d';
 
 async function main() {

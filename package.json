@@ -19,6 +19,7 @@
     "verify:fast": "bun run typecheck && bun run lint",
     "verify": "bun run typecheck && bun run lint && bun run build && bun run test",
     "check:prod": "tsx scripts/check-production-readiness.ts",
+    "check:docs": "tsx scripts/check-docs-harness.ts",
     "audit:gate": "tsx scripts/audit-gate.ts",
     "postinstall": "prisma generate",
     "test": "bun --import tsx --preload ./test/preload-server-only.cjs --import tsconfig-paths/register --import ./test/setup.ts ./node_modules/mocha/bin/mocha.js 'test/**/*.test.{mts,ts,tsx,js}'",
