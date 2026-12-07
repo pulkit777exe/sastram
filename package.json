@@ -35,7 +35,8 @@
     "db:studio": "prisma studio",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "test:e2e": "playwright test"
+    "test:e2e": "playwright test",
+    "test:e2e:managed": "E2E_MANAGE_SERVER=true E2E_SERVER_COMMAND='bun run dev:next' playwright test"
   },
   "lint-staged": {
     "**/*.{js,ts,tsx,jsx}": "eslint --fix",

@@ -19,14 +19,14 @@ export default defineConfig({
     screenshot: 'only-on-failure',
   },
   projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] } }],
-  // Assumes `bun run dev` is already running (or pass E2E_BASE to a live server).
+  // Assumes a Next.js dev server is already running (or pass E2E_BASE to a live server).
   // To manage the server automatically, set E2E_MANAGE_SERVER=true.
-  // CI overrides the command with E2E_SERVER_COMMAND=bun run dev:next — the
-  // plain `dev` script also boots the local QStash emulator, which CI does
-  // not need (no QStash credentials → jobs run inline anyway).
+  // Defaults to `bun run dev:next` (Next only) — the plain `dev` script also
+  // boots the local QStash emulator, which e2e does not need (no QStash
+  // credentials → jobs run inline anyway). Override with E2E_SERVER_COMMAND.
   webServer: process.env.E2E_MANAGE_SERVER
     ? {
-        command: process.env.E2E_SERVER_COMMAND ?? 'bun run dev',
+        command: process.env.E2E_SERVER_COMMAND ?? 'bun run dev:next',
         url: BASE_URL,
         reuseExistingServer: true,
         timeout: 120_000,
