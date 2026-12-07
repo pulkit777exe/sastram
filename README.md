@@ -80,11 +80,13 @@ Neon adapter) and Playwright e2e. `bun test` is Bun's test runner — use
 
 - [shared/ARCHITECTURE.md](./shared/ARCHITECTURE.md) — canonical architecture, data model, routes, jobs.
 - [UBIQUITOUS_LANGUAGE.md](./UBIQUITOUS_LANGUAGE.md) — domain vocabulary.
+- [docs/PROJECT-STATE.md](./docs/PROJECT-STATE.md) — current-state entry point for humans/agents.
 - [docs/DEPLOYMENT.md](./docs/DEPLOYMENT.md) — release order, probes, crons, backups, rollback.
 - [ROADMAP.md](./ROADMAP.md) — what is shipped, next, and gated.
 - [CONTRIBUTING.md](./CONTRIBUTING.md) — setup and good first issues.
 - [SECURITY.md](./SECURITY.md) — reporting and disclosure policy.
 - [docs/DOC-MISMATCHES.md](./docs/DOC-MISMATCHES.md) — docs verified against code.
+- [AGENTS.md](./AGENTS.md) — agent/coding-harness instructions for this repo.
 
 ## Safety, reporting, and policies
 
