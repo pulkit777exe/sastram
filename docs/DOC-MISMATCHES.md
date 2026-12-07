@@ -4,7 +4,7 @@
 with the code. The code is the source of truth; this file records what was checked
 and what changed.
 
-**Last verified against code:** 2026-11-14 (Phase 1 truth repair + Phase 2 hardening + Phase 3 minimal claim verification).
+**Last full verification pass:** 2026-11-14 (Phase 1 truth repair + Phase 2 hardening + Phase 3 minimal claim verification). Dated gap/status notes were appended after that pass; this file is not a full re-verification of every claim after 2026-11-14.
 
 ## Fixed in this pass
 
@@ -18,7 +18,7 @@ and what changed.
 | The Code Runner runs in a “same-origin iframe”. | `shared/ARCHITECTURE.md` | The document is served from `/code-sandbox`, but the iframe uses `sandbox="allow-scripts"` without `allow-same-origin`, so execution is in an opaque origin with `connect-src 'none'`. | Clarified the distinction. |
 | Knowledge pages are promoted for verified high scores, but PUBLIC-only promotion is only an “intended” rule and a known gap. | `UBIQUITOUS_LANGUAGE.md` | `lib/services/knowledge-promotion.ts` filters `visibility: 'PUBLIC'`, `deletedAt: null`, `isOutdated: false`, `verifiedAt != null`, score > 85, and a non-empty `aiSummary`; it demotes pages that stop qualifying. | Updated the definition and example dialogue. |
 | A ban is only thread-scoped. | `UBIQUITOUS_LANGUAGE.md` | `UserBan` supports thread-scoped and site-wide bans (`threadId` nullable) with optional expiry. | Updated the definition. |
-| No domain term exists for a claim-level assertion. | `UBIQUITOUS_LANGUAGE.md` | No `Claim` model exists yet. Claim-level verification is planned for the trust loop. | Added **Claim** explicitly marked as planned/not in schema. |
+| No domain term exists for a claim-level assertion. | `UBIQUITOUS_LANGUAGE.md` | Historical (2026-11-14): no `Claim` model existed yet; claim-level verification was planned. | Historical (2026-11-14): added **Claim** as planned/not in schema. **Superseded:** `Claim`/`ClaimVote`/`ClaimSet` now exist in schema and migrations (2026-11-13+ and 2026-12-02 claim-set work); see `UBIQUITOUS_LANGUAGE.md` (Claim) and Known gaps below. |
 | Audit evidence cites stale source line numbers. | `docs/AUDIT-REPORT.md` | The findings are implemented; line numbers have drifted. | Replaced line-number citations with pre-fix behavior descriptions. Tallies re-checked: 1 critical / 6 high / 8 medium / 3 low = 18 findings, including C9. |
 | ADR-0001 refers to `docs/ARCHITECTURE-REVIEW.md` as if it still exists. | `docs/adr/0001-grilling-decisions.md` | The review log was moved to `docs/adr/0002-architecture-review-history.md`. | Updated the pointer. |
 | README has no positioning, screenshot section, roadmap link, or good-first-issue guidance. | `README.md`, `CONTRIBUTING.md` | A roadmap and contribution guidance are useful entry points; the README described a generic discussion platform. | Rewrote README around the three pillars; added `ROADMAP.md` and a “Good first issues” section. |
