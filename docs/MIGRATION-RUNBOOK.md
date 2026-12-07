@@ -26,10 +26,12 @@ All are forward-only and idempotent (`IF NOT EXISTS`/guarded where applicable). 
 ## Apply
 
 ```bash
-# Example - adjust env/connection per deployment
-bunx prisma migrate deploy
-bunx prisma generate
+# Example - adjust env/connection per deployment (direct/unpooled DB)
+bun run db:deploy   # canonical (runs prisma migrate deploy)
+bun run db:extensions  # idempotent pg_trgm indexes (outside Prisma migration history)
 ```
+
+If you cannot use package scripts in the target environment, equivalent direct command: `bunx prisma migrate deploy` (then run extensions SQL via `bun run db:extensions`).
 
 ## Post-apply smoke checks
 

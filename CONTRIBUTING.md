@@ -30,7 +30,7 @@ changes architecture without agreement first.
 2. Run `bun install`
 3. Copy `.env.example` to `.env` and fill in the values
 4. Provide PostgreSQL (e.g. free-tier Neon: append `?pgbouncer=true` to `DATABASE_URL`; set `DATABASE_URL_UNPOOLED` to the direct endpoint for migrations) and optionally Upstash Redis (`UPSTASH_REDIS_REST_URL` + `UPSTASH_REDIS_REST_TOKEN` — without them, rate limits and quotas degrade to per-instance in-memory)
-5. Run `bun db:migrate`
+5. Run `bun run db:migrate` (local dev only; `prisma migrate dev` may create migrations — do not use for prod/staging apply)
 6. Apply the trigram search indexes once: `bun run db:extensions` (idempotent; Prisma cannot express GIN opclasses, so they live outside migration history and `prisma migrate deploy` never applies them)
 7. Run `bun db:seed` for demo threads + admin/system users (optional)
 8. Run `bun dev` to start the development server
@@ -59,7 +59,7 @@ changes architecture without agreement first.
 
 1. Create a branch from `main`: `git checkout -b feature/your-feature`
 2. Make your changes
-3. Run `bun typecheck` and `bun lint` — both must pass
+3. Run `bun run typecheck` and `bun run lint` — both must pass
 4. Add or update tests: `bun run test` (Playwright e2e via `bun run test:e2e` runs in CI's `e2e` job — it seeds a test user and manages its own dev server)
 5. Commit with descriptive messages (`feat:`, `fix:`, `refactor:`, `test:`, `docs:`, `chore:`)
 6. Push and open a PR
@@ -120,6 +120,14 @@ export const myAction = createServerAction(
 ### Background Jobs
 
 New job types: add types in `lib/queue/types.ts`, implement the handler under `lib/queue/workers/` (`ai-jobs.ts` for AI jobs, `ai-inline.worker.ts`, `email.worker.ts`; shared helpers in `_shared.ts`), then register it in the `jobHandlers` map in `lib/queue/registry.ts` (`runJobInline` in `lib/services/queue.ts` executes handlers inline when QStash is unconfigured or `QSTASH_DEV=true`). Jobs retry 1x via QStash (3x for `email`/`CRITICAL_JOBS`); the free-tier daily publish cap (450) drops non-critical jobs but never `email`; non-retryable `AppError` returns 200 to prevent retry amplification.
+
+## Common footguns
+
+- **Use `bun run test` (not `bun test`)** for the Mocha suite. `bun test` invokes Bun's built-in runner.
+- **Never edit applied migrations.** Migrations must be forward-only and idempotent. Apply with `bun run db:deploy` (or the documented data-api path) only against the intended env; never reset/wipe a non-disposable DB. See `docs/MIGRATION-RUNBOOK.md`.
+- **Run `bun run db:extensions` after migrations when needed.** Trigram/GIN search indexes live outside Prisma migration history and are not applied by `prisma migrate deploy`.
+- **Playwright e2e needs a working env.** `bun run test:e2e` manages its own dev server but still needs DB/env configured; CI's e2e job is the reference setup.
+- **Don't claim green without evidence.** Paste real command output; don't fake passing tests, security, or legal/compliance guarantees.
 
 ## Project Structure
 

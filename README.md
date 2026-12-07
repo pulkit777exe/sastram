@@ -43,9 +43,9 @@ fork it. Verified answers become public, indexable knowledge.
 ```bash
 bun install
 cp .env.example .env      # fill in the required values
-bun db:migrate
+bun run db:migrate        # local dev only (prisma migrate dev); use db:deploy for existing envs
 bun run db:extensions     # idempotent pg_trgm indexes
-bun db:seed               # optional demo content
+bun run db:seed           # optional demo content
 bun dev
 ```
 
@@ -64,17 +64,15 @@ troubleshooting.
 ## Verify
 
 ```bash
-bun typecheck
-bun lint
+bun run typecheck
+bun run lint
 bun run test
 bun run build
 bun run audit:gate
-bun test:e2e             # Playwright; needed when UI changes
+bun run test:e2e         # Playwright; needed when UI changes
 ```
 
-CI additionally runs a Docker image build (against local PostgreSQL, not the
-Neon adapter) and Playwright e2e. `bun test` is Bun's test runner — use
-`bun run test` for the Mocha suite.
+CI also enforces gitleaks secrets scan, DB deploy+extensions checks, `bun run check:prod`, Docker build + boot smoke probes, and Playwright e2e. `bun test` is Bun's built-in runner — use `bun run test` for the Mocha suite. Local convenience: `bun run verify:fast` / `bun run verify`.
 
 ## Documentation
 

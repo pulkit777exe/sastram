@@ -17,7 +17,7 @@
     "lint:fix": "eslint . --fix",
     "typecheck": "tsc --noEmit",
     "verify:fast": "bun run typecheck && bun run lint",
-    "verify": "bun run typecheck && bun run lint && bun run test && bun run build",
+    "verify": "bun run typecheck && bun run lint && bun run build && bun run test",
     "check:prod": "tsx scripts/check-production-readiness.ts",
     "audit:gate": "tsx scripts/audit-gate.ts",
     "postinstall": "prisma generate",

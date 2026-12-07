@@ -13,7 +13,7 @@ This file is a lightweight entry point for humans/agents. Canonical detail lives
 ## Current working facts (verify before relying)
 - Stack: Next.js 16 + React 19 + TypeScript + Bun + Prisma/Postgres (pgvector) + Better Auth + Upstash + Sentry.
 - Package manager/runtime: Bun (`bun install`, `bun run ...`).
-- Main gates: `bun typecheck`, `bun run lint`, `bun run test`, `bun run build`, `bun run audit:gate`, `bun test:e2e`.
+- Main gates: `bun run typecheck`, `bun run lint`, `bun run test`, `bun run build`, `bun run audit:gate`, `bun run check:prod` (config/release), `bun run test:e2e`.
 - Migrations: forward-only/idempotent; never edit applied migrations; apply only to intended env (see migration runbook).
 - Configured Neon dev DB migration apply status is tracked in `docs/MIGRATION-RUNBOOK.md` (do not assume other envs are applied).
 

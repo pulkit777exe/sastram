@@ -36,9 +36,10 @@ Run the smallest relevant gate first, then full gates before claiming done:
 - `bun run test` (Mocha suite; use `bun run test`, not `bun test`)
 - `bun run build`
 - `bun run audit:gate` (when relevant)
-- `bun test:e2e` (Playwright; needed for UI/flow changes when env is healthy)
+- `bun run check:prod` (release/config/env changes)
+- `bun run test:e2e` (Playwright; needed for UI/flow changes when env is healthy)
 
-Convenience: `bun run verify:fast` (typecheck+lint), `bun run verify` (typecheck+lint+test+build).
+Convenience: `bun run verify:fast` (typecheck+lint), `bun run verify` (typecheck+lint+build+test, CI-aligned order). CI also enforces secrets scan, DB deploy+extensions, prod-readiness, Docker boot smoke, and e2e.
 
 ## Database / migrations (safety critical)
 - No schema/migration changes for feature work unless necessary.
