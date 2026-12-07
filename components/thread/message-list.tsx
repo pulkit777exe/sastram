@@ -268,6 +268,7 @@ const MessageRow = React.memo(function MessageRow({
   const [reportCategory, setReportCategory] = useState('SPAM');
   const [reportDetails, setReportDetails] = useState('');
   const [isReporting, setIsReporting] = useState(false);
+  const [reportError, setReportError] = useState<string | null>(null);
   const deleteDialogLabelId = useId();
   const reportFormId = useId();
   const deleteDialogDescId = useId();
@@ -627,7 +628,7 @@ const MessageRow = React.memo(function MessageRow({
         </div>
 
         {!isEditing && (
-          <div className="pointer-events-none absolute right-3 top-0 z-20 flex scale-95 items-center gap-0.5 rounded-card border border-line/80 bg-surface p-0.5 opacity-0 shadow-linear-lg transition-all duration-100 group-hover:pointer-events-auto group-hover:scale-100 group-hover:opacity-100 focus-within:pointer-events-auto focus-within:scale-100 focus-within:opacity-100">
+          <div className="pointer-events-auto absolute right-2 -bottom-1 z-20 flex scale-100 items-center gap-0.5 rounded-card border border-line/80 bg-surface p-0.5 opacity-100 shadow-linear-lg transition-all duration-100 sm:right-3 sm:top-0 sm:bottom-auto sm:pointer-events-none sm:scale-95 sm:opacity-0 sm:group-hover:pointer-events-auto sm:group-hover:scale-100 sm:group-hover:opacity-100 sm:group-focus-within:pointer-events-auto sm:group-focus-within:scale-100 sm:group-focus-within:opacity-100">
             <div className="scale-90">
               <CollectionSaveButton messageId={message.id} iconOnly />
             </div>
@@ -635,7 +636,7 @@ const MessageRow = React.memo(function MessageRow({
               onReply={() => onReply(message.id)}
               onEdit={canEdit ? () => setIsEditing(true) : undefined}
               onReact={handleToggleReaction}
-              onReport={canReport ? () => setShowReportForm((v) => !v) : undefined}
+              onReport={canReport ? () => { setReportError(null); setShowReportForm((v) => !v); } : undefined}
               onPin={canPin ? async () => {
                 const wasPinned = message.isPinned;
                 onMessageUpdate(message.id, { isPinned: !wasPinned });
@@ -715,6 +716,11 @@ const MessageRow = React.memo(function MessageRow({
               response time. If someone may be in immediate danger, contact local emergency services or appropriate
               authorities.
             </p>
+            {reportError && (
+              <p role="alert" className="rounded-control border border-red-500/25 bg-red-500/10 px-2 py-1.5 text-[11px] text-red-700 dark:text-red-300">
+                {reportError}
+              </p>
+            )}
             <label className="block space-y-1">
               <span className="text-ink-3">Reason</span>
               <select
@@ -740,7 +746,7 @@ const MessageRow = React.memo(function MessageRow({
               />
             </label>
             <div className="flex justify-end gap-2">
-              <Button size="sm" variant="ghost" onClick={() => setShowReportForm(false)} disabled={isReporting}>
+              <Button size="sm" variant="ghost" onClick={() => { setShowReportForm(false); setReportError(null); }} disabled={isReporting}>
                 Cancel
               </Button>
               <Button
@@ -748,6 +754,7 @@ const MessageRow = React.memo(function MessageRow({
                 disabled={isReporting}
                 onClick={async () => {
                   setIsReporting(true);
+                  setReportError(null);
                   try {
                     const res = await createReport({
                       messageId: message.id,
@@ -759,11 +766,16 @@ const MessageRow = React.memo(function MessageRow({
                       setShowReportForm(false);
                       setReportDetails('');
                       setReportCategory('SPAM');
+                      setReportError(null);
                     } else {
-                      toasts.error(res?.error || 'Failed to submit report');
+                      const msg = res?.error || 'Failed to submit report';
+                      setReportError(msg);
+                      toasts.error(msg);
                     }
                   } catch {
-                    toasts.error('Failed to submit report');
+                    const msg = 'Failed to submit report';
+                    setReportError(msg);
+                    toasts.error(msg);
                   } finally {
                     setIsReporting(false);
                   }

@@ -29,7 +29,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { clientLogger } from '@/lib/utils/client-logger';
 import { usePathname, useRouter } from 'next/navigation';
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { LucideIcon } from 'lucide-react';
 import { Logo } from '@/components/logo';
@@ -68,14 +68,56 @@ export function Sidebar({
   const unreadCount = unreadNotificationCount ?? 0;
 
   const hideTimeout = useRef<number | null>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
+  const closeMs = 150;
 
-  const clearHideTimeout = () => {
+  const [searchQuery, setSearchQuery] = useState('');
+  const [showProfileMenu, setShowProfileMenu] = useState(false);
+  const [profileMenuClosing, setProfileMenuClosing] = useState(false);
+  const [showReferDialog, setShowReferDialog] = useState(false);
+
+  const clearHideTimeout = useCallback(() => {
     if (typeof window === 'undefined') return;
     if (hideTimeout.current) {
       window.clearTimeout(hideTimeout.current);
       hideTimeout.current = null;
     }
+  }, []);
+
+  const closeProfileMenu = useCallback(() => {
+    clearHideTimeout();
+    setProfileMenuClosing(true);
+    setTimeout(() => {
+      setShowProfileMenu(false);
+      setProfileMenuClosing(false);
+    }, closeMs);
+  }, [clearHideTimeout]);
+
+  const toggleProfileMenu = () => {
+    clearHideTimeout();
+    if (showProfileMenu) closeProfileMenu();
+    else {
+      setProfileMenuClosing(false);
+      setShowProfileMenu(true);
+    }
   };
+
+  useEffect(() => {
+    if (!showProfileMenu) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') closeProfileMenu();
+    };
+    const onPointerDown = (e: PointerEvent) => {
+      const el = menuRef.current;
+      if (el && !el.contains(e.target as Node)) closeProfileMenu();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('pointerdown', onPointerDown);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('pointerdown', onPointerDown);
+    };
+  }, [showProfileMenu, closeProfileMenu]);
 
   const handleMouseEnter = () => {
     clearHideTimeout();
@@ -98,13 +140,6 @@ export function Sidebar({
     }, 500);
   };
 
-  const [searchQuery, setSearchQuery] = useState('');
-  const [showProfileMenu, setShowProfileMenu] = useState(false);
-  const [profileMenuClosing, setProfileMenuClosing] = useState(false);
-  const [showReferDialog, setShowReferDialog] = useState(false);
-  const menuRef = useRef<HTMLDivElement>(null);
-  const closeMs = 150;
-
   const toggleCollapse = () => {
     if (mobile) return;
     const newState = !isCollapsed;
@@ -120,6 +155,7 @@ export function Sidebar({
     e.preventDefault();
     if (searchQuery.trim()) {
       router.push(`/dashboard/sai-search?q=${encodeURIComponent(searchQuery.trim())}`);
+      onNavigate?.();
     }
   };
 
@@ -307,12 +343,21 @@ export function Sidebar({
       )}
 
       <div
+        ref={menuRef}
         className="p-3 border-t border-line relative duration-300 transition-shadow"
         onMouseEnter={!effectiveCollapsed ? handleMouseEnter : undefined}
         onMouseLeave={!effectiveCollapsed ? handleMouseLeave : undefined}
       >
         {!effectiveCollapsed ? (
-          <div className="flex items-center justify-between rounded-card border border-line bg-surface p-3 shadow-card hover:bg-hover cursor-pointer transition-colors">
+          <button
+            type="button"
+            aria-haspopup="menu"
+            aria-expanded={showProfileMenu}
+            aria-label="Open account menu"
+            onClick={toggleProfileMenu}
+            onKeyDown={(e) => { if (e.key === 'ArrowDown' && !showProfileMenu) { e.preventDefault(); setShowProfileMenu(true); } }}
+            className="flex w-full items-center justify-between rounded-card border border-line bg-surface p-3 shadow-card hover:bg-hover cursor-pointer transition-colors text-left"
+          >
             <div className="flex items-center gap-3">
               <div className="w-8 h-8 rounded-full bg-field shrink-0 flex items-center justify-center text-xs font-medium text-ink">
                 {name.charAt(0).toUpperCase()}
@@ -322,11 +367,11 @@ export function Sidebar({
                 <span className="text-xs text-ink-3 truncate w-24">{email}</span>
               </div>
             </div>
-            <div className="flex flex-col gap-0.5 text-muted-foreground">
+            <div className="flex flex-col gap-0.5 text-muted-foreground" aria-hidden="true">
               <AnimatedIcon icon={ChevronUp} size={12} />
               <AnimatedIcon icon={ChevronDown} size={12} />
             </div>
-          </div>
+          </button>
         ) : (
           <div className="flex justify-center">
             <Button variant="ghost" size="icon" aria-label="Expand sidebar" onClick={toggleCollapse}>
@@ -336,7 +381,8 @@ export function Sidebar({
         )}
         {showProfileMenu && !effectiveCollapsed && (
           <div
-            ref={menuRef}
+            role="menu"
+            aria-label="Account menu"
             className={cn(
               't-dropdown absolute bottom-full mb-2 bg-popover border border-line rounded-control shadow-linear-lg overflow-hidden z-10',
               profileMenuClosing ? 'is-closing' : 'is-open'
@@ -346,7 +392,7 @@ export function Sidebar({
             <Link
               href="/dashboard/settings/profile"
               className="flex items-center gap-2 px-4 py-2 text-sm text-popover-foreground hover:bg-hover transition-colors"
-              onClick={onNavigate}
+              onClick={() => { closeProfileMenu(); onNavigate?.(); }}
             >
               <AnimatedIcon icon={User} size={14} />
               <span>View Profile</span>
@@ -354,7 +400,7 @@ export function Sidebar({
             <Link
               href="/dashboard/settings"
               className="flex items-center gap-2 px-4 py-2 text-sm text-popover-foreground hover:bg-hover transition-colors"
-              onClick={onNavigate}
+              onClick={() => { closeProfileMenu(); onNavigate?.(); }}
             >
               <AnimatedIcon icon={Settings} size={14} />
               <span>Settings</span>
@@ -362,7 +408,7 @@ export function Sidebar({
             <Link
               href="/dashboard/settings?tab=newsletters"
               className="flex items-center gap-2 px-4 py-2 text-sm text-popover-foreground hover:bg-hover transition-colors"
-              onClick={onNavigate}
+              onClick={() => { closeProfileMenu(); onNavigate?.(); }}
             >
               <AnimatedIcon icon={Mail} size={14} />
               <span>Newsletters</span>
@@ -370,7 +416,7 @@ export function Sidebar({
             <Button
               variant="ghost"
               className="flex items-center gap-2 px-4 py-2 text-sm text-destructive hover:bg-destructive/10 transition-colors w-full justify-start"
-              onClick={() => { handleLogout(); onNavigate?.(); }}
+              onClick={() => { closeProfileMenu(); handleLogout(); onNavigate?.(); }}
             >
               <AnimatedIcon icon={LogOut} size={14} className="text-destructive" />
               <span className="font-medium">Log out</span>

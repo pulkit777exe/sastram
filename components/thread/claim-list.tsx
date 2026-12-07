@@ -108,6 +108,7 @@ export function ClaimList({
   const [items, setItems] = useState<UiClaim[]>(sorted);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [rematerializing, setRematerializing] = useState(false);
+  const [actionError, setActionError] = useState<string | null>(null);
   const [showHistory, setShowHistory] = useState(false);
   const [historyItems, setHistoryItems] = useState<Array<{ id: string; version: number; status: string; createdAt: string | Date; supersededAt: string | Date | null; _count: { claims: number } }>>([]);
   const [loadingHistory, setLoadingHistory] = useState(false);
@@ -125,16 +126,21 @@ export function ClaimList({
   async function handleRematerialize() {
     if (!threadId || rematerializing) return;
     setRematerializing(true);
+    setActionError(null);
     try {
       const res = await rematerializeClaimSetAction({ threadId });
       if (res?.ok) {
         toasts.success('Claims refreshed from the latest AI answer. Previous claim set is preserved in history.');
         router.refresh();
       } else {
-        toasts.error(res?.error || 'Failed to refresh claims');
+        const msg = res?.error || 'Failed to refresh claims';
+        setActionError(msg);
+        toasts.error(msg);
       }
     } catch {
-      toasts.error('Failed to refresh claims');
+      const msg = 'Failed to refresh claims';
+      setActionError(msg);
+      toasts.error(msg);
     } finally {
       setRematerializing(false);
     }
@@ -185,16 +191,21 @@ export function ClaimList({
 
   async function onVote(claimId: string, type: 'CONFIRM' | 'DISPUTE') {
     setBusyId(claimId);
+    setActionError(null);
     try {
       const res = await voteClaimAction({ claimId, type });
       if (!res?.ok || !res.data?.claim) {
-        toasts.error(res?.error || 'Failed to vote on claim');
+        const msg = res?.error || 'Failed to vote on claim';
+        setActionError(msg);
+        toasts.error(msg);
         return;
       }
       const updated = res.data.claim as UiClaim;
       setItems((prev) => prev.map((c) => (c.id === updated.id ? { ...c, ...updated, net: (updated.confirmCount ?? c.confirmCount) - (updated.disputeCount ?? c.disputeCount) } : c)));
     } catch {
-      toasts.error('Failed to vote on claim');
+      const msg = 'Failed to vote on claim';
+      setActionError(msg);
+      toasts.error(msg);
     } finally {
       setBusyId(null);
     }
@@ -208,6 +219,11 @@ export function ClaimList({
         <h4 className="text-xs font-semibold uppercase tracking-wide text-ink-3">Claims to verify</h4>
         <span className="text-[11px] text-ink-3">Confirm or dispute each claim</span>
       </div>
+      {actionError && (
+        <div role="alert" className="mb-2 rounded-control border border-red-500/25 bg-red-500/10 px-3 py-2 text-[12px] text-red-700 dark:text-red-300">
+          {actionError}
+        </div>
+      )}
       {hasNewerAiResult && (
         <div className="mb-2 rounded-control border border-sky-500/25 bg-sky-500/10 px-3 py-2 text-[12px] leading-relaxed text-sky-900 dark:text-sky-200">
           <p className="font-medium">A newer AI answer exists</p>

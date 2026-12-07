@@ -72,11 +72,13 @@ export function SearchInputBar({
       <div className="max-w-3xl mx-auto">
         <div className="flex items-center gap-2 mb-2">
           <span className="text-[11px] text-ink-3">Mode</span>
-          <div className="flex items-center gap-1 rounded-full border border-line bg-field p-0.5">
+          <div className="flex items-center gap-1 rounded-full border border-line bg-field p-0.5" role="radiogroup" aria-label="Search mode">
             {MODES.map((m) => (
               <button
                 key={m.key}
                 type="button"
+                role="radio"
+                aria-checked={mode === m.key}
                 title={m.title}
                 onClick={() => onModeChange?.(m.key)}
                 className={`h-6 rounded-full px-2.5 text-[11px] font-medium transition-colors ${mode === m.key ? 'bg-surface text-ink shadow-sm border border-line' : 'text-ink-2 hover:text-ink'}`}

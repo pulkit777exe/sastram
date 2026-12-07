@@ -118,6 +118,15 @@ export function SaiSearchLayout({
   }, [historyOpen, loadHistory]);
 
   useEffect(() => {
+    if (!historyOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setHistoryOpen(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [historyOpen]);
+
+  useEffect(() => {
     return () => {
       if (pendingDeleteTimer.current) clearTimeout(pendingDeleteTimer.current);
     };
@@ -236,7 +245,7 @@ export function SaiSearchLayout({
               <Clock size={16} />
             </Button>
             <Button type="button"
-              onClick={onNewSearch}
+              onClick={() => { setHistoryOpen(false); onNewSearch?.(); }}
               variant="ghost"
               size="sm"
               title="New search"
@@ -263,18 +272,20 @@ export function SaiSearchLayout({
 
       {/* History drawer */}
       {historyOpen && (
-        <div className="fixed inset-0 z-50 xl:hidden">
+        <div className="fixed inset-0 z-50 xl:hidden" onKeyDown={(e) => { if (e.key === 'Escape') setHistoryOpen(false); }}>
           <div
             className="absolute inset-0 bg-ink/20 backdrop-blur-sm"
             onClick={() => setHistoryOpen(false)}
+            aria-hidden="true"
           />
-          <div className="absolute inset-y-0 left-0 w-80 max-w-[85vw] bg-canvas border-r border-line shadow-overlay flex flex-col animate-in slide-in-from-left duration-200">
+          <div role="dialog" aria-modal="true" aria-label="Search history" className="absolute inset-y-0 left-0 w-80 max-w-[85vw] bg-canvas border-r border-line shadow-overlay flex flex-col animate-in slide-in-from-left duration-200">
             <div className="flex items-center justify-between px-5 pt-5 pb-3 shrink-0">
               <span className="text-sm font-semibold text-ink tracking-tight">History</span>
               <Button type="button"
                 onClick={() => setHistoryOpen(false)}
                 variant="ghost"
                 size="icon-sm"
+                aria-label="Close history"
               >
                 <X size={15} />
               </Button>
@@ -321,7 +332,18 @@ export function SaiSearchLayout({
                       </div>
                     </div>
                   ))}
-                  {hasMore && <p className="py-2 text-xs text-ink-3 text-center">Load more…</p>}
+                  {hasMore && (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      className="w-full py-2 text-xs text-ink-3"
+                      onClick={() => loadHistory(false)}
+                      disabled={loading}
+                    >
+                      {loading ? 'Loading…' : 'Load more'}
+                    </Button>
+                  )}
                 </div>
               )}
             </div>
