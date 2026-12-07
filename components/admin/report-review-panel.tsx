@@ -33,7 +33,6 @@ const actionButtons = [
   {
     key: 'DISMISS',
     label: 'Allow & Dismiss',
-    shortcut: '1',
     icon: CheckCircle,
     variant: 'outline' as const,
     description: 'No violation found; no action taken',
@@ -41,7 +40,6 @@ const actionButtons = [
   {
     key: 'REMOVE_MESSAGE',
     label: 'Remove Message',
-    shortcut: '2',
     icon: XCircle,
     variant: 'outline' as const,
     description: 'Hide from thread',
@@ -49,7 +47,6 @@ const actionButtons = [
   {
     key: 'WARN_USER',
     label: 'Remove + Warn',
-    shortcut: '3',
     icon: AlertCircle,
     variant: 'outline' as const,
     description: 'Send official warning',
@@ -57,7 +54,6 @@ const actionButtons = [
   {
     key: 'SUSPEND_USER',
     label: 'Remove + Suspend',
-    shortcut: '4',
     icon: Clock,
     variant: 'outline' as const,
     description: 'Temporary suspension',
@@ -65,12 +61,11 @@ const actionButtons = [
   {
     key: 'BAN_USER',
     label: 'Permanent Ban',
-    shortcut: '5',
     icon: Ban,
     variant: 'destructive' as const,
     description: 'Ban user permanently',
   },
-] satisfies Array<{ key: ReportAction; label: string; shortcut: string; icon: typeof CheckCircle; variant: 'outline' | 'destructive'; description: string }>;
+] satisfies Array<{ key: ReportAction; label: string; icon: typeof CheckCircle; variant: 'outline' | 'destructive'; description: string }>;
 
 function getToxicityColor(score: number): string {
   if (score > 0.8) return 'bg-red-500/20 text-red-400';
@@ -283,9 +278,6 @@ export function ReportReviewPanel({ report, onAction, isLoading }: ReportReviewP
                 >
                   <Icon className="w-3.5 h-3.5 mr-2" />
                   <span className="flex-1 text-left">{action.label}</span>
-                  <kbd className="ml-auto text-xs bg-background/50 px-1.5 py-0.5 rounded border border-line">
-                    {action.shortcut}
-                  </kbd>
                 </Button>
               );
             })}
