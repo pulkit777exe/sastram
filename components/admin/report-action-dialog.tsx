@@ -114,6 +114,14 @@ export function ReportActionDialog({
   const [duration, setDuration] = useState<string>('24h');
   const [reporterOutcomeCategory, setReporterOutcomeCategory] = useState<ReporterOutcomeCategory>(defaultOutcomeForAction(action));
   const [submitting, setSubmitting] = useState(false);
+  const [noteError, setNoteError] = useState<string | null>(null);
+
+  const noteErrorId = 'moderator-note-error';
+  const noteHintId = 'moderator-note-hint';
+  const noteDescribedBy = [
+    selectedAction !== 'DISMISS' ? noteHintId : null,
+    noteError ? noteErrorId : null,
+  ].filter(Boolean).join(' ') || undefined;
 
   useEffect(() => {
     if (!open) return;
@@ -122,17 +130,19 @@ export function ReportActionDialog({
     setDuration('24h');
     setNotifyReporter(true);
     setReporterOutcomeCategory(defaultOutcomeForAction(action));
+    setNoteError(null);
   }, [action, open]);
 
   async function handleSubmit() {
     if (!selectedAction) return;
 
     if (selectedAction !== 'DISMISS' && note.trim().length < 10) {
-      toasts.error('Please provide a resolution note (at least 10 characters)');
+      setNoteError('Please provide a resolution note (at least 10 characters).');
       return;
     }
 
     setSubmitting(true);
+    setNoteError(null);
     const result = await resolveReport({
       reportId,
       action: selectedAction,
@@ -144,7 +154,7 @@ export function ReportActionDialog({
     setSubmitting(false);
 
     if (result?.error) {
-      toasts.error(result.error);
+      setNoteError(result.error);
       return;
     }
 
@@ -171,6 +181,7 @@ export function ReportActionDialog({
                 const next = value as ReportAction;
                 setSelectedAction(next);
                 setReporterOutcomeCategory(defaultOutcomeForAction(next));
+                if (next === 'DISMISS') setNoteError(null);
               }}
             >
               <SelectTrigger>
@@ -212,11 +223,21 @@ export function ReportActionDialog({
               id="moderator-note"
               placeholder="Provide a reason for this action..."
               value={note}
-              onChange={(event) => setNote(event.target.value)}
+              onChange={(event) => {
+                setNote(event.target.value);
+                if (noteError) setNoteError(null);
+              }}
               rows={3}
+              aria-invalid={!!noteError}
+              aria-describedby={noteDescribedBy}
             />
             {selectedAction !== 'DISMISS' && (
-              <p className="text-xs text-muted-foreground">A short reason helps keep moderation decisions clear and auditable.</p>
+              <p id={noteHintId} className="text-xs text-muted-foreground">A short reason helps keep moderation decisions clear and auditable.</p>
+            )}
+            {noteError && (
+              <p id={noteErrorId} role="alert" className="text-xs text-destructive">
+                {noteError}
+              </p>
             )}
           </div>
 

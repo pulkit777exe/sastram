@@ -190,6 +190,8 @@ export function ApiKeysModal({ isOpen, onClose, onKeysChange, issue }: ApiKeysMo
                       variant="ghost"
                       size="icon-sm"
                       className="text-ink-3 hover:text-ink"
+                      aria-label={show ? `Hide ${config.label}` : `Show ${config.label}`}
+                      title={show ? `Hide ${config.label}` : `Show ${config.label}`}
                     >
                       {show ? <EyeOff size={12} /> : <Eye size={12} />}
                     </Button>
@@ -199,6 +201,8 @@ export function ApiKeysModal({ isOpen, onClose, onKeysChange, issue }: ApiKeysMo
                         variant="ghost"
                         size="icon-sm"
                         className="text-ink-3 hover:text-sai-red"
+                        aria-label={`Clear ${config.label}`}
+                        title={`Clear ${config.label}`}
                       >
                         <X size={12} />
                       </Button>

@@ -28,11 +28,13 @@ export function EditThreadDialog({ threadId, initialTitle, initialDescription, o
   const [title, setTitle] = React.useState(initialTitle);
   const [description, setDescription] = React.useState(initialDescription ?? '');
   const [saving, setSaving] = React.useState(false);
+  const [saveError, setSaveError] = React.useState<string | null>(null);
 
   React.useEffect(() => {
     if (open) {
       setTitle(initialTitle);
       setDescription(initialDescription ?? '');
+      setSaveError(null);
     }
   }, [open, initialTitle, initialDescription]);
 
@@ -41,6 +43,7 @@ export function EditThreadDialog({ threadId, initialTitle, initialDescription, o
   async function handleSave() {
     if (!canSave || saving) return;
     setSaving(true);
+    setSaveError(null);
     const result = await updateThreadAction({
       threadId,
       title: title.trim(),
@@ -48,7 +51,7 @@ export function EditThreadDialog({ threadId, initialTitle, initialDescription, o
     });
     setSaving(false);
     if (result?.error) {
-      toasts.error(result.error);
+      setSaveError(result.error);
       return;
     }
     onSaved(result.data?.title ?? title.trim(), result.data?.description ?? null);
@@ -88,7 +91,10 @@ export function EditThreadDialog({ threadId, initialTitle, initialDescription, o
             <Input
               id="edit-thread-title"
               value={title}
-              onChange={(e) => setTitle(e.target.value)}
+              onChange={(e) => {
+                setTitle(e.target.value);
+                if (saveError) setSaveError(null);
+              }}
               className="h-8 text-sm"
               maxLength={120}
             />
@@ -99,13 +105,21 @@ export function EditThreadDialog({ threadId, initialTitle, initialDescription, o
             <Textarea
               id="edit-thread-description"
               value={description}
-              onChange={(e) => setDescription(e.target.value)}
+              onChange={(e) => {
+                setDescription(e.target.value);
+                if (saveError) setSaveError(null);
+              }}
               className="min-h-20 max-h-48 resize-none text-sm"
               maxLength={480}
               placeholder="Add context so readers know what this thread is about"
             />
             <p className="text-xs text-ink-3">{description.length}/480</p>
           </div>
+          {saveError && (
+            <p role="alert" className="text-sm text-destructive">
+              {saveError}
+            </p>
+          )}
           <Button onClick={handleSave} disabled={saving || !canSave} className="w-full h-8 gap-1.5">
             {saving ? <Loader2 size={14} className="animate-spin" /> : <Pencil size={14} />} Save changes
           </Button>

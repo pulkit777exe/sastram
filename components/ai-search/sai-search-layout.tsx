@@ -240,6 +240,9 @@ export function SaiSearchLayout({
               variant="ghost"
               size="icon"
               title="Search history"
+              aria-label="Open search history"
+              aria-expanded={historyOpen}
+              aria-controls="sai-history-drawer"
               className="size-8 rounded-full"
             >
               <Clock size={16} />
@@ -272,13 +275,13 @@ export function SaiSearchLayout({
 
       {/* History drawer */}
       {historyOpen && (
-        <div className="fixed inset-0 z-50 xl:hidden" onKeyDown={(e) => { if (e.key === 'Escape') setHistoryOpen(false); }}>
+        <div className="fixed inset-0 z-50" onKeyDown={(e) => { if (e.key === 'Escape') setHistoryOpen(false); }}>
           <div
             className="absolute inset-0 bg-ink/20 backdrop-blur-sm"
             onClick={() => setHistoryOpen(false)}
             aria-hidden="true"
           />
-          <div role="dialog" aria-modal="true" aria-label="Search history" className="absolute inset-y-0 left-0 w-80 max-w-[85vw] bg-canvas border-r border-line shadow-overlay flex flex-col animate-in slide-in-from-left duration-200">
+          <div id="sai-history-drawer" role="dialog" aria-modal="true" aria-label="Search history" className="absolute inset-y-0 left-0 w-80 max-w-[85vw] bg-canvas border-r border-line shadow-overlay flex flex-col animate-in slide-in-from-left duration-200">
             <div className="flex items-center justify-between px-5 pt-5 pb-3 shrink-0">
               <span className="text-sm font-semibold text-ink tracking-tight">History</span>
               <Button type="button"
@@ -286,6 +289,7 @@ export function SaiSearchLayout({
                 variant="ghost"
                 size="icon-sm"
                 aria-label="Close history"
+                autoFocus
               >
                 <X size={15} />
               </Button>

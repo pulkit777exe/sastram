@@ -1,8 +1,10 @@
 'use client';
 
 import { useEffect } from 'react';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { Button } from '@/components/ui/button';
+import { ROUTES } from '@/lib/config/routes';
 import { clientLogger } from '@/lib/utils/client-logger';
 
 export default function RootError({
@@ -62,11 +64,19 @@ export default function RootError({
   }
 
   return (
-    <div className="flex flex-col items-center justify-center min-h-[60vh] gap-4">
-      <p className="text-muted-foreground text-sm">Something went wrong loading this page.</p>
-      <Button variant="outline" onClick={reset}>
-        Try again
-      </Button>
+    <div className="flex min-h-[60vh] flex-col items-center justify-center gap-4 p-8 text-center">
+      <h2 className="text-lg font-semibold">Something went wrong</h2>
+      <p className="max-w-md text-sm text-muted-foreground">
+        We couldn&apos;t load this page right now. Please try again, or go back home.
+      </p>
+      <div className="flex flex-wrap items-center justify-center gap-2">
+        <Button variant="outline" onClick={reset}>
+          Try again
+        </Button>
+        <Button variant="outline" asChild>
+          <Link href={ROUTES.HOME}>Go home</Link>
+        </Button>
+      </div>
     </div>
   );
 }

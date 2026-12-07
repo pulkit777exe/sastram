@@ -58,17 +58,19 @@ export function AppealsList({ appeals }: { appeals: Appeal[] }) {
   const [selectedAppeal, setSelectedAppeal] = useState<Appeal | null>(null);
   const [isProcessing, setIsProcessing] = useState(false);
   const [actionType, setActionType] = useState<'APPROVE' | 'REJECT' | null>(null);
+  const [resolveError, setResolveError] = useState<string | null>(null);
 
   const handleResolve = async () => {
     if (!selectedAppeal || !actionType) return;
 
     setIsProcessing(true);
+    setResolveError(null);
     const approved = actionType === 'APPROVE';
 
     const result = await resolveAppeal({ appealId: selectedAppeal.id, approved });
 
     if (result?.error) {
-      toasts.error(result.error);
+      setResolveError(result.error);
     } else {
       const data = result?.data as unknown as { resolved?: boolean; approved?: boolean; approvedCount?: number; rejectedCount?: number } | null;
       if (data && typeof data.resolved === 'boolean') {
@@ -83,6 +85,7 @@ export function AppealsList({ appeals }: { appeals: Appeal[] }) {
       }
       setSelectedAppeal(null);
       setActionType(null);
+      setResolveError(null);
     }
     setIsProcessing(false);
   };
@@ -169,18 +172,22 @@ export function AppealsList({ appeals }: { appeals: Appeal[] }) {
                 <TableCell className="sticky right-0 bg-surface z-10 text-right">
                   <div className="flex justify-end gap-2">
                     <Button type="button" variant="ghost" size="icon-sm"
+                      aria-label={`Reject appeal from ${appeal.reporter?.name ?? appeal.reporter?.email ?? 'user'}`}
                       onClick={() => {
                         setSelectedAppeal(appeal);
                         setActionType('REJECT');
+                        setResolveError(null);
                       }}
                       className="text-destructive hover:text-destructive hover:bg-destructive/10"
                     >
                       <X className="h-4 w-4" />
                     </Button>
                     <Button type="button" variant="ghost" size="icon-sm"
+                      aria-label={`Approve appeal from ${appeal.reporter?.name ?? appeal.reporter?.email ?? 'user'}`}
                       onClick={() => {
                         setSelectedAppeal(appeal);
                         setActionType('APPROVE');
+                        setResolveError(null);
                       }}
                       className="text-green-600 hover:text-green-700 hover:bg-green/10"
                     >
@@ -195,7 +202,16 @@ export function AppealsList({ appeals }: { appeals: Appeal[] }) {
         </div>
       </div>
 
-      <Dialog open={!!selectedAppeal} onOpenChange={(open) => !open && setSelectedAppeal(null)}>
+      <Dialog
+        open={!!selectedAppeal}
+        onOpenChange={(open) => {
+          if (!open) {
+            setSelectedAppeal(null);
+            setActionType(null);
+            setResolveError(null);
+          }
+        }}
+      >
         <DialogContent>
           <DialogHeader>
             <DialogTitle>
@@ -253,8 +269,22 @@ export function AppealsList({ appeals }: { appeals: Appeal[] }) {
             </div>
           )}
 
+          {resolveError && (
+            <p role="alert" className="text-sm text-destructive">
+              {resolveError}
+            </p>
+          )}
+
           <DialogFooter>
-            <Button type="button" variant="outline" onClick={() => setSelectedAppeal(null)}>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => {
+                setSelectedAppeal(null);
+                setActionType(null);
+                setResolveError(null);
+              }}
+            >
               Cancel
             </Button>
             <Button type="button"

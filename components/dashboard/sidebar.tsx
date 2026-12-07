@@ -391,6 +391,7 @@ export function Sidebar({
           >
             <Link
               href="/dashboard/settings/profile"
+              role="menuitem"
               className="flex items-center gap-2 px-4 py-2 text-sm text-popover-foreground hover:bg-hover transition-colors"
               onClick={() => { closeProfileMenu(); onNavigate?.(); }}
             >
@@ -399,6 +400,7 @@ export function Sidebar({
             </Link>
             <Link
               href="/dashboard/settings"
+              role="menuitem"
               className="flex items-center gap-2 px-4 py-2 text-sm text-popover-foreground hover:bg-hover transition-colors"
               onClick={() => { closeProfileMenu(); onNavigate?.(); }}
             >
@@ -407,6 +409,7 @@ export function Sidebar({
             </Link>
             <Link
               href="/dashboard/settings?tab=newsletters"
+              role="menuitem"
               className="flex items-center gap-2 px-4 py-2 text-sm text-popover-foreground hover:bg-hover transition-colors"
               onClick={() => { closeProfileMenu(); onNavigate?.(); }}
             >
@@ -415,6 +418,7 @@ export function Sidebar({
             </Link>
             <Button
               variant="ghost"
+              role="menuitem"
               className="flex items-center gap-2 px-4 py-2 text-sm text-destructive hover:bg-destructive/10 transition-colors w-full justify-start"
               onClick={() => { closeProfileMenu(); handleLogout(); onNavigate?.(); }}
             >
