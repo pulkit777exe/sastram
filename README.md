@@ -69,10 +69,11 @@ bun run lint
 bun run test
 bun run build
 bun run audit:gate
-bun run test:e2e         # Playwright; needed when UI changes
+bun run check:prod        # release/prod-config check (CI uses prod-like env; local .env may fail by design)
+bun run test:e2e         # Playwright; needs working DB/env/app + seeded test data (CI e2e job is reference)
 ```
 
-CI also enforces gitleaks secrets scan, DB deploy+extensions checks, `bun run check:prod`, Docker build + boot smoke probes, and Playwright e2e. `bun test` is Bun's built-in runner — use `bun run test` for the Mocha suite. Local convenience: `bun run verify:fast` / `bun run verify`.
+CI also enforces gitleaks secrets scan, DB deploy+extensions checks, `bun run check:prod`, Docker build + boot smoke probes, and Playwright e2e. `bun test` is Bun's built-in runner — use `bun run test` for the Mocha suite. Local convenience only (not CI-equivalent): `bun run verify:fast` / `bun run verify` run local gates (typecheck/lint, or typecheck/lint/build/test) and skip secrets scan, audit, DB deploy+extensions, prod-readiness, Docker boot smoke, and e2e; they assume local env/prereqs where applicable.
 
 ## Documentation
 

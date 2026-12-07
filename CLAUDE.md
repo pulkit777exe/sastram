@@ -1,77 +1,19 @@
-# Sastram — community-verified AI answers
+# Sastram
 
-Open-source Next.js 16 app: ask a question, stream a cited multi-source answer,
-then let the community verify, challenge, or fork it. TypeScript, Prisma 7,
-PostgreSQL (Neon), Better Auth, Upstash, Gemini/OpenAI, Exa/Tavily.
+Canonical agent/coding-harness guide: [`AGENTS.md`](./AGENTS.md). Follow it for working rules, verification gates, and change discipline.
 
-## Canonical references
+## Canonical docs
 
-- [shared/ARCHITECTURE.md](shared/ARCHITECTURE.md) — the only current architecture reference (system design, routes, data model, jobs, env vars).
-- [UBIQUITOUS_LANGUAGE.md](UBIQUITOUS_LANGUAGE.md) — domain vocabulary, including planned terms.
-- [docs/DOC-MISMATCHES.md](docs/DOC-MISMATCHES.md) — docs verified against code; code wins.
-- [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) — release order, probes, crons, backups, rollback.
-- [ROADMAP.md](ROADMAP.md) / [CONTRIBUTING.md](CONTRIBUTING.md) — current focus and contribution rules.
-- [docs/adr/](docs/adr/) — decisions and historical architecture-review logs.
+- [`README.md`](./README.md) — setup and quick commands
+- [`ROADMAP.md`](./ROADMAP.md) — shipped/next/gated work
+- [`shared/ARCHITECTURE.md`](./shared/ARCHITECTURE.md) — architecture, data model, routes, jobs
+- [`UBIQUITOUS_LANGUAGE.md`](./UBIQUITOUS_LANGUAGE.md) — domain vocabulary
+- [`docs/DOC-MISMATCHES.md`](./docs/DOC-MISMATCHES.md) — doc-vs-code mismatch log
+- [`docs/MIGRATION-RUNBOOK.md`](./docs/MIGRATION-RUNBOOK.md) — migration safety/apply status
+- [`docs/DEPLOYMENT.md`](./docs/DEPLOYMENT.md) — release/probes/crons/rollback
+- [`CONTRIBUTING.md`](./CONTRIBUTING.md) — contribution workflow
 
-Do not create a second architecture doc or hard-code inventory counts. Inspect
-`prisma/schema.prisma`, `modules/`, `app/api/`, and `test/` for the current state.
-
-## Commands
-
-```bash
-# Development
-bun dev              # Next.js + QStash dev server (concurrently)
-bun dev:next         # Next.js only
-bun dev:qstash       # QStash only
-
-# Build & deploy
-bun run build        # Prisma generate + Next build (bare `bun build` is Bun's bundler)
-bun start            # Production server
-bun check:prod       # Production readiness checks
-
-# Verification
-bun typecheck
-bun lint
-bun run test         # Mocha suite (not `bun test`)
-bun test:e2e         # Playwright e2e
-bun run audit:gate   # dependency audit policy gate
-bun format           # Prettier
-
-# Database
-bun db:generate
-bun db:push
-bun db:migrate
-bun db:deploy        # prod migrations (forward-only)
-bun db:deploy:data-api  # migrations over Neon HTTPS Data API (5432-blocked networks)
-bun run db:extensions   # idempotent pg_trgm GIN indexes
-bun db:studio
-```
-
-## Layout
-
-`app/` routes, `modules/` flat domain modules, `lib/` infrastructure/services,
-`components/` UI, `hooks/` React hooks, `prisma/` schema + forward-only
-migrations, `test/` Mocha + Playwright. See `shared/ARCHITECTURE.md` for details.
-
-## Conventions
-
-- Server actions use `createServerAction` / `withValidation` from `lib/utils/server-action.ts` and return `{ data, error, ok, errorCode }`. They never throw.
-- API routes use `withErrorHandling` from `lib/utils/api-response.ts`; errors are `AppError` with a status code.
-- Environment variables go through the Zod schema in `lib/config/env.ts`. Do not read `process.env` directly in app code (the documented exception is `CSP_REPORT_ONLY` in `proxy.ts`).
-- **Thread access is the primary authorization primitive.** Use `requireReadOrThrow` / `requireWriteOrThrow` / `requireManageOrThrow` from `lib/thread-access.ts` before touching thread data. There is no membership table: access derives from `visibility`, `createdBy`, accepted `ThreadInvitation`, and active bans.
-- Real-time is SSE only (AI reply streaming); other updates poll.
-- Background jobs go through QStash (`app/api/jobs`), with handlers registered in `lib/queue/registry.ts`. Without QStash (or with `QSTASH_DEV=true`) they run inline.
-- Vercel cron schedules live in `vercel.json`; every cron route uses `verifyCronAuth()` and exports `GET`.
-- UI uses the SAI tokens in `app/globals.css`: cards are `border border-line rounded-card shadow-card`; inputs/buttons use `rounded-control`; chips use `rounded-chip`.
-- AI calls go through `lib/ai/guard.ts` + `lib/middleware/ai-guard-route.ts` (session → quota → spend cap → cost gate → thread access). Do not call providers directly from routes.
-
-## Verification
-
-Mocha tests live in `test/`; Playwright specs in `test/e2e/`. CI runs secrets,
-audit, typecheck/lint/build/Mocha, Docker image build, and Playwright e2e — see
-`.github/workflows/ci.yml` for the current job list. Use `bun run test`, not
-`bun test`.
-
+For current commands, conventions, and module/layout details, use `AGENTS.md` and the canonical docs above (do not treat this file as a second source of truth).
 <!-- BEGIN:nextjs-agent-rules -->
 
 # This is NOT the Next.js you know

@@ -30,16 +30,16 @@ Sastram is a community-verified AI answer engine (Next.js 16, React 19, TypeScri
 - Investigate unfamiliar files before deleting/overwriting; do not revert user work.
 
 ## Verification gates
-Run the smallest relevant gate first, then full gates before claiming done:
+Run the smallest relevant gate first, then broader gates before claiming done:
 - `bun typecheck`
 - `bun run lint`
 - `bun run test` (Mocha suite; use `bun run test`, not `bun test`)
 - `bun run build`
 - `bun run audit:gate` (when relevant)
-- `bun run check:prod` (release/config/env changes)
-- `bun run test:e2e` (Playwright; needed for UI/flow changes when env is healthy)
+- `bun run check:prod` (release/prod-config readiness check; CI runs it with prod-like env — local `.env` may fail by design)
+- `bun run test:e2e` (Playwright; needs a working DB/env/app and seeded test data — CI e2e job is the reference setup)
 
-Convenience: `bun run verify:fast` (typecheck+lint), `bun run verify` (typecheck+lint+build+test, CI-aligned order). CI also enforces secrets scan, DB deploy+extensions, prod-readiness, Docker boot smoke, and e2e.
+Local convenience only (not CI-equivalent): `bun run verify:fast` (typecheck+lint) and `bun run verify` (typecheck+lint+build+test). They skip secrets scan, audit, DB deploy+extensions, prod-readiness, Docker boot smoke, and e2e, and assume local env/prereqs where applicable. CI is the source of truth.
 
 ## Database / migrations (safety critical)
 - No schema/migration changes for feature work unless necessary.

@@ -26,7 +26,7 @@
 ## Checklist
 
 - [ ] Scope is focused; no unrelated changes.
-- [ ] Gates run (paste real output / note what ran): `bun run verify:fast` (minimum) / `bun run verify` / `bun run audit:gate` / `bun run test:e2e` as relevant.
+- [ ] Gates run (paste real output / note what ran). Minimum local convenience: `bun run verify:fast` (not CI-equivalent). Run broader gates as relevant (`bun run verify`, `bun run audit:gate`, `bun run check:prod`, `bun run test:e2e`); CI enforces additional checks.
 - [ ] New/updated tests for behavior changes, or reason not needed.
 - [ ] Migration/schema impact: **none** (or justified below; forward-only + idempotent; never edit applied migrations; follow `docs/MIGRATION-RUNBOOK.md`).
 - [ ] Docs updated, or mismatch logged in `docs/DOC-MISMATCHES.md` (if behavior/docs diverge).
