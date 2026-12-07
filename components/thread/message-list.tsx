@@ -77,6 +77,36 @@ function buildRepliesMap(messages: Message[]): Map<string, Message[]> {
   return map;
 }
 
+function getFocusable(container: HTMLElement): HTMLElement[] {
+  return Array.from(
+    container.querySelectorAll<HTMLElement>(
+      'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+    )
+  ).filter((el) => !el.hasAttribute('disabled') && el.getAttribute('aria-hidden') !== 'true');
+}
+
+function trapTabKey(e: KeyboardEvent, container: HTMLElement | null) {
+  if (e.key !== 'Tab' || !container) return;
+  const focusable = getFocusable(container);
+  if (focusable.length === 0) {
+    e.preventDefault();
+    return;
+  }
+  const first = focusable[0];
+  const last = focusable[focusable.length - 1];
+  const active = document.activeElement;
+  const inside = active instanceof HTMLElement && container.contains(active);
+  if (e.shiftKey) {
+    if (!inside || active === first) {
+      e.preventDefault();
+      last.focus();
+    }
+  } else if (!inside || active === last) {
+    e.preventDefault();
+    first.focus();
+  }
+}
+
 export function MessageList({ messages, firstUnreadMessageId, hasNewerAiResult = false, canRematerialize = false }: MessageListProps) {
   const { scrollContainerRef } = useThreadDataContext();
 
@@ -275,6 +305,8 @@ const MessageRow = React.memo(function MessageRow({
   const deleteCancelRef = useRef<HTMLButtonElement | null>(null);
   const reportSelectRef = useRef<HTMLSelectElement | null>(null);
   const restoreFocusRef = useRef<HTMLElement | null>(null);
+  const deleteDialogRef = useRef<HTMLDivElement | null>(null);
+  const reportDialogRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     if (!showDeleteConfirm) return;
@@ -284,7 +316,9 @@ const MessageRow = React.memo(function MessageRow({
         event.preventDefault();
         setShowDeleteConfirm(false);
         queueMicrotask(() => restoreFocusRef.current?.focus?.());
+        return;
       }
+      trapTabKey(event, deleteDialogRef.current);
     };
     document.addEventListener('keydown', handleKeyDown);
     return () => document.removeEventListener('keydown', handleKeyDown);
@@ -300,7 +334,9 @@ const MessageRow = React.memo(function MessageRow({
           setShowReportForm(false);
           queueMicrotask(() => restoreFocusRef.current?.focus?.());
         }
+        return;
       }
+      trapTabKey(event, reportDialogRef.current);
     };
     document.addEventListener('keydown', handleKeyDown);
     return () => document.removeEventListener('keydown', handleKeyDown);
@@ -663,6 +699,7 @@ const MessageRow = React.memo(function MessageRow({
 
         {showDeleteConfirm && (
           <div
+            ref={deleteDialogRef}
             role="alertdialog"
             aria-modal="false"
             aria-labelledby={deleteDialogLabelId}
@@ -703,6 +740,7 @@ const MessageRow = React.memo(function MessageRow({
 
         {showReportForm && (
           <div
+            ref={reportDialogRef}
             id={reportFormId}
             role="dialog"
             aria-modal="true"

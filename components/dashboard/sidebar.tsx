@@ -69,6 +69,7 @@ export function Sidebar({
 
   const hideTimeout = useRef<number | null>(null);
   const menuRef = useRef<HTMLDivElement>(null);
+  const menuListRef = useRef<HTMLDivElement>(null);
   const closeMs = 150;
 
   const [searchQuery, setSearchQuery] = useState('');
@@ -118,6 +119,44 @@ export function Sidebar({
       window.removeEventListener('pointerdown', onPointerDown);
     };
   }, [showProfileMenu, closeProfileMenu]);
+
+  useEffect(() => {
+    if (!showProfileMenu || profileMenuClosing) return;
+    const first = menuListRef.current?.querySelector<HTMLElement>('[role="menuitem"]');
+    first?.focus();
+  }, [showProfileMenu, profileMenuClosing]);
+
+  const handleProfileMenuKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    const items = Array.from(
+      menuListRef.current?.querySelectorAll<HTMLElement>('[role="menuitem"]:not([disabled])') ?? []
+    );
+    if (items.length === 0) return;
+    const currentIndex = items.indexOf(document.activeElement as HTMLElement);
+    switch (e.key) {
+      case 'ArrowDown': {
+        e.preventDefault();
+        const next = currentIndex < 0 ? 0 : (currentIndex + 1) % items.length;
+        items[next].focus();
+        break;
+      }
+      case 'ArrowUp': {
+        e.preventDefault();
+        const prev = currentIndex <= 0 ? items.length - 1 : currentIndex - 1;
+        items[prev].focus();
+        break;
+      }
+      case 'Home':
+        e.preventDefault();
+        items[0].focus();
+        break;
+      case 'End':
+        e.preventDefault();
+        items[items.length - 1].focus();
+        break;
+      default:
+        break;
+    }
+  };
 
   const handleMouseEnter = () => {
     clearHideTimeout();
@@ -355,7 +394,21 @@ export function Sidebar({
             aria-expanded={showProfileMenu}
             aria-label="Open account menu"
             onClick={toggleProfileMenu}
-            onKeyDown={(e) => { if (e.key === 'ArrowDown' && !showProfileMenu) { e.preventDefault(); setShowProfileMenu(true); } }}
+            onKeyDown={(e) => {
+              if (e.key === 'ArrowDown') {
+                e.preventDefault();
+                if (!showProfileMenu) {
+                  setProfileMenuClosing(false);
+                  setShowProfileMenu(true);
+                } else {
+                  menuListRef.current?.querySelector<HTMLElement>('[role="menuitem"]')?.focus();
+                }
+              } else if (e.key === 'ArrowUp' && showProfileMenu) {
+                e.preventDefault();
+                const items = menuListRef.current?.querySelectorAll<HTMLElement>('[role="menuitem"]');
+                if (items && items.length > 0) items[items.length - 1].focus();
+              }
+            }}
             className="flex w-full items-center justify-between rounded-card border border-line bg-surface p-3 shadow-card hover:bg-hover cursor-pointer transition-colors text-left"
           >
             <div className="flex items-center gap-3">
@@ -381,6 +434,7 @@ export function Sidebar({
         )}
         {showProfileMenu && !effectiveCollapsed && (
           <div
+            ref={menuListRef}
             role="menu"
             aria-label="Account menu"
             className={cn(
@@ -388,6 +442,7 @@ export function Sidebar({
               profileMenuClosing ? 'is-closing' : 'is-open'
             )}
             data-origin="bottom-left"
+            onKeyDown={handleProfileMenuKeyDown}
           >
             <Link
               href="/dashboard/settings/profile"
