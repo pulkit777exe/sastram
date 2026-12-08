@@ -29,10 +29,11 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-      # `postinstall` runs `prisma generate`, and prisma.config.ts resolves a
-      # datasource URL from the environment; generate never connects, so the
-      # CI database URL is enough here (no service in this job).
-      - run: bun install --frozen-lockfile
+      # Skip package postinstall scripts (third-party postinstalls are brittle in CI);
+      # run Prisma generate explicitly. prisma.config.ts resolves a datasource URL
+      # from the environment; generate never connects.
+      - run: bun install --frozen-lockfile --ignore-scripts
+      - run: bun run db:generate
         env:
           DATABASE_URL: postgresql://postgres:postgres@localhost:5432/sastram_test
       # Enforcing gate (not bare `bun audit`, which exits 0/1 without policy):
@@ -81,9 +82,11 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-      # `postinstall` runs `prisma generate`, which loads prisma.config.ts and
-      # resolves the datasource URL; provide it before the service is used.
-      - run: bun install --frozen-lockfile
+      # Skip package postinstall scripts (third-party postinstalls are brittle in CI);
+      # run Prisma generate explicitly. prisma.config.ts resolves a datasource URL
+      # from the environment; generate never connects.
+      - run: bun install --frozen-lockfile --ignore-scripts
+      - run: bun run db:generate
       - run: bun run db:deploy
       # pg_trgm GIN indexes are plain SQL outside migration history; replaying
       # them here keeps CI's schema in parity with the documented deploy flow.
@@ -242,7 +245,10 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-      - run: bun install --frozen-lockfile
+      # Skip package postinstall scripts (third-party postinstalls are brittle in CI);
+      # run Prisma generate explicitly before migrations/tests.
+      - run: bun install --frozen-lockfile --ignore-scripts
+      - run: bun run db:generate
       - run: bun run db:deploy
       # pg_trgm GIN indexes are plain SQL outside migration history; the e2e
       # job replays them so the schema matches the documented deploy flow.
