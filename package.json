@@ -18,7 +18,7 @@
     "typecheck": "tsc --noEmit",
     "verify:fast": "bun run typecheck && bun run lint",
     "verify": "bun run typecheck && bun run lint && bun run build && bun run test",
-    "check:prod": "tsx scripts/check-production-readiness.ts",
+    "check:prod": "bun --no-env-file scripts/check-production-readiness.ts",
     "check:docs": "tsx scripts/check-docs-harness.ts",
     "audit:gate": "tsx scripts/audit-gate.ts",
     "postinstall": "prisma generate",
