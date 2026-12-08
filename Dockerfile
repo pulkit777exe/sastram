@@ -3,7 +3,9 @@ FROM oven/bun:1.4-alpine AS deps
 WORKDIR /app
 COPY package.json bun.lock ./
 COPY prisma ./prisma
-RUN bun install --frozen-lockfile
+# Skip third-party postinstall scripts (brittle in minimal images/CI);
+# builder runs `prisma generate` explicitly with build-time env.
+RUN bun install --frozen-lockfile --ignore-scripts
 
 FROM node:22-alpine AS builder
 WORKDIR /app
