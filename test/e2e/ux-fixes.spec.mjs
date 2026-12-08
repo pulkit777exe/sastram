@@ -54,10 +54,10 @@ test.describe("Search and thread UX", () => {
     await expect(dialog.getByText(/SASTRAM_GEMINI_KEY/)).toBeVisible();
     await expect(dialog.getByText(/Missing API key: Gemini/)).toBeVisible();
     expect(requests).toBe(1);
-    await dialog.getByLabel("Gemini API Key").fill("AI");
+    await dialog.getByRole("textbox", { name: "Gemini API Key" }).fill("AI");
     await expect(dialog).toBeVisible();
     expect(requests).toBe(1);
-    await dialog.getByLabel("Gemini API Key").fill("AIzaSyA1234567890abcdefghijklmnop");
+    await dialog.getByRole("textbox", { name: "Gemini API Key" }).fill("AIzaSyA1234567890abcdefghijklmnop");
     await expect(dialog).toBeHidden();
     await expect.poll(() => requests).toBe(2);
     await expect(page.getByText("Resumed search answer")).toBeVisible();
