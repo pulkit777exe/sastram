@@ -57,6 +57,22 @@ jobs:
           --health-retries 5
         ports:
           - 5432:5432
+    env:
+      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/sastram_test
+      DATABASE_URL_UNPOOLED: postgresql://postgres:postgres@localhost:5432/sastram_test
+      BETTER_AUTH_SECRET: ci_secret_that_is_long_enough_32chars
+      BETTER_AUTH_URL: http://localhost:3000
+      NEXT_PUBLIC_APP_URL: http://localhost:3000
+      CRON_SECRET: ci_cron_secret_long_enough_32chars
+      GEMINI_API_KEY: skip
+      OPENAI_API_KEY: skip
+      RESEND_API_KEY: re_ci_placeholder_key
+      RESEND_FROM: "CI <ci@test.local>"
+      RESEND_TEMPLATE_OTP: ci_placeholder
+      RESEND_TEMPLATE_INVITATION: ci_placeholder
+      RESEND_TEMPLATE_THREAD_SUMMARY: ci_placeholder
+      RESEND_TEMPLATE_PASSWORD_RESET: ci_placeholder
+      RESEND_TEMPLATE_WELCOME: ci_placeholder
     steps:
       - uses: actions/checkout@v7
       - uses: oven-sh/setup-bun@v2
@@ -68,51 +84,15 @@ jobs:
       # `postinstall` runs `prisma generate`, which loads prisma.config.ts and
       # resolves the datasource URL; provide it before the service is used.
       - run: bun install --frozen-lockfile
-        env:
-          DATABASE_URL: postgresql://postgres:postgres@localhost:5432/sastram_test
       - run: bun run db:deploy
-        env:
-          DATABASE_URL: postgresql://postgres:postgres@localhost:5432/sastram_test
       # pg_trgm GIN indexes are plain SQL outside migration history; replaying
       # them here keeps CI's schema in parity with the documented deploy flow.
       - run: bun run db:extensions
-        env:
-          DATABASE_URL_UNPOOLED: postgresql://postgres:postgres@localhost:5432/sastram_test
       - run: bun run check:docs
       - run: bun run typecheck
       - run: bun run lint
       - run: bun run build
-        env:
-          DATABASE_URL: postgresql://postgres:postgres@localhost:5432/sastram_test
-          BETTER_AUTH_SECRET: ci_secret_that_is_long_enough_32chars
-          BETTER_AUTH_URL: http://localhost:3000
-          NEXT_PUBLIC_APP_URL: http://localhost:3000
-          CRON_SECRET: ci_cron_secret_long_enough_32chars
-          GEMINI_API_KEY: skip
-          OPENAI_API_KEY: skip
-          RESEND_API_KEY: re_ci_placeholder_key
-          RESEND_FROM: "CI <ci@test.local>"
-          RESEND_TEMPLATE_OTP: ci_placeholder
-          RESEND_TEMPLATE_INVITATION: ci_placeholder
-          RESEND_TEMPLATE_THREAD_SUMMARY: ci_placeholder
-          RESEND_TEMPLATE_PASSWORD_RESET: ci_placeholder
-          RESEND_TEMPLATE_WELCOME: ci_placeholder
       - run: bun run test
-        env:
-          DATABASE_URL: postgresql://postgres:postgres@localhost:5432/sastram_test
-          BETTER_AUTH_SECRET: ci_secret_that_is_long_enough_32chars
-          BETTER_AUTH_URL: http://localhost:3000
-          NEXT_PUBLIC_APP_URL: http://localhost:3000
-          CRON_SECRET: ci_cron_secret_long_enough_32chars
-          GEMINI_API_KEY: skip
-          OPENAI_API_KEY: skip
-          RESEND_API_KEY: re_ci_placeholder_key
-          RESEND_FROM: "CI <ci@test.local>"
-          RESEND_TEMPLATE_OTP: ci_placeholder
-          RESEND_TEMPLATE_INVITATION: ci_placeholder
-          RESEND_TEMPLATE_THREAD_SUMMARY: ci_placeholder
-          RESEND_TEMPLATE_PASSWORD_RESET: ci_placeholder
-          RESEND_TEMPLATE_WELCOME: ci_placeholder
       # Exercise the production-only rules (HTTPS, CRON_SECRET, paired
       # integrations, direct migration URL) that dev/test envs don't hit.
       - name: Production readiness configuration
