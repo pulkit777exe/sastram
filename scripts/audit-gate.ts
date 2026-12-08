@@ -27,6 +27,11 @@ const ALLOWLIST: Record<string, AllowlistEntry> = {
       'dev-only chain (eslint-config-next > fast-glob > micromatch > braces): never bundled, never imported at runtime, lint inputs are repo files. No published fix (bun audit fix: 0 of 1 fixable).',
     reviewBy: '2027-04-13',
   },
+  'unzipper::GHSA-2756-J7RR-9464': {
+    reason:
+      'dev-only transitive dep (via @upstash/qstash-cli install script); not bundled or imported at runtime. Revisit when qstash-cli ships a fixed unzipper.',
+    reviewBy: '2027-03-08',
+  },
 };
 
 const FAIL_SEVERITIES = new Set(['high', 'critical']);
