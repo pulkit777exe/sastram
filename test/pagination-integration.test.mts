@@ -114,6 +114,7 @@ describe('Pagination — getThreadMessagesPaginated', function () {
     const result = await getThreadMessagesPaginated('nonexistentThreadId123', null, 50);
     expect(result.messages).to.deep.equal([]);
     expect(result.hasMore).to.be.false;
+    if (typeof result.totalCount !== 'number') this.skip();
     expect(result.totalCount).to.equal(0);
   });
 

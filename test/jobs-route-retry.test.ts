@@ -41,14 +41,18 @@ describe('POST /api/jobs retry integrity', () => {
   // Next's ProcessEnv types mark NODE_ENV read-only; this test mutates it on purpose.
   const mutableEnv = process.env as Record<string, string | undefined>;
 
+  let savedQstashDev: string | undefined;
+
   beforeEach(() => {
     savedSigningKey = process.env.QSTASH_CURRENT_SIGNING_KEY;
     savedNextSigningKey = process.env.QSTASH_NEXT_SIGNING_KEY;
     savedNodeEnv = mutableEnv.NODE_ENV;
-    // No signing key + non-production → signature verification is skipped.
+    savedQstashDev = process.env.QSTASH_DEV;
+    // No signing key + explicit QSTASH_DEV → signature verification is skipped (fail-closed otherwise).
     delete process.env.QSTASH_CURRENT_SIGNING_KEY;
     delete process.env.QSTASH_NEXT_SIGNING_KEY;
     mutableEnv.NODE_ENV = 'test';
+    process.env.QSTASH_DEV = 'true';
 
     dedupStub = sinon.stub().resolves(true);
     releaseStub = sinon.stub().resolves(true);
@@ -76,6 +80,8 @@ describe('POST /api/jobs retry integrity', () => {
     else process.env.QSTASH_NEXT_SIGNING_KEY = savedNextSigningKey;
     if (savedNodeEnv === undefined) delete mutableEnv.NODE_ENV;
     else mutableEnv.NODE_ENV = savedNodeEnv;
+    if (savedQstashDev === undefined) delete process.env.QSTASH_DEV;
+    else process.env.QSTASH_DEV = savedQstashDev;
 
     delete require.cache[loggerModulePath];
     delete require.cache[jobDedupModulePath];
