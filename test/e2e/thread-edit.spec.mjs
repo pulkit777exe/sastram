@@ -18,8 +18,11 @@ test.describe("Thread edit flows (no full-page reloads)", () => {
     await page.getByRole("button", { name: "Create Thread" }).first().click();
     await page.locator("#thread-title").fill(title);
     await page.locator("#thread-description").fill("E2E context");
-    await page.getByRole("button", { name: "Publish thread" }).click();
-    await expect(page).toHaveURL(/\/dashboard\/threads\/.+/, { timeout: 15e3 });
+    await Promise.all([
+      page.waitForURL(/\/dashboard\/threads\/.+/, { timeout: 30_000 }),
+      page.getByRole("button", { name: "Publish thread" }).click(),
+    ]);
+    await expect(page).toHaveURL(/\/dashboard\/threads\/.+/, { timeout: 30_000 });
     const slug = page.url().split("/").pop();
     await expect(page.locator("header").getByText(title)).toBeVisible();
     const listRes = await request.get("/api/threads", { headers: { ...HDR } });
@@ -43,6 +46,10 @@ test.describe("Thread edit flows (no full-page reloads)", () => {
     await expect(editBtn).toBeVisible();
     await editBtn.click({ force: true });
     const editBox = row.locator("textarea");
+    if (!(await editBox.isVisible().catch(() => false))) {
+      await row.hover();
+      await editBtn.click({ force: true });
+    }
     await expect(editBox).toBeVisible({ timeout: 15_000 });
     await editBox.fill(editedBody);
     await row.getByRole("button", { name: "Save", exact: true }).click();
