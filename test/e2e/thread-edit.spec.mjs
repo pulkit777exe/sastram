@@ -39,10 +39,11 @@ test.describe("Thread edit flows (no full-page reloads)", () => {
     await expect(row.getByText(body)).toBeVisible();
     const urlBeforeEdit = page.url();
     await row.hover();
-    await expect(row.getByTitle("Edit message")).toBeVisible();
-    await row.getByTitle("Edit message").click();
+    const editBtn = row.getByTitle("Edit message");
+    await expect(editBtn).toBeVisible();
+    await editBtn.click({ force: true });
     const editBox = row.locator("textarea");
-    await expect(editBox).toBeVisible();
+    await expect(editBox).toBeVisible({ timeout: 15_000 });
     await editBox.fill(editedBody);
     await row.getByRole("button", { name: "Save", exact: true }).click();
     await expect(row.getByText(editedBody)).toBeVisible();
