@@ -78,6 +78,7 @@ jobs:
       - run: bun run db:extensions
         env:
           DATABASE_URL_UNPOOLED: postgresql://postgres:postgres@localhost:5432/sastram_test
+      - run: bun run check:docs
       - run: bun run typecheck
       - run: bun run lint
       - run: bun run build
