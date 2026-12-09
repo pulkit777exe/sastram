@@ -233,7 +233,7 @@ export async function createReport(data: { messageId: string; category: string; 
 
     return actionSuccess({
       reportId: report.id,
-      message: 'Thank you for reporting. Our moderators will review it as soon as possible.',
+      message: 'Report submitted. Moderators will review it according to available tools and policies. No specific outcome or response timeframe is guaranteed.',
     });
   } catch (error) {
     logger.error('[createReport]', error);

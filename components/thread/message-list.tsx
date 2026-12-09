@@ -806,7 +806,7 @@ const MessageRow = React.memo(function MessageRow({
                       details: reportDetails.trim() || undefined,
                     });
                     if (res?.ok) {
-                      toasts.success(res.data?.message || 'Thank you for reporting. Our moderators will review it as soon as possible.');
+                      toasts.success(res.data?.message || 'Report submitted. Moderators will review it according to available tools and policies. No specific outcome or response timeframe is guaranteed.');
                       setShowReportForm(false);
                       setReportDetails('');
                       setReportCategory('SPAM');
