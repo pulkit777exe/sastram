@@ -20,9 +20,11 @@ A thread is promoted only while **all** of these are true:
 ## Flow
 
 1. `lib/services/knowledge-promotion.ts` `promoteThreadsToKnowledgePages()` first
-   deletes pages whose thread no longer meets the eligibility rules above
-   (demotion/unpublish). This includes threads that turned private, were deleted,
+   soft-demotes ineligible pages: sets `status=DEMOTED`, `demotedAt`, and
+   `demotedReason`; preserves rows/history; does not delete ineligible pages.
+   Ineligible threads include those that turned private, were deleted,
    were marked outdated, lost verification, dropped to/below the threshold, or have disputed/contested claims on non-deleted messages.
+   Public reads require `status=ACTIVE` plus current thread eligibility.
 2. It then queries `prisma.thread.findMany` with cursor batches of 100, ordered
    by `id`, using the same eligibility predicates (claim-ineligible threads excluded).
 3. For each candidate, `synthesizedContent = aiSummary.trim()`. Missing/blank
@@ -60,8 +62,10 @@ curl -H "Authorization: Bearer $CRON_SECRET" https://sastram.wtfpulkit.dev/api/c
 
 ## Model
 
-`prisma/schema.prisma` `model KnowledgePage { id, threadId @unique, version, synthesizedContent, createdAt, updatedAt }` FK `threadId → Thread` `onDelete: Cascade`.
+`KnowledgePageStatus` is `ACTIVE | DEMOTED`.
+`prisma/schema.prisma` `model KnowledgePage { id, threadId @unique, status, version, synthesizedContent, embedding, embeddingModel, demotedAt, demotedReason, createdAt, updatedAt }` FK `threadId → Thread` `onDelete: Cascade`.
 
-Demotion deletes the `KnowledgePage` row; there is no separate published flag or
-soft-delete column. The public knowledge surface must therefore only read pages
-whose thread still satisfies the eligibility predicates.
+Ineligibility uses `status=DEMOTED`, not row deletion. Public/sitemap/embedding
+reads filter `status=ACTIVE`; public rendering also re-checks current thread
+eligibility. Ineligibility does not delete a row; `onDelete: Cascade` applies
+only if the parent thread itself is hard-deleted.
