@@ -172,8 +172,8 @@ model KnowledgePage {
 
 - **Creation:** auth, rate limit `report` 5/15m, dedup `(messageId, reporterId)`, thread read access required, no self-report, creates PENDING report, logs activity, notifies moderators/admins.
 - **Auto-mod:** creates PENDING `OTHER` report as `system@sastram.com` when moderation action != ALLOW.
-- **Suppression:** distinct pending reporters, null reporterId excluded; `>=1` noindex, `>=2` soft-hide; applied to `/q`, `/k`, sitemap. Auto-mod system reporter currently counts because it has real reporterId.
-- **Policy hook added:** `SUPPRESSION_EXCLUDED_REPORTER_EMAILS` (default `[]`) makes weighting explicit without behavior change.
+- **Suppression:** distinct pending reporters, null reporterId excluded; `>=1` noindex, `>=2` soft-hide; applied to `/q`, `/k`, sitemap. Auto-mod/system reports from `system@sastram.com` remain in moderation queues but are excluded from distinct-reporter noindex/soft-hide counts.
+- **Policy hook:** `SUPPRESSION_EXCLUDED_REPORTER_EMAILS` currently `['system@sastram.com']`; not runtime-admin-configurable; changing it requires code review, `docs/ABUSE-SIMULATION`, actual evidence, and owner approval.
 - **My Reports:** reporter-owned, limited status/timestamps/excerpt; no moderator identity/resolution note/action/PII.
 - **Resolution:** `resolveReport` is canonical; note required for non-dismiss; firstResponseAt set on first response; message removal/bans/user notifications as applicable; optional generic reporter notification. Dead status-only bypass removed.
 - **Roles:** report review MODERATOR+ADMIN; admin dashboard pages ADMIN-only; rules/config/admin health/SLA ADMIN-only.
@@ -181,10 +181,10 @@ model KnowledgePage {
 ### Observed risks
 
 - **Brigading/suppression tradeoff.** Low thresholds favor rapid harm reduction but can suppress legitimate content.
-- **Auto-mod weighting ambiguity.** System reports count by default; decide intentionally.
+- **Auto-mod weighting ambiguity.** System/auto-mod reports are currently excluded; verify exclusion in scenario; reconsider only with actual abuse-simulation evidence and owner approval.
 - **Transparency vs privacy/gaming.** Reporter gets generic status; good privacy, limited feedback.
-- **No report-decision appeal.** Ban appeal exists; report outcome appeal does not.
-- **Escalation incomplete.** `Report.escalatedAt` exists, no app path observed.
+- **Report-decision appeal.** One rate-limited reporter appeal/reopen request exists for resolved/dismissed reports; moderator/admin reviews; approved appeal reopens to PENDING; no guaranteed reversal. Separate ban appeal also exists.
+- **Escalation incomplete.** `Report.escalatedAt` exists, no app path observed; separate child-safety escalation wording is not proof of an approved legal/ops playbook.
 
 ### Research (trust & safety / transparency patterns)
 

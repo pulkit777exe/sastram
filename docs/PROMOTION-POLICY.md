@@ -25,7 +25,7 @@ Source: `lib/services/knowledge-promotion.ts`
 2. Run abuse simulation/checklist (`docs/ABUSE-SIMULATION.md`) if change affects contested claims, suppression, or promotion safety.
 3. Get owner approval (Engineering + Ops/T&S; Legal if public policy/compliance affected).
 4. Implement as code/config change in repo (not runtime admin setting).
-5. Update this doc, `DECISION-RESEARCH.md`, and `ROADMAP.md`/`CHANGELOG.md` as appropriate.
+5. Update this doc, `DECISION-RESEARCH.md`, `PROMOTION_SYSTEM.md`, and `ROADMAP.md`/`CHANGELOG.md` as appropriate.
 6. Deploy with forward-only migration if schema needed; verify gates and smoke checks.
 
 ## Change log
