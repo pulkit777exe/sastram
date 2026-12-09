@@ -100,7 +100,7 @@ export default function TermsPage() {
           <section className="space-y-4">
             <h2 className="text-xl font-semibold text-foreground">10. Contact</h2>
             <p className="text-muted-foreground leading-relaxed">
-              Questions about these terms? Open an issue in the{' '}
+              Questions about these terms? For non-sensitive project questions, open an issue in the{' '}
               <a
                 href="https://github.com/pulkit777exe/sastram/issues"
                 target="_blank"
@@ -109,10 +109,11 @@ export default function TermsPage() {
               >
                 Sastram repository
               </a>
-              . For content or behavior reports, use in-app reporting where available. For copyright or takedown concerns,
+              . Do not use public repository issues for abuse, copyright, privacy, DMCA, emergency, legal, or
+              sensitive-personal-data reports. For content or behavior, use in-app reporting where available. For copyright or takedown concerns,
               see the <Link href="/dmca" className="text-brand hover:underline">Copyright &amp; Takedown Notice</Link>. For
               privacy or data requests, see the <Link href="/privacy" className="text-brand hover:underline">Privacy Policy</Link>{' '}
-              and account settings where available.
+              and account settings where available; use private operator contacts only when configured. Do not invent a contact.
             </p>
           </section>
         </div>
