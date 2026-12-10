@@ -1,5 +1,6 @@
 import './globals.css';
 import type { Metadata, Viewport } from 'next';
+import { headers } from 'next/headers';
 import { Geist, Geist_Mono, Instrument_Serif } from 'next/font/google';
 import { Providers } from '@/components/providers';
 import { Analytics } from '@vercel/analytics/next';
@@ -95,11 +96,12 @@ export const viewport: Viewport = {
   initialScale: 1,
 };
 
-export default function RootLayout({
+export default async function RootLayout({
   children,
 }: Readonly<{
   children: React.ReactNode;
 }>) {
+  const nonce = (await headers()).get('x-nonce') ?? undefined;
   return (
     <html lang="en" suppressHydrationWarning>
       <body
@@ -113,7 +115,7 @@ export default function RootLayout({
           Skip to main content
         </a>
         <Analytics />
-        <Providers>{children}</Providers>
+        <Providers nonce={nonce}>{children}</Providers>
         <LazyFeedbackWidget />
       </body>
     </html>
