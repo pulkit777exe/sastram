@@ -5,9 +5,10 @@ import { logger } from '@/lib/infrastructure/logger';
  * KnowledgePage auto-promotion.
  *
  * A thread is promotable only while it is public, live, verified, not stale,
- * and above the resolution threshold. Pages that stop meeting those criteria
- * are removed (unpublished) on the next run. Content is the AI summary only:
- * the thread name/description is not a knowledge page.
+ * above the resolution threshold, has a real aiSummary, and has no blocking
+ * claims. Pages that stop meeting those criteria are soft-demoted on the next
+ * run. Content is the AI summary only: the thread name/description is not a
+ * knowledge page.
  */
 
 export const KNOWLEDGE_PROMOTION_THRESHOLD = 85;
@@ -62,11 +63,38 @@ const INELIGIBLE_PAGE_THREAD = {
  * Keeps history/audit trail instead of deleting rows.
  */
 async function demoteIneligiblePages(): Promise<number> {
+  const demotedAt = new Date();
+  const demotedReason = 'Thread no longer meets knowledge promotion criteria';
+
   const result = await prisma.knowledgePage.updateMany({
     where: { status: 'ACTIVE', thread: INELIGIBLE_PAGE_THREAD },
-    data: { status: 'DEMOTED', demotedAt: new Date(), demotedReason: 'Thread no longer meets knowledge promotion criteria' },
+    data: { status: 'DEMOTED', demotedAt, demotedReason },
   });
-  return result.count;
+
+  // Blank/trimmed-empty aiSummary is a promotion blocker, but cannot be
+  // expressed as a Prisma string filter. Check remaining active pages in JS.
+  let blankSummaryCount = 0;
+  try {
+    const remainingActivePages = await prisma.knowledgePage.findMany({
+      where: { status: 'ACTIVE' },
+      select: { id: true, thread: { select: { aiSummary: true } } },
+    });
+    const blankSummaryPageIds = remainingActivePages
+      .filter((page) => !page.thread.aiSummary?.trim())
+      .map((page) => page.id);
+
+    if (blankSummaryPageIds.length > 0) {
+      const blankSummaryResult = await prisma.knowledgePage.updateMany({
+        where: { id: { in: blankSummaryPageIds }, status: 'ACTIVE' },
+        data: { status: 'DEMOTED', demotedAt, demotedReason },
+      });
+      blankSummaryCount = blankSummaryResult.count;
+    }
+  } catch (error) {
+    logger.error('[knowledge-promotion] failed to demote blank-summary pages', error);
+  }
+
+  return result.count + blankSummaryCount;
 }
 
 /**

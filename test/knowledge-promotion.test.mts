@@ -20,6 +20,7 @@ describe('knowledge promotion', () => {
 
     restore = installFakePrisma({
       'knowledgePage.updateMany': async () => ({ count: 0 }),
+      'knowledgePage.findMany': async () => [],
       'thread.findMany': async (args: { where: unknown }) => {
         candidateWhere = args.where;
         return [
@@ -79,6 +80,7 @@ describe('knowledge promotion', () => {
 
     restore = installFakePrisma({
       'knowledgePage.updateMany': async () => ({ count: 0 }),
+      'knowledgePage.findMany': async () => [],
       'thread.findMany': async () => [{ id: 'thread-no-summary', aiSummary: null }],
       'knowledgePage.findUnique': async () => null,
       'knowledgePage.upsert': async () => {
@@ -99,6 +101,7 @@ describe('knowledge promotion', () => {
 
     restore = installFakePrisma({
       'knowledgePage.updateMany': async () => ({ count: 0 }),
+      'knowledgePage.findMany': async () => [],
       'thread.findMany': async () => [{ id: 'thread-ready', aiSummary: 'Same answer.' }],
       'knowledgePage.findUnique': async () => ({
         id: 'page-ready',
@@ -124,6 +127,7 @@ describe('knowledge promotion', () => {
 
     restore = installFakePrisma({
       'knowledgePage.updateMany': async () => ({ count: 0 }),
+      'knowledgePage.findMany': async () => [],
       'thread.findMany': async () => [{ id: 'thread-ready', aiSummary: 'New answer.' }],
       'knowledgePage.findUnique': async () => ({
         id: 'page-ready',
@@ -168,6 +172,7 @@ describe('knowledge promotion', () => {
         demoteArgs = args;
         return { count: 3 };
       },
+      'knowledgePage.findMany': async () => [],
       'thread.findMany': async () => [],
     });
 
@@ -199,5 +204,85 @@ describe('knowledge promotion', () => {
     expect(args.data.status).to.equal('DEMOTED');
     expect(args.data.demotedReason).to.be.a('string');
     expect(args.data.demotedAt).to.be.instanceOf(Date);
+  });
+
+  it('soft-demotes active pages whose thread aiSummary is missing or blank after trimming', async () => {
+    const updateManyCalls: Array<{ where: unknown; data: Record<string, unknown> }> = [];
+    let activePagesWhere: unknown;
+
+    restore = installFakePrisma({
+      'knowledgePage.updateMany': async (args: { where: unknown; data: Record<string, unknown> }) => {
+        updateManyCalls.push(args);
+        if (updateManyCalls.length === 1) return { count: 0 };
+        const ids = ((args.where as { id?: { in?: string[] } }).id?.in ?? []);
+        return { count: ids.length };
+      },
+      'knowledgePage.findMany': async (args: { where: unknown }) => {
+        activePagesWhere = args.where;
+        return [
+          { id: 'missing-summary', thread: { aiSummary: null } },
+          { id: 'empty-summary', thread: { aiSummary: '' } },
+          { id: 'space-summary', thread: { aiSummary: '   ' } },
+          { id: 'trimmed-blank-summary', thread: { aiSummary: ' \n\t ' } },
+          { id: 'real-summary', thread: { aiSummary: ' Real answer ' } },
+        ];
+      },
+      'thread.findMany': async () => [],
+    });
+
+    const result = await promoteThreadsToKnowledgePages();
+
+    expect(activePagesWhere).to.deep.equal({ status: 'ACTIVE' });
+    expect(updateManyCalls).to.have.lengthOf(2);
+    expect(updateManyCalls[1]!.where).to.deep.equal({
+      id: { in: ['missing-summary', 'empty-summary', 'space-summary', 'trimmed-blank-summary'] },
+      status: 'ACTIVE',
+    });
+    expect(updateManyCalls[1]!.data.status).to.equal('DEMOTED');
+    expect(updateManyCalls[1]!.data.demotedReason).to.be.a('string');
+    expect(updateManyCalls[1]!.data.demotedAt).to.be.instanceOf(Date);
+    expect(result.demoted).to.equal(4);
+  });
+
+  it('reactivates an identical DEMOTED page without bumping version', async () => {
+    const upserts: unknown[] = [];
+
+    restore = installFakePrisma({
+      'knowledgePage.updateMany': async () => ({ count: 0 }),
+      'knowledgePage.findMany': async () => [],
+      'thread.findMany': async () => [{ id: 'thread-ready', aiSummary: 'Same answer.' }],
+      'knowledgePage.findUnique': async () => ({
+        id: 'page-ready',
+        synthesizedContent: 'Same answer.',
+        version: 4,
+        status: 'DEMOTED',
+      }),
+      'knowledgePage.upsert': async (args: unknown) => {
+        upserts.push(args);
+        return { id: 'page-ready' };
+      },
+    });
+
+    const result = await promoteThreadsToKnowledgePages();
+
+    expect(result.updated).to.equal(1);
+    expect(result.unchanged).to.equal(0);
+    expect(upserts[0]).to.deep.equal({
+      where: { threadId: 'thread-ready' },
+      create: {
+        threadId: 'thread-ready',
+        synthesizedContent: 'Same answer.',
+        version: 1,
+        status: 'ACTIVE',
+        demotedAt: null,
+        demotedReason: null,
+      },
+      update: {
+        synthesizedContent: 'Same answer.',
+        status: 'ACTIVE',
+        demotedAt: null,
+        demotedReason: null,
+      },
+    });
   });
 });
