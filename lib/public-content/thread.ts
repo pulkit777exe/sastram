@@ -1,7 +1,7 @@
 import { Prisma } from '@prisma/client';
 import { prisma } from '@/lib/infrastructure/prisma';
 import { cache } from 'react';
-import { BLOCKING_CLAIM_STATUSES } from '@/lib/services/knowledge-promotion';
+import { knowledgeEligibleThreadWhere } from '@/lib/services/knowledge-promotion';
 
 export const PUBLIC_REVALIDATE_SECONDS = 300;
 
@@ -137,22 +137,10 @@ export async function getPublicThreadMessages(threadId: string, limit = 50): Pro
 }
 
 export const getPublicKnowledgeBySlug = cache(async (slug: string) => {
-  return prisma.knowledgePage.findFirst({
+  const page = await prisma.knowledgePage.findFirst({
     where: {
       status: 'ACTIVE',
-      thread: {
-        slug,
-        visibility: 'PUBLIC',
-        deletedAt: null,
-        isOutdated: false,
-        verifiedAt: { not: null },
-        messages: {
-          none: {
-            deletedAt: null,
-            claims: { some: { status: { in: [...BLOCKING_CLAIM_STATUSES] }, OR: [{ claimSet: { status: 'ACTIVE' } }, { claimSetId: null }] } },
-          },
-        },
-      },
+      thread: { ...knowledgeEligibleThreadWhere, slug },
     },
     select: {
       id: true,
@@ -178,6 +166,9 @@ export const getPublicKnowledgeBySlug = cache(async (slug: string) => {
       },
     },
   });
+  if (!page) return null;
+  const currentSummary = page.thread.aiSummary?.trim();
+  return currentSummary && currentSummary === page.synthesizedContent ? page : null;
 });
 
 export const PUBLIC_REPORT_NOINDEX_THRESHOLD = 1;

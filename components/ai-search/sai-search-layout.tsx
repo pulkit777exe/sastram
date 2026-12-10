@@ -20,6 +20,8 @@ import { truncateHistoryLabel, groupByHistoryDate } from '@/lib/utils/format';
 
 export interface HistoryItem {
   id: string;
+  resultId?: string;
+  publicSourceOnly?: boolean;
   query: string;
   queryType: string | null;
   title: string | null;

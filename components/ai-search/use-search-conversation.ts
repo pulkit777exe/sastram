@@ -2,10 +2,11 @@
 
 import { useCallback, useEffect, useRef, useState, useTransition } from 'react';
 import { toasts } from '@/lib/utils/toast';
-import type { SSEPhase } from '@/components/ai-search/PhaseTracker';
+import type { SSEEvent } from '@/modules/ai-search/route-helpers';
 import type { HistoryItem } from '@/components/ai-search/sai-search-layout';
 import { getStoredApiKeys, type ApiKeyIssue } from '@/components/ai-search/ApiKeysModal';
 import { parseSSE } from '@/lib/utils/sse';
+import { SEARCH_HISTORY_LIMITS } from '@/modules/ai-search/types';
 import type { SearchConfig, Source, SynthesisResult, Citation, ResearchEvidence } from '@/modules/ai-search/types';
 
 export interface ChatMessage {
@@ -20,6 +21,9 @@ export interface ChatMessage {
   queryType?: SynthesisResult['queryType'];
   sourceCount?: number;
   sessionId?: string;
+  resultId?: string;
+  publicSourceOnly?: boolean;
+  saveFailed?: boolean;
   evidence?: ResearchEvidence[];
   timestamp: number;
 }
@@ -40,51 +44,26 @@ export const SEARCH_PHASES: { id: string; label: string }[] = [
   { id: 'synthesizing', label: 'Synthesizing' },
 ];
 
-export const PHASE_SLOW_MS: Record<string, number> = {
-  searching: 12_000,
-  reading: 12_000,
-  crossref: 12_000,
-  synthesizing: 25_000,
-};
-
-export const PHASE_TO_STEP: Record<string, number> = {
-  searching: 0,
-  reading: 1,
-  crossref: 2,
-  synthesizing: 3,
-};
-
-// ------------------------------------------------------------------
-// Helpers — each <30 lines, named for KISS readability.
-// Single owner for constants above: use-search-stream imports from here.
-// ------------------------------------------------------------------
-
-export function toApiMessage(m: ChatMessage): { role: string; content: string } {
-  return { role: m.role, content: m.text || m.query };
-}
-
-export function buildConversationHistory(messages: ChatMessage[]): { role: string; content: string }[] {
-  const result: { role: string; content: string }[] = [];
-  const start = Math.max(0, messages.length - 10);
-  for (let i = start; i < messages.length; i++) {
-    result.push(toApiMessage(messages[i]!));
+function buildConversationHistory(messages: ChatMessage[]) {
+  const completed = messages.filter((message, index) =>
+    message.role === 'assistant' || messages[index + 1]?.role === 'assistant'
+  );
+  const history = [];
+  let remaining: number = SEARCH_HISTORY_LIMITS.total;
+  for (const { role, text, query } of completed.slice(-10).reverse()) {
+    if (remaining === 0) break;
+    const content = (text || query).slice(0, Math.min(remaining, SEARCH_HISTORY_LIMITS.message));
+    remaining -= content.length;
+    history.push({ role, content });
   }
-  return result;
+  return history.reverse();
 }
 
-export function createUserMessage(query: string): ChatMessage {
-  return { id: crypto.randomUUID(), role: 'user', query, timestamp: Date.now() };
+function createMessage(role: ChatMessage['role'], query: string): ChatMessage {
+  return { id: crypto.randomUUID(), role, query, timestamp: Date.now() };
 }
 
-export function createAssistantMessage(query: string): ChatMessage {
-  return { id: crypto.randomUUID(), role: 'assistant', query, timestamp: Date.now() };
-}
-
-export function createStreamingMessage(id: string, query: string): ChatMessage {
-  return { id, role: 'assistant', query, timestamp: Date.now() };
-}
-
-export function validateQuery(q: string): string | null {
+function validateQuery(q: string): string | null {
   const trimmed = q.trim();
   if (!trimmed || trimmed.length < 3) {
     toasts.error('Query too short', 'Please enter at least 3 characters.');
@@ -104,32 +83,7 @@ interface PendingSearch {
   forceRefresh?: boolean;
 }
 
-// ViewTransition in React 19 only animates async state changes.
-// Wrapping state updates in startTransition is what lets the
-// <ViewTransition> wrappers in SearchField / InputBar / SynthesisCard fire.
-// This helper keeps that premature optimization explicit and documented
-// instead of sprinkling raw startTransition calls through the hook.
-// We preserve the behavior but make the intent obvious; do not delete.
-export function triggerViewTransition(
-  startTransition: (fn: () => void) => void,
-  updater: () => void
-): void {
-  startTransition(updater);
-}
-
-export function getSlowLimit(phase: string): number {
-  return PHASE_SLOW_MS[phase] ?? 15_000;
-}
-
-export function parseSSELine(data: string): {
-  phase: SSEPhase | 'blocked' | 'done' | 'error';
-  sources?: Source[];
-  synthesis?: SynthesisResult;
-  followUps?: string[];
-  message?: string;
-  sessionId?: string;
-  suggestion?: string;
-} | null {
+function parseSearchEvent(data: string): SSEEvent | null {
   try {
     return JSON.parse(data);
   } catch {
@@ -137,7 +91,7 @@ export function parseSSELine(data: string): {
   }
 }
 
-export function buildRequestBody(
+function buildRequestBody(
   query: string,
   config: SearchConfig,
   keys: Partial<{ exa: string; tavily: string; gemini: string }>,
@@ -156,27 +110,9 @@ export function buildRequestBody(
   return body;
 }
 
-export function handleStatusError(status: number, response: Response, ctx: { setAppState: (s: AppState) => void; setErrorMessage: (s: string) => void; setStreamingMessage: (s: ChatMessage | null) => void; clearStreaming: () => void; setIsStreaming: (b: boolean) => void; setSlowHint: (b: boolean) => void; setTaskFailed: (b: boolean) => void }): boolean {
-  if (status === 401) { toasts.error('Authentication required', 'Please sign in again.'); ctx.setTaskFailed(false); ctx.setSlowHint(false); ctx.setIsStreaming(false); ctx.setAppState('idle'); ctx.clearStreaming(); return true; }
-  if (status === 415) { ctx.setErrorMessage('Unsupported request format.'); ctx.setTaskFailed(true); ctx.setSlowHint(false); ctx.setIsStreaming(false); ctx.setAppState('error'); ctx.clearStreaming(); return true; }
-  if (status === 429) {
-    const retryAfter = response.headers.get('Retry-After');
-    toasts.error('Rate limit exceeded', retryAfter ? `Please wait ${retryAfter} seconds.` : 'Please wait a moment before searching again.');
-    ctx.setTaskFailed(false); ctx.setSlowHint(false); ctx.setIsStreaming(false); ctx.setAppState('idle'); ctx.clearStreaming(); return true;
-  }
-  if (status === 503) {
-    toasts.error("We're experiencing high demand", 'Our AI is a bit busy right now. Please try again in a moment.');
-    ctx.setErrorMessage("Our AI is experiencing high demand right now. Please try again in a moment.");
-    ctx.setTaskFailed(true); ctx.setSlowHint(false); ctx.setIsStreaming(false); ctx.setAppState('error');
-    ctx.clearStreaming();
-    return true;
-  }
-  return false;
-}
-
-export function buildFinalizedMessage(
+function buildFinalizedMessage(
   base: ChatMessage,
-  event: { synthesis?: SynthesisResult; sources?: Source[]; followUps?: string[]; sessionId?: string }
+  event: Extract<SSEEvent, { phase: 'done' }>
 ): ChatMessage {
   return {
     ...base,
@@ -188,85 +124,62 @@ export function buildFinalizedMessage(
     queryType: event.synthesis?.queryType,
     sourceCount: event.synthesis?.sourceCount,
     sessionId: event.sessionId ?? base.sessionId,
+    resultId: event.resultId,
+    publicSourceOnly: event.publicSourceOnly,
+    saveFailed: event.saveFailed,
     evidence: event.synthesis?.evidence ?? base.evidence,
   };
 }
 
-function handleProgressPhase(phase: string, sources: Source[] | undefined, ctx: { streamingDataRef: React.MutableRefObject<ChatMessage | null>; setStreamingMessage: React.Dispatch<React.SetStateAction<ChatMessage | null>>; setCurrentStep: (n: number) => void; setSlowHint: (b: boolean) => void; armSlowTimer: (p: string) => void }): void {
-  ctx.setSlowHint(false); ctx.armSlowTimer(phase); ctx.setCurrentStep(PHASE_TO_STEP[phase] ?? 0);
-  if (ctx.streamingDataRef.current && sources) { ctx.streamingDataRef.current = { ...ctx.streamingDataRef.current, sources }; ctx.setStreamingMessage((prev) => (prev ? { ...prev, sources } : prev)); }
-}
-
-function handleDonePhase(event: { sessionId?: string; synthesis?: SynthesisResult; sources?: Source[]; followUps?: string[] }, ctx: { streamingDataRef: React.MutableRefObject<ChatMessage | null>; sessionIdRef: React.MutableRefObject<string | undefined>; setCurrentSessionId: (s: string | undefined) => void; setStreamingMessage: React.Dispatch<React.SetStateAction<ChatMessage | null>>; setMessages: React.Dispatch<React.SetStateAction<ChatMessage[]>>; setCurrentStep: (n: number) => void; setAppState: (s: AppState) => void; setIsStreaming: (b: boolean) => void; phaseTimerRef: React.MutableRefObject<Set<ReturnType<typeof setTimeout>>> }): void {
-  ctx.phaseTimerRef.current.forEach(clearTimeout); ctx.phaseTimerRef.current.clear(); ctx.setCurrentStep(SEARCH_PHASES.length);
-  if (event.sessionId) { ctx.sessionIdRef.current = event.sessionId; ctx.setCurrentSessionId(event.sessionId); }
-  if (ctx.streamingDataRef.current) { const finalized = buildFinalizedMessage(ctx.streamingDataRef.current, event); ctx.streamingDataRef.current = null; ctx.setStreamingMessage(null); ctx.setMessages((msgs) => [...msgs, finalized]); }
-  ctx.setAppState('results'); ctx.setIsStreaming(false);
-}
-
-function handleBlockedPhase(message: string | undefined, ctx: { streamingDataRef: React.MutableRefObject<ChatMessage | null>; setStreamingMessage: React.Dispatch<React.SetStateAction<ChatMessage | null>>; setErrorMessage: (s: string) => void; setAppState: (s: AppState) => void; setIsStreaming: (b: boolean) => void; setTaskFailed: (b: boolean) => void }): void {
-  ctx.setTaskFailed(true); ctx.setErrorMessage(message || 'Search blocked by quota or usage cap.'); ctx.streamingDataRef.current = null; ctx.setStreamingMessage(null); ctx.setAppState('blocked'); ctx.setIsStreaming(false);
-}
-function handleStreamErrorPhase(message: string | undefined, ctx: { streamingDataRef: React.MutableRefObject<ChatMessage | null>; setStreamingMessage: React.Dispatch<React.SetStateAction<ChatMessage | null>>; setErrorMessage: (s: string) => void; setAppState: (s: AppState) => void; setIsStreaming: (b: boolean) => void; setTaskFailed: (b: boolean) => void }): void {
-  const friendlyMessage = message || 'Search failed. Please try again.';
-  ctx.setTaskFailed(true);
-  ctx.setErrorMessage(friendlyMessage);
-  ctx.streamingDataRef.current = null;
-  ctx.setStreamingMessage(null);
-  ctx.setAppState('error');
-  ctx.setIsStreaming(false);
-  toasts.error('Search failed', friendlyMessage);
-}
-
-function dispatchStreamEvent(event: ReturnType<typeof parseSSELine> & object, ctx: { streamingDataRef: React.MutableRefObject<ChatMessage | null>; sessionIdRef: React.MutableRefObject<string | undefined>; phaseTimerRef: React.MutableRefObject<Set<ReturnType<typeof setTimeout>>>; setStreamingMessage: React.Dispatch<React.SetStateAction<ChatMessage | null>>; setMessages: React.Dispatch<React.SetStateAction<ChatMessage[]>>; setCurrentSessionId: (s: string | undefined) => void; setCurrentStep: (n: number) => void; setAppState: (s: AppState) => void; setIsStreaming: (b: boolean) => void; setSlowHint: (b: boolean) => void; setTaskFailed: (b: boolean) => void; setErrorMessage: (s: string) => void; armSlowTimer: (p: string) => void }): void {
-  if (!event) return;
-  switch (event.phase) {
-    case 'searching': case 'reading': case 'crossref': case 'synthesizing':
-      handleProgressPhase(event.phase, event.sources, { streamingDataRef: ctx.streamingDataRef, setStreamingMessage: ctx.setStreamingMessage, setCurrentStep: ctx.setCurrentStep, setSlowHint: ctx.setSlowHint, armSlowTimer: ctx.armSlowTimer }); break;
-    case 'done': handleDonePhase(event as never, { streamingDataRef: ctx.streamingDataRef, sessionIdRef: ctx.sessionIdRef, setCurrentSessionId: ctx.setCurrentSessionId, setStreamingMessage: ctx.setStreamingMessage, setMessages: ctx.setMessages, setCurrentStep: ctx.setCurrentStep, setAppState: ctx.setAppState, setIsStreaming: ctx.setIsStreaming, phaseTimerRef: ctx.phaseTimerRef }); break;
-    case 'blocked': handleBlockedPhase(event.message, { streamingDataRef: ctx.streamingDataRef, setStreamingMessage: ctx.setStreamingMessage, setErrorMessage: ctx.setErrorMessage, setAppState: ctx.setAppState, setIsStreaming: ctx.setIsStreaming, setTaskFailed: ctx.setTaskFailed }); break;
-    case 'error': handleStreamErrorPhase(event.message, { streamingDataRef: ctx.streamingDataRef, setStreamingMessage: ctx.setStreamingMessage, setErrorMessage: ctx.setErrorMessage, setAppState: ctx.setAppState, setIsStreaming: ctx.setIsStreaming, setTaskFailed: ctx.setTaskFailed }); break;
+async function readSearchResponse(
+  body: ReadableStream<Uint8Array>,
+  onEvent: (event: SSEEvent) => boolean,
+  isCurrent: () => boolean
+) {
+  const reader = body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = '';
+  try {
+    while (isCurrent()) {
+      const { done, value } = await reader.read();
+      if (!isCurrent()) return;
+      if (done) {
+        onEvent({ phase: 'error', message: 'The answer was interrupted. Try your search again.' });
+        return;
+      }
+      buffer += decoder.decode(value, { stream: true });
+      const { events, remaining } = parseSSE(buffer);
+      buffer = remaining;
+      for (const { data } of events) {
+        const event = parseSearchEvent(data);
+        if (event && onEvent(event)) return;
+      }
+    }
+  } finally {
+    void reader.cancel().catch(() => {});
+    reader.releaseLock();
   }
 }
-async function handleStream(body: ReadableStream<Uint8Array>, ctx: { streamingDataRef: React.MutableRefObject<ChatMessage | null>; sessionIdRef: React.MutableRefObject<string | undefined>; phaseTimerRef: React.MutableRefObject<Set<ReturnType<typeof setTimeout>>>; setStreamingMessage: React.Dispatch<React.SetStateAction<ChatMessage | null>>; setMessages: React.Dispatch<React.SetStateAction<ChatMessage[]>>; setCurrentSessionId: (s: string | undefined) => void; setCurrentStep: (n: number) => void; setAppState: (s: AppState) => void; setIsStreaming: (b: boolean) => void; setSlowHint: (b: boolean) => void; setTaskFailed: (b: boolean) => void; setErrorMessage: (s: string) => void; armSlowTimer: (p: string) => void }): Promise<void> {
-  const reader = body.getReader(); const decoder = new TextDecoder(); let buffer = '';
-  while (true) { const { done, value } = await reader.read(); if (done) break; buffer += decoder.decode(value, { stream: true }); const { events, remaining } = parseSSE(buffer); buffer = remaining; for (const { data } of events) { const event = parseSSELine(data); if (!event) continue; dispatchStreamEvent(event, ctx); } }
-}
 
-function handleCatchError(error: unknown, ctx: { setErrorMessage: (s: string) => void; setIsOffline: (b: boolean) => void; setAppState: (s: AppState) => void; setIsStreaming: (b: boolean) => void; setTaskFailed: (b: boolean) => void; setStreamingMessage: React.Dispatch<React.SetStateAction<ChatMessage | null>>; streamingDataRef: React.MutableRefObject<ChatMessage | null>; phaseTimerRef: React.MutableRefObject<Set<ReturnType<typeof setTimeout>>> }): void {
-  ctx.phaseTimerRef.current.forEach(clearTimeout); ctx.phaseTimerRef.current.clear(); ctx.setTaskFailed(true);
-  if (error instanceof DOMException && error.name === 'AbortError') ctx.setErrorMessage('Request timed out. Please try again with a simpler query.');
-  else if (typeof navigator !== 'undefined' && !navigator.onLine) { ctx.setIsOffline(true); ctx.setErrorMessage('You appear to be offline. Check your connection and try again.'); }
-  else ctx.setErrorMessage('Network error. Please check your connection and try again.');
-  ctx.setAppState('error'); ctx.setIsStreaming(false); ctx.streamingDataRef.current = null; ctx.setStreamingMessage(null); toasts.error('Search failed');
-}
-
-/**
- * Deep module — one interface, lots of implementation behind the seam.
- * Hides: messages, streamingMessage, sessionIdRef, phase timers, abort,
- *        conversationHistory slicing, ApiKeys guard, SSE parsing.
- * Callers and tests cross the same seam: run(q, cfg) → state transitions.
- */
 export function useSearchConversation(initialQuery: string = '') {
   const [appState, setAppState] = useState<AppState>('idle');
   const [query, setQuery] = useState(initialQuery);
   const [lastConfig, setLastConfig] = useState<SearchConfig>(DEFAULT_CONFIG);
   const [errorMessage, setErrorMessage] = useState('');
-  const [isStreaming, setIsStreaming] = useState(false);
+  const isStreaming = appState === 'loading';
   const [slowHint, setSlowHint] = useState(false);
   const [isOffline, setIsOffline] = useState(false);
   const [currentSessionId, setCurrentSessionId] = useState<string | undefined>(undefined);
   const [currentStep, setCurrentStep] = useState(0);
-  const [taskFailed, setTaskFailed] = useState(false);
+  const taskFailed = appState === 'error' || appState === 'blocked';
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [streamingMessage, setStreamingMessage] = useState<ChatMessage | null>(null);
   const [, startTransition] = useTransition();
 
   const abortRef = useRef<AbortController | null>(null);
-  const phaseTimerRef = useRef<Set<ReturnType<typeof setTimeout>>>(new Set());
   const sessionIdRef = useRef<string | undefined>(undefined);
-  const streamingDataRef = useRef<ChatMessage | null>(null);
   const pendingSearchRef = useRef<PendingSearch | null>(null);
+  const lastAttemptRef = useRef<(PendingSearch & { messageId: string }) | null>(null);
   const messagesRef = useRef<ChatMessage[]>([]);
   useEffect(() => {
     messagesRef.current = messages;
@@ -276,57 +189,51 @@ export function useSearchConversation(initialQuery: string = '') {
     async (
       q: string,
       config: SearchConfig,
-      overrideSessionIdOrOptions?: string | { sessionId?: string; forceRefresh?: boolean }
+      { sessionId, forceRefresh = false, messageId }: Omit<PendingSearch, 'query' | 'config'> & { messageId?: string } = {}
     ) => {
-      const runOptions =
-        typeof overrideSessionIdOrOptions === 'string'
-          ? { sessionId: overrideSessionIdOrOptions }
-          : overrideSessionIdOrOptions ?? {};
       const trimmed = validateQuery(q);
-      if (!trimmed) return;
+      if (!trimmed || abortRef.current) return;
       const keys = getStoredApiKeys();
       pendingSearchRef.current = null;
 
-      // The composer is a one-shot launcher: once a query is sent, the next
-      // thing the user sees is an empty input ready for a follow-up.
+      const effectiveSessionId = sessionId ?? sessionIdRef.current;
+      const userMessage = createMessage('user', trimmed);
+      if (messageId) userMessage.id = messageId;
+      lastAttemptRef.current = { query: trimmed, config, sessionId: effectiveSessionId, forceRefresh, messageId: userMessage.id };
+      let assistantMessage = createMessage('assistant', trimmed);
+
       setQuery('');
       setLastConfig(config);
       setErrorMessage('');
-
-      triggerViewTransition(startTransition, () => {
+      startTransition(() => {
         setAppState('loading');
-        setIsStreaming(true);
         setSlowHint(false);
         setCurrentStep(0);
-        setTaskFailed(false);
-        if (typeof navigator !== 'undefined') setIsOffline(!navigator.onLine);
-      });
-
-      const userMsg = createUserMessage(trimmed);
-      triggerViewTransition(startTransition, () => {
-        setMessages((prev) => [...prev, userMsg]);
-      });
-
-      const assistantMsg = createAssistantMessage(trimmed);
-      streamingDataRef.current = assistantMsg;
-      triggerViewTransition(startTransition, () => {
-        setStreamingMessage(assistantMsg);
+        setIsOffline(!navigator.onLine);
+        setMessages((previous) => messageId ? [...previous.filter((message) => message.id !== messageId), userMessage] : [...previous, userMessage]);
+        setStreamingMessage(assistantMessage);
       });
 
       const controller = new AbortController();
       abortRef.current = controller;
-      const clientTimeout = setTimeout(() => controller.abort(), 28_000);
-      let slowTimer: ReturnType<typeof setTimeout> | null = null;
-      const armSlowTimer = (phase: string) => {
-        if (slowTimer) clearTimeout(slowTimer);
-        slowTimer = setTimeout(() => setSlowHint(true), getSlowLimit(phase));
+      const isCurrent = () => abortRef.current === controller;
+      const clientTimeout = setTimeout(() => controller.abort('timeout'), 28_000);
+      let slowTimer: ReturnType<typeof setTimeout> | undefined;
+      const armSlowTimer = (phase: SSEEvent['phase']) => {
+        clearTimeout(slowTimer);
+        setSlowHint(false);
+        slowTimer = setTimeout(() => {
+          if (isCurrent()) setSlowHint(true);
+        }, phase === 'synthesizing' ? 25_000 : 12_000);
+      };
+      const failSearch = (message: string, state: 'error' | 'blocked' = 'error') => {
+        setErrorMessage(message);
+        setAppState(state);
       };
       armSlowTimer('searching');
 
       try {
-        const forceRefresh = Boolean(runOptions.forceRefresh);
         const conversationHistory = forceRefresh ? [] : buildConversationHistory(messagesRef.current);
-        const effectiveSessionId = runOptions.sessionId ?? sessionIdRef.current;
         const body = buildRequestBody(trimmed, config, keys, conversationHistory, effectiveSessionId, forceRefresh);
 
         const response = await fetch('/api/ai/forum-search', {
@@ -336,22 +243,27 @@ export function useSearchConversation(initialQuery: string = '') {
           signal: controller.signal,
         });
 
-        clearTimeout(clientTimeout);
-        if (slowTimer) clearTimeout(slowTimer);
-
-        const statusHandled = handleStatusError(response.status, response, {
-          setAppState,
-          setErrorMessage,
-          setStreamingMessage,
-          clearStreaming: () => {
-            streamingDataRef.current = null;
-            setStreamingMessage(null);
-          },
-          setIsStreaming,
-          setSlowHint,
-          setTaskFailed,
-        });
-        if (statusHandled) return;
+        if (!isCurrent()) return;
+        if (response.status === 401 || response.status === 429) {
+          if (response.status === 401) {
+            toasts.error('Authentication required', 'Please sign in again.');
+          } else {
+            const retryAfter = response.headers.get('Retry-After');
+            toasts.error('Rate limit exceeded', retryAfter ? `Please wait ${retryAfter} seconds.` : 'Please wait a moment before searching again.');
+          }
+          setAppState('idle');
+          return;
+        }
+        if (response.status === 415) {
+          failSearch('Unsupported request format.');
+          return;
+        }
+        if (response.status === 503) {
+          const message = 'Our AI is experiencing high demand right now. Please try again in a moment.';
+          failSearch(message);
+          toasts.error('Search failed', message);
+          return;
+        }
 
         if (!response.ok || !response.body) {
           const data = (await response.json().catch(() => ({}))) as {
@@ -361,102 +273,115 @@ export function useSearchConversation(initialQuery: string = '') {
               details?: { missingKeys?: ApiKeyIssue[]; invalidKeys?: ApiKeyIssue[] };
             };
           };
+          if (!isCurrent()) return;
           const apiError = data.error;
 
           if (apiError?.code === 'MISSING_API_KEYS' || apiError?.code === 'INVALID_API_KEYS') {
             // Keep the query pending, roll the optimistic bubbles back, and
             // let the key dialog retry once the user supplies valid keys.
-            pendingSearchRef.current = { query: trimmed, config, sessionId: effectiveSessionId, forceRefresh } as PendingSearch;
-            setMessages((prev) => prev.filter((message) => message.id !== userMsg.id));
-            streamingDataRef.current = null;
-            setStreamingMessage(null);
-            setIsStreaming(false);
+            pendingSearchRef.current = { query: trimmed, config, sessionId: effectiveSessionId, forceRefresh };
+            setMessages((prev) => prev.filter((message) => message.id !== userMessage.id));
             setCurrentStep(0);
-            setSlowHint(false);
             setAppState('idle');
-            if (typeof window !== 'undefined') {
-              window.dispatchEvent(
-                new CustomEvent('sastram:open-api-keys', {
-                  detail: {
-                    code: apiError.code,
-                    message: apiError.message ?? 'Add your API keys to continue.',
-                    missingKeys: apiError.details?.missingKeys ?? [],
-                    invalidKeys: apiError.details?.invalidKeys ?? [],
-                  },
-                })
-              );
-            }
+            window.dispatchEvent(new CustomEvent('sastram:open-api-keys', {
+              detail: {
+                code: apiError.code,
+                message: apiError.message ?? 'Add your API keys to continue.',
+                missingKeys: apiError.details?.missingKeys ?? [],
+                invalidKeys: apiError.details?.invalidKeys ?? [],
+              },
+            }));
             return;
           }
 
           const msg =
             (typeof apiError?.message === 'string' ? apiError.message : null) ||
             `Search failed (${response.status}). Please try again.`;
-          setErrorMessage(msg);
-          setAppState('error');
-          streamingDataRef.current = null;
-          setStreamingMessage(null);
+          failSearch(msg);
           toasts.error('Search failed');
           return;
         }
 
-        await handleStream(response.body, {
-          streamingDataRef,
-          sessionIdRef,
-          phaseTimerRef,
-          setStreamingMessage,
-          setMessages,
-          setCurrentSessionId,
-          setCurrentStep,
-          setAppState,
-          setIsStreaming,
-          setSlowHint,
-          setTaskFailed,
-          setErrorMessage,
-          armSlowTimer,
-        });
-      } catch (error) {
+        await readSearchResponse(response.body, (event) => {
+          switch (event.phase) {
+            case 'done': {
+              if (event.sessionId) {
+                sessionIdRef.current = event.sessionId;
+                setCurrentSessionId(event.sessionId);
+              }
+              const answer = buildFinalizedMessage(assistantMessage, event);
+              setMessages((previous) => [...previous, answer]);
+              setCurrentStep(SEARCH_PHASES.length);
+              setAppState('results');
+              return true;
+            }
+            case 'blocked':
+              failSearch(event.message || 'Search blocked by quota or usage cap.', 'blocked');
+              return true;
+            case 'error': {
+              const message = event.message || 'Search failed. Please try again.';
+              failSearch(message);
+              toasts.error('Search failed', message);
+              return true;
+            }
+            default: {
+              const step = SEARCH_PHASES.findIndex(({ id }) => id === event.phase);
+              if (step === -1) return false;
+              armSlowTimer(event.phase);
+              setCurrentStep(step);
+              if (event.phase === 'reading' && event.sources) {
+                assistantMessage = { ...assistantMessage, sources: event.sources };
+                setStreamingMessage(assistantMessage);
+              }
+              return false;
+            }
+          }
+        }, isCurrent);
+      } catch {
+        if (!isCurrent()) return;
+        if (controller.signal.reason === 'canceled') {
+          failSearch('Search canceled. Try again when you’re ready.');
+        } else if (controller.signal.aborted) {
+          failSearch('Request timed out. Please try again with a simpler query.');
+        } else if (!navigator.onLine) {
+          setIsOffline(true);
+          failSearch('You appear to be offline. Check your connection and try again.');
+        } else {
+          failSearch('Network error. Please check your connection and try again.');
+          toasts.error('Search failed');
+        }
+      } finally {
         clearTimeout(clientTimeout);
-        if (slowTimer) clearTimeout(slowTimer);
-        handleCatchError(error, {
-          setErrorMessage,
-          setIsOffline,
-          setAppState,
-          setIsStreaming,
-          setTaskFailed,
-          setStreamingMessage,
-          streamingDataRef,
-          phaseTimerRef,
-        });
+        clearTimeout(slowTimer);
+        if (isCurrent()) {
+          abortRef.current = null;
+          setSlowHint(false);
+          setStreamingMessage(null);
+        }
       }
     },
     []
   );
 
-  const runRef = useRef(run);
-  useEffect(() => {
-    runRef.current = run;
-  }, [run]);
-
-  // The key dialog dispatches this after all three keys are present. Replaying
-  // the pending query here is what makes "type → add keys → search continues"
-  // work without asking the user to retype anything.
   useEffect(() => {
     const resumePendingSearch = () => {
       const pending = pendingSearchRef.current;
-      if (!pending) return;
-      pendingSearchRef.current = null;
-      void runRef.current(pending.query, pending.config, { sessionId: pending.sessionId, forceRefresh: pending.forceRefresh });
+      if (pending) void run(pending.query, pending.config, pending);
     };
     window.addEventListener('sastram:api-keys-saved', resumePendingSearch);
     return () => window.removeEventListener('sastram:api-keys-saved', resumePendingSearch);
+  }, [run]);
+
+  useEffect(() => () => {
+    const controller = abortRef.current;
+    abortRef.current = null;
+    controller?.abort();
   }, []);
 
   const newSearch = useCallback(
     (initial: string) => {
       abortRef.current?.abort();
-      phaseTimerRef.current.forEach(clearTimeout);
-      phaseTimerRef.current.clear();
+      abortRef.current = null;
       setAppState('idle');
       setErrorMessage('');
       setSlowHint(false);
@@ -464,12 +389,11 @@ export function useSearchConversation(initialQuery: string = '') {
       setCurrentSessionId(undefined);
       sessionIdRef.current = undefined;
       setCurrentStep(0);
-      setTaskFailed(false);
       setQuery(initial);
       setMessages(() => []);
-      streamingDataRef.current = null;
       setStreamingMessage(null);
       pendingSearchRef.current = null;
+      lastAttemptRef.current = null;
     },
     []
   );
@@ -477,15 +401,13 @@ export function useSearchConversation(initialQuery: string = '') {
   const selectSession = useCallback(
     (item: HistoryItem) => {
       abortRef.current?.abort();
+      abortRef.current = null;
       setErrorMessage('');
       setSlowHint(false);
-      setIsStreaming(false);
       setCurrentStep(SEARCH_PHASES.length);
-      setTaskFailed(false);
       setCurrentSessionId(item.id);
       sessionIdRef.current = item.id;
       setAppState('results');
-      streamingDataRef.current = null;
       setStreamingMessage(null);
 
       const userMsg: ChatMessage = {
@@ -511,19 +433,27 @@ export function useSearchConversation(initialQuery: string = '') {
         queryType: (item.queryType as SynthesisResult['queryType']) || 'technical',
         sourceCount: item.sourceCount,
         sessionId: item.id,
+        resultId: item.resultId,
+        publicSourceOnly: item.publicSourceOnly,
         evidence: item.evidence ?? [],
         timestamp: new Date(item.createdAt).getTime(),
       };
       setMessages(() => [userMsg, assistantMsg]);
       setQuery('');
       pendingSearchRef.current = null;
+      lastAttemptRef.current = null;
     },
     []
   );
 
   const abort = useCallback(() => {
-    abortRef.current?.abort();
+    abortRef.current?.abort('canceled');
   }, []);
+
+  const retryLast = useCallback(async () => {
+    const attempt = lastAttemptRef.current;
+    if (attempt) await run(attempt.query, attempt.config, attempt);
+  }, [run]);
 
   const regenerate = useCallback(() => {
     const lastAssistant = [...messagesRef.current].reverse().find((m) => m.role === 'assistant' && m.sessionId && m.query);
@@ -552,5 +482,6 @@ export function useSearchConversation(initialQuery: string = '') {
     selectSession,
     abort,
     regenerate,
+    retryLast,
   };
 }

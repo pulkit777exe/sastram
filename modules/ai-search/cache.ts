@@ -1,3 +1,4 @@
+import { SEARCH_CACHE_OWNER_EMAIL } from './types';
 import { prisma } from '@/lib/infrastructure/prisma';
 import type { Prisma } from '@prisma/client';
 import { logger } from '@/lib/infrastructure/logger';
@@ -14,13 +15,18 @@ const CACHE_TTL_SECONDS = {
   SHORT_TTL: 60 * 60, // 1 hour
 };
 
+
+
+function sharedCacheHash(query: string, expertiseLevel?: string): string {
+  return hashQuery(JSON.stringify(['public-search-v2', query, expertiseLevel ?? null]));
+}
+
 export async function getCachedResult(query: string, expertiseLevel?: string): Promise<AISearchResponse | null> {
-  const cacheKey = expertiseLevel ? `${query}:${expertiseLevel}` : query;
-  const hash = hashQuery(cacheKey);
+  const hash = sharedCacheHash(query, expertiseLevel);
 
   try {
     const cached = await prisma.aiSearchResult.findFirst({
-      where: { queryHash: hash, expiresAt: { gt: new Date() } },
+      where: { queryHash: hash, expiresAt: { gt: new Date() }, session: { user: { email: SEARCH_CACHE_OWNER_EMAIL } } },
       orderBy: { createdAt: 'desc' },
     });
 
@@ -135,9 +141,9 @@ async function getOrCreateAnonymousSession() {
   let anonymousUserId = 'anonymous';
   try {
     const anonUser = await prisma.user.upsert({
-      where: { email: 'system@sastram.internal' },
+      where: { email: SEARCH_CACHE_OWNER_EMAIL },
       update: {},
-      create: { id: 'anonymous', email: 'system@sastram.internal', name: 'System' },
+      create: { id: 'anonymous', email: SEARCH_CACHE_OWNER_EMAIL, name: 'System' },
     });
     anonymousUserId = anonUser.id;
   } catch {
@@ -176,8 +182,7 @@ export async function cacheResult(
   queryType: string,
   expertiseLevel?: string
 ): Promise<void> {
-  const cacheKey = expertiseLevel ? `${query}:${expertiseLevel}` : query;
-  const hash = hashQuery(cacheKey);
+  const hash = sharedCacheHash(query, expertiseLevel);
   const isLongLived = queryType === 'technical' || queryType === 'factual';
   const ttlSeconds = isLongLived ? CACHE_TTL_SECONDS.LONG_TTL : CACHE_TTL_SECONDS.SHORT_TTL;
   const expiresAt = new Date(Date.now() + ttlSeconds * 1000);

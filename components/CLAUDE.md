@@ -93,9 +93,9 @@ Layout components
 ### `components/ai-search/`
 AI search interface:
 - `SearchPage.tsx`, `sai-search-layout.tsx`, `SearchBox`, `SearchInputBar`, `search-composer`
-- `ChatMessageList`, `SynthesisCard`, `StreamingText`, `PhaseTracker`, `TaskSteps`, `LoadingState`
-- `ModeDropdown`, `RecommendationCard`, `ApiKeysModal`
-- `search-provider.tsx` + `use-search-conversation.ts` / `use-search-stream.ts`
+- `ChatMessageList`, `SynthesisCard`, `StreamingText`, `TaskSteps`
+- `ModeDropdown`, `ApiKeysModal`
+- `search-provider.tsx` + `use-search-conversation.ts`
 
 ### Top-level
 - `providers.tsx` - Client providers

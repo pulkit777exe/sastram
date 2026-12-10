@@ -27,7 +27,7 @@ Honesty note: I do not have the full text of these skills in front of me. The im
 - `SearchPage.tsx` — renders the idle/active `SearchComposer` variants. The idle→active flip uses the View Transition wrapper when available; there is no `framer-motion` wrapper.
 - `SearchInputBar.tsx` — sticks to bottom of active chat.
 - `ChatMessageList.tsx:107-153` — message bubbles + streaming reveal.
-- `search-provider.tsx`, `use-search-conversation.ts`, `use-search-stream.ts` — state lift; state-decoupled from UI per composition patterns.
+- `search-provider.tsx`, `use-search-conversation.ts` — state lift; state-decoupled from UI per composition patterns.
 
 ### Stack
 - React `^19.3.1`, Next `^16.4.5`; the animation package is `motion ^14.10.1` (imported as `motion/react`), not `framer-motion` directly.

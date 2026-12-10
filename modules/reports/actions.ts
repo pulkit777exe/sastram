@@ -11,7 +11,7 @@ import { requireModerationRole } from '@/modules/policy';
 import { recordActivity } from '@/modules/activity/repository';
 import { revalidatePath } from 'next/cache';
 import { ROUTES } from '@/lib/config/routes';
-import type { ReportCategory, ReportStatus, Role } from '@prisma/client';
+import type { Prisma, ReportCategory, ReportStatus, Role } from '@prisma/client';
 import { requireReadOrThrow } from '@/lib/thread-access';
 import { actionSuccess, actionFailure, withValidation } from '@/lib/utils/server-action';
 import { AppError } from '@/lib/utils/errors';
@@ -85,7 +85,8 @@ function isValidReportStatus(value: string): value is ReportStatus {
   return value === REPORT_STATUS.PENDING || value === REPORT_STATUS.RESOLVED || value === REPORT_STATUS.DISMISSED;
 }
 
-function buildReportWhereClause(status?: string): { status?: ReportStatus } {
+function buildReportWhereClause(status?: string): Prisma.ReportWhereInput {
+  if (status === 'REVIEWED') return { status: { in: ['RESOLVED', 'DISMISSED'] } };
   if (status && isValidReportStatus(status)) {
     return { status };
   }
@@ -326,7 +327,8 @@ export const getMyReports = withValidation(
 );
 
 // ── getReports helpers ─────────────────────────────────────────────────────
-async function fetchReports(where: { status?: ReportStatus }, limit: number, offset: number) {
+async function fetchReports(where: Prisma.ReportWhereInput, limit: number, offset: number) {
+  const direction = where.status === 'PENDING' ? 'asc' : 'desc';
   return prisma.report.findMany({
     where,
     include: {
@@ -338,7 +340,7 @@ async function fetchReports(where: { status?: ReportStatus }, limit: number, off
       },
       reporter: { select: REPORT_REPORTER_SELECT },
     },
-    orderBy: { createdAt: 'desc' },
+    orderBy: [{ createdAt: direction }, { id: direction }],
     take: limit,
     skip: offset,
   });
@@ -696,9 +698,9 @@ export async function resolveReportAppealAction(data: { reportId: string; decisi
       return actionFailure('CONFLICT', 'This appeal has already been reviewed.');
     }
 
-    await prisma.$transaction(async (tx) => {
-      await tx.reportAppeal.update({
-        where: { id: appeal.id },
+    const applied = await prisma.$transaction(async (tx) => {
+      const reviewed = await tx.reportAppeal.updateMany({
+        where: { id: appeal.id, status: 'PENDING' },
         data: {
           status: parsed.data.decision,
           reviewedBy: session.user.id,
@@ -706,6 +708,8 @@ export async function resolveReportAppealAction(data: { reportId: string; decisi
           resolvedAt: new Date(),
         },
       });
+
+      if (reviewed.count === 0) return false;
 
       if (parsed.data.decision === 'APPROVED') {
         await tx.report.update({
@@ -717,7 +721,9 @@ export async function resolveReportAppealAction(data: { reportId: string; decisi
           },
         });
       }
+      return true;
     });
+    if (!applied) return actionFailure('CONFLICT', 'This appeal has already been reviewed.');
 
     revalidatePath(ROUTES.DASHBOARD_REPORTS);
     revalidatePath(ROUTES.ADMIN_REPORTS);

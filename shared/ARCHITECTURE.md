@@ -308,7 +308,7 @@ sastram/
 
 ## Data Model
 
-Prisma models are defined in `prisma/schema.prisma`. Minimal claim-level trust loop (no schema changes in this slice beyond existing Phase 3 models): `AiSearchResult.evidence` persists synthesis claim-source mappings, and `Claim`/`ClaimVote` rows attach verifiable claims to a verification thread's initial `Message` (status derived from votes). Owners can explicitly regenerate AI search answers (`forceRefresh` on forum search) bypassing read-through cache and appending a fresh result to the same owned session (latest read); forced session regenerations do not populate shared query cache, and regeneration does not edit/propagate to existing materialized claims while disputed/contested claims show derived “needs correction/review” signaling in thread claim UI. Topic-scoped credibility is derived/read-only and on-demand (request-cached per render context plus short in-process TTL cache) on dashboard tag pages from existing visible thread/claim signals (heuristic, not user expertise). Claim-driven promotion/public `/k` eligibility blocks disputed/contested claims on non-deleted messages, with read-time guards plus targeted best-effort per-thread reconciliation on claim-relevant changes and cron/global reconciliation. Public claim reads expose only safe source fields (internal Sastram sources redacted). Basic in-app new-account write limits fail closed when account-age checks are unavailable (best-effort hardening; not absolute security).
+Prisma models are defined in `prisma/schema.prisma`. Minimal claim-level trust loop (no schema changes in this slice beyond existing Phase 3 models): `AiSearchResult.evidence` persists synthesis claim-source mappings, and `Claim`/`ClaimVote` rows attach verifiable claims to a verification thread's initial `Message` (status derived from votes). Owners can explicitly regenerate AI search answers (`forceRefresh` on forum search) appending a fresh result and superseding the previous result in one transaction on the owned session; regeneration does not edit/propagate to existing materialized claims while disputed/contested claims show derived “needs correction/review” signaling in thread claim UI. Topic-scoped credibility is derived/read-only and on-demand (request-cached per render context plus short in-process TTL cache) on dashboard tag pages from existing visible thread/claim signals (heuristic, not user expertise). Claim-driven promotion/public `/k` eligibility blocks disputed/contested claims on non-deleted messages, with read-time guards plus targeted best-effort per-thread reconciliation on claim-relevant changes and cron/global reconciliation. Public claim reads expose only safe source fields (internal Sastram sources redacted). Basic in-app new-account write limits fail closed when account-age checks are unavailable (best-effort hardening; not absolute security).
 
 ### Core Content
 
@@ -563,13 +563,25 @@ User query → POST /api/ai/forum-search
 │  → numbered inline citations; confidence score; honest evidence gap
 │  → follow-up questions in Pro/Deep modes
 │
-└─ Cache (Redis, TTL by query type: technical/factual 6h, otherwise 1h)
+└─ Save an owned result before emitting its session and result IDs
+   → verification targets the displayed result ID
+   → if persistence fails, the answer remains visible with an unsaved status
 ```
 
 The source list is illustrative; `modules/ai-search/adapters.ts` is the current
 registry. Quick/Pro/Deep modes control which sources run and the synthesis
 budget. All fetched content is treated as hostile and kept behind
-prompt-boundary delimiters.
+prompt-boundary delimiters. Interactive search bypasses the legacy shared query
+cache. The background query store uses a versioned namespace scoped to the
+system account. Cache expiry applies only to that account's results. User-owned
+results remain with their history until the session is purged. Follow-ups shown in
+the active conversation remain ephemeral.
+
+Public Sai verification and discussions require a saved answer with server-recorded
+public provenance. Synthesis that used an internal Sastram source or conversation
+history can be copied to a private thread. Legacy results start without public
+provenance. Human verification uses the displayed Thread revision, and changes to
+the summary, score, or active ClaimSet require fresh approval.
 
 ### @sai Inline Response Flow
 
@@ -702,7 +714,7 @@ One Redis client (Upstash REST over HTTP, serverless-safe):
 | Rate limiting / queue | `rate-limit`, `redis-upstash`, `queue-enqueue`, `jobs-route-retry`, `cron-spend-caps` |
 | Actions / search | `actions`, `bookmarks.action`, `search-fts`, `similarity-check-quota` |
 | Guards / seams | `guard`, `exactly-once`, `thread-access`, `collections-handler`, `collections-cache`, `collections-metadata`, `notifications-dispatcher`, `pagination-integration` |
-| Components / hooks | `components`, `thread-components`, `thread-details-panel`, `chat-message-list`, `overflow-menu`, `search-input-bar`, `thread-sync`, `use-now`, `view-transition`, `use-search-stream` |
+| Components / hooks | `components`, `thread-components`, `thread-details-panel`, `chat-message-list`, `overflow-menu`, `search-input-bar`, `thread-sync`, `use-now`, `view-transition`, `use-search-conversation` |
 | Utilities | `utils`, `errors`, `retry`, `slug`, `logger`, `api-response`, `proxy-csp` |
 | Other | `draft-autosave`, `email-template`, `appeals-jury`, `appeals-repository`, `reactions-toggle`, `thread-ai-inline-status`, `thread-merge-messages`, `thread-routes` |
 

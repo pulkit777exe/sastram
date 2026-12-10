@@ -75,11 +75,12 @@ export async function updateThreadDNA(
 // Human verification clears staleness and stamps verifiedAt/verifiedBy.
 // lastVerifiedAt is deliberately NOT touched: it is reserved for AI score
 // computations, and the trust gate prefers verifiedAt when both exist.
-export async function updateThreadVerified(threadId: string, userId: string): Promise<void> {
-  await prisma.thread.update({
-    where: { id: threadId },
+export async function updateThreadVerified(threadId: string, userId: string, revision: Date): Promise<boolean> {
+  const result = await prisma.thread.updateMany({
+    where: { id: threadId, deletedAt: null, updatedAt: revision, resolutionScore: { not: null } },
     data: { verifiedAt: new Date(), verifiedBy: userId, isOutdated: false },
   });
+  return result.count > 0;
 }
 
 /** Rename a thread / edit its description. Slug is intentionally untouched. Returns the stable slug for revalidation. */

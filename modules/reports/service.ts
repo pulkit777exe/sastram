@@ -91,8 +91,8 @@ async function applyReportResolutionTransaction(
   restrictsAccount: boolean
 ) {
   await prisma.$transaction(async (tx) => {
-    const reportUpdateData: Prisma.ReportUpdateInput = {
-      status: resolvedStatus as Prisma.ReportUpdateInput['status'],
+    const reportUpdateData: Prisma.ReportUpdateManyMutationInput = {
+      status: resolvedStatus as Prisma.ReportUpdateManyMutationInput['status'],
       resolution: note,
       resolvedBy: resolverId,
       reporterOutcomeCategory,
@@ -100,7 +100,11 @@ async function applyReportResolutionTransaction(
     if (isFirstResponse) {
       reportUpdateData.firstResponseAt = new Date();
     }
-    await tx.report.update({ where: { id: reportId }, data: reportUpdateData });
+    const resolved = await tx.report.updateMany({
+      where: { id: reportId, status: 'PENDING' },
+      data: reportUpdateData,
+    });
+    if (resolved.count === 0) throw new AppError('This report has already been reviewed.', 'CONFLICT', 409);
     if (removesMessage) {
       await tx.message.update({ where: { id: reportMessageId }, data: { deletedAt: new Date() } });
     }

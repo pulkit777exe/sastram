@@ -325,7 +325,7 @@ export function LandingPage({ user }: LandingPageProps) {
 
       <PublicNavbar user={user} />
 
-      <main>
+      <main id="main-content" tabIndex={-1}>
         {/* Hero */}
         <section className="relative pt-20 pb-8 px-6 overflow-hidden">
           <MosaicTile className="w-16 h-16 -left-4 top-32 hidden lg:block" />

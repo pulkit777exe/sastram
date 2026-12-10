@@ -121,6 +121,22 @@ function makeCtx(
 }
 
 describe('executeAISearch with injected SearchCtx (D8)', () => {
+  it('keeps internal inputs and conversation follow-ups private', async () => {
+    const base = makeCtx({ count: 0 }, { exa: 0, tavily: 0 }).ctx;
+    const internal = { ...makeSource('internal', 'exa'), provider: 'sastram' };
+    const withInternal = await executeAISearch('stub query offline', CONFIG, {
+      ...base,
+      search: { ...makeSearchStub({ exa: 0, tavily: 0 }), exa: async () => [internal] },
+    });
+    expect(withInternal.publicSourceOnly).to.equal(false);
+
+    const followUp = await executeAISearch('stub query offline', CONFIG, {
+      ...base,
+      history: [{ role: 'user', content: 'Earlier discussion' }],
+    });
+    expect(followUp.publicSourceOnly).to.equal(false);
+  });
+
   it('runs the full pipeline offline with stub llm/search/store', async () => {
     const llmCalls = { count: 0 };
     const searchCalls = { exa: 0, tavily: 0 };
@@ -129,6 +145,7 @@ describe('executeAISearch with injected SearchCtx (D8)', () => {
     const result = await executeAISearch('stub query offline', CONFIG, ctx);
 
     expect(result.phase).to.equal('done');
+    expect(result.publicSourceOnly).to.equal(true);
     expect(result.synthesis.text).to.contain('[1]');
     expect(result.synthesis.citations).to.have.length(2);
     expect(result.synthesis.citations?.[0]).to.deep.equal({ marker: 1, sourceId: 'stub-exa-1' });

@@ -4,8 +4,10 @@ import { logger } from '@/lib/infrastructure/logger';
 import {
   getPendingDistinctReporterCountsByThreadIds,
   shouldNoIndexThread,
-  shouldSoftHidePublicThread,
+  PUBLIC_REPORT_NOINDEX_THRESHOLD,
 } from '@/lib/public-content/thread';
+
+import { knowledgeEligibleThreadWhere } from '@/lib/services/knowledge-promotion';
 
 const PAGE_SIZE = 1000;
 
@@ -25,7 +27,7 @@ export async function generateSitemaps() {
     const [threadCount, knowledgeCount] = await Promise.all([
       prisma.thread.count({ where: { visibility: 'PUBLIC', deletedAt: null } }),
       prisma.knowledgePage.count({
-        where: { status: 'ACTIVE', thread: { visibility: 'PUBLIC', deletedAt: null, isOutdated: false, verifiedAt: { not: null } } },
+        where: { status: 'ACTIVE', thread: knowledgeEligibleThreadWhere },
       }),
     ]);
     const threadPages = Math.max(1, Math.ceil(threadCount / PAGE_SIZE));
@@ -108,13 +110,15 @@ export default async function sitemap(props: {
     if (id.startsWith('knowledge-')) {
       const page = Number(id.split('-')[1] || 0);
       const pages = await prisma.knowledgePage.findMany({
-        where: { status: 'ACTIVE', thread: { visibility: 'PUBLIC', deletedAt: null, isOutdated: false, verifiedAt: { not: null } } },
+        where: { status: 'ACTIVE', thread: knowledgeEligibleThreadWhere },
         select: {
           updatedAt: true,
+          synthesizedContent: true,
           thread: {
             select: {
               id: true,
               slug: true,
+              aiSummary: true,
             },
           },
         },
@@ -126,7 +130,11 @@ export default async function sitemap(props: {
         pages.map((p) => p.thread.id)
       );
       return pages
-        .filter((p) => !shouldSoftHidePublicThread(pendingDistinctReportersByThreadId.get(p.thread.id) ?? 0))
+        .filter((p) => {
+          const summary = p.thread.aiSummary?.trim();
+          return summary && summary === p.synthesizedContent &&
+            (pendingDistinctReportersByThreadId.get(p.thread.id) ?? 0) < PUBLIC_REPORT_NOINDEX_THRESHOLD;
+        })
         .map((p) => ({
           url: `${base}/k/${p.thread.slug}`,
           lastModified: p.updatedAt,
