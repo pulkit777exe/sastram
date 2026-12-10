@@ -81,7 +81,7 @@ export default function PrivacyPage() {
           Privacy Policy
         </SerifHeading>
 
-        <p className="text-lg text-muted-foreground mb-4">Last updated: November 2026</p>
+        <p className="text-lg text-muted-foreground mb-4">Last updated: December 2026</p>
         <p className="rounded-card border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900 mb-10">
           <strong>Draft notice:</strong> this policy describes current behavior for transparency and is not legal advice. It may
           change as the service and legal review evolve. Related drafts: <Link href="/cookies" className="underline">Cookie Notice</Link>,{' '}
@@ -115,8 +115,11 @@ export default function PrivacyPage() {
               </a>
               . Do not use public repository issues for abuse, copyright, privacy, DMCA, emergency, legal, or
               sensitive-personal-data reports. For privacy-related account requests, use Settings → Account export/delete
-              where available; for private concerns, use in-app reporting or operator-configured private contacts when
-              available. Do not invent a contact; if no private operator channel is configured, say so.
+              where available. In-app reporting covers message content/behavior. For privacy-related account requests, use
+              Settings → Account export/delete where available. For privacy, DMCA, legal, or copyright concerns, use
+              operator-configured private contacts when available; for copyright or takedown concerns, see
+              <Link href="/dmca" className="text-brand hover:underline">Copyright &amp; Takedown Notice</Link>. Do not invent a
+              contact; if no private operator channel is configured, say so.
             </p>
           </section>
         </div>

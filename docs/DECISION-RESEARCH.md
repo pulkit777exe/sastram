@@ -112,12 +112,12 @@ model CorrectionEvent {
 
 ### Current codebase state
 
-- **Promotion gate** (`lib/services/knowledge-promotion.ts`): PUBLIC, not deleted, not outdated, `verifiedAt != null`, `resolutionScore > 85`, non-empty `aiSummary`, no blocking `DISPUTED/CONTESTED` claims on non-deleted messages.
+- **Promotion gate** (`lib/services/knowledge-promotion.ts`): PUBLIC, not deleted, not outdated, `verifiedAt != null`, `resolutionScore > 85`, non-blank trimmed `aiSummary`, no blocking `DISPUTED/CONTESTED` claims on non-deleted messages.
 - **Demotion is now soft (decided 2026-12-01):** ineligible knowledge pages transition to `DEMOTED` with timestamp/reason; public/sitemap/embedding reads filter `ACTIVE`. History is preserved.
 - **Reconciliation:** targeted `reconcileKnowledgePageForThread` on relevant changes; cron global promote/demote. Best-effort error handling.
 - **Read guard:** `getPublicKnowledgeBySlug` requires PUBLIC/live/not outdated/verified and no blocking claims; it does not recheck score/aiSummary (relies on lifecycle + reconcile/cron). This is intentional defense-in-depth but creates drift risk.
 - **Credibility signals:** AI resolution score is AI-estimated; confidence decays by provenance age (`modules/threads/confidence-decay.ts`, 30d grace, 90d half-life, min 0.05). Human verification is separate. Claim status from vote net/total. Topic credibility is heuristic, request-cached, explicitly not user expertise.
-- **Diagnostic hook added:** `getKnowledgePromotionDiagnostic(threadId)` returns eligibility/reasons/signals (no UI yet).
+- **Diagnostic hook + UI added:** `getKnowledgePromotionDiagnostic(threadId)` returns eligibility/reasons/signals; admin-only `getKnowledgePromotionDiagnosticAction` powers shipped `KnowledgePromotionDiagnostic`, rendered on thread pages for admins; claim-set history included.
 
 ### Observed risks
 

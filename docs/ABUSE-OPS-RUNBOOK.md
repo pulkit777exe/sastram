@@ -70,7 +70,7 @@ Provide a minimal, auditable process for handling abuse, copyright/DMCA, privacy
 
 - **Received:** "We received your report. It will be reviewed according to our policies. We cannot guarantee a specific outcome or response timeframe."
 - **Action taken:** "Your report was reviewed and action was taken where appropriate."
-- **No violation found:** "Your report was reviewed. Based on available information, we did not find a policy violation."
+- **No violation found:** "Your report was reviewed. No policy violation was found based on available information."
 - **Need more info:** "We need more information to review your report. Please provide [specific details], avoiding sensitive personal information."
 
 ## Metrics (internal)

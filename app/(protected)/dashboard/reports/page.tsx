@@ -146,9 +146,9 @@ export default async function MyReportsPage() {
             Track the status of reports you&apos;ve submitted. Moderator actions and identities are kept private.
           </p>
           <p className="text-xs text-ink-3 mt-2">
-            <span className="font-medium text-ink-2">Pending review:</span> in review queue.{' '}
-            <span className="font-medium text-ink-2">Action taken:</span> reviewed and a moderation action was applied.{' '}
-            <span className="font-medium text-ink-2">No violation found:</span> reviewed with no policy violation found based on available information.
+            <span className="font-medium text-ink-2">Status:</span> Pending review; Report resolved; Report dismissed.{' '}
+            <span className="font-medium text-ink-2">Templated outcome when available:</span> Action taken; No violation found;
+            Insufficient evidence; Wrong reporting channel; Already resolved. Moderator actions and identities stay private.
           </p>
         </div>
       </div>

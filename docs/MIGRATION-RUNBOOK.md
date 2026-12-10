@@ -20,7 +20,7 @@ All are forward-only and idempotent (`IF NOT EXISTS`/guarded where applicable). 
 - [ ] Confirm target DB is correct (staging first, then production). Do not reset or target wrong/non-disposable DB.
 - [ ] Backup/snapshot per environment policy.
 - [ ] Use direct/unpooled connection for `bun run db:deploy`; app uses pooled connection.
-- [ ] Set `DATABASE_URL_UNPOOLED` to the target direct/unpooled DB. `DATABASE_URL` may be pooled app traffic. If `DATABASE_URL_UNPOOLED` is unset, Prisma derives direct from `DATABASE_URL`, but explicit `DATABASE_URL_UNPOOLED` is safer.
+- [ ] Set `DATABASE_URL_UNPOOLED` to the target direct/unpooled DB. `DATABASE_URL` may be pooled app traffic. If `DATABASE_URL_UNPOOLED` is unset, Prisma derives direct from `DATABASE_URL`, but explicit `DATABASE_URL_UNPOOLED` is safer. For `db:deploy:data-api`, `db:extensions:data-api`, or `db:deploy:data-api --extensions`, `DATABASE_URL` must point at the intended DB; `DATABASE_URL_UNPOOLED` alone is insufficient. Pooled/direct doesn't matter over Neon HTTPS Data API; target DB does.
 - [ ] Verify app is on compatible code (or deploy code that tolerates old/new schema as needed).
 
 ## Apply
@@ -44,7 +44,7 @@ If `bun run db:deploy` / `bun run db:extensions` are unavailable, run `bunx pris
 - [ ] Resolve report with outcome category; reporter sees templated outcome
 - [ ] Submit report appeal as reporter; moderator approves/reopens
 - [ ] Knowledge promotion diagnostic loads for admin
-- [ ] Public `/q/<slug>`, `/k/<slug>`, `/sitemap.xml`, render (use seeded slugs); `/q`, `/k` roots are not pages. Search renders for an authenticated session at `/dashboard/search` and `/dashboard/sai-search`.
+- [ ] Public `/q/<slug>`, `/k/<slug>`, render (use seeded slugs); `/q`, `/k` roots are not pages. Public sitemap generated segments render at `/sitemap/<id>.xml`; smoke `/sitemap/static.xml`, `/sitemap/threads-0.xml`, `/sitemap/knowledge-0.xml`; `/sitemap.xml` root is not generated. Search renders for an authenticated session at `/dashboard/search` and `/dashboard/sai-search`.
 
 ## Rollback strategy
 

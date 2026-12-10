@@ -35,7 +35,14 @@ function getRestrictionNotification(action: string, note: string, banExpiresAt: 
   if (!banExpiresAt) {
     return { title: 'Account Suspended', message: `Your account has been suspended indefinitely. Reason: ${note}` };
   }
-  const until = banExpiresAt.toLocaleDateString();
+  const until = banExpiresAt.toLocaleString(undefined, {
+    year: 'numeric',
+    month: 'short',
+    day: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+    timeZoneName: 'short',
+  });
   return { title: 'Account Suspended', message: `Your account has been suspended until ${until}. Reason: ${note}` };
 }
 

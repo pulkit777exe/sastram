@@ -146,7 +146,9 @@ No active remote code execution or database compromise was found, but several is
 
 ### [M2] Suspension Duration Bug in Report Resolution
 **File**: `modules/reports/service.ts`
-**Impact**: `getBanExpiresAt` returns `null` for `SUSPEND_USER` without a duration, creating a never-expiring ban while status is `SUSPENDED`; `getRestrictionNotification` says "indefinitely". This is inconsistent — a SUSPENDED user should have a defined duration.
+**Impact**: `getBanExpiresAt` returns `null` for `SUSPEND_USER` without a duration, creating a never-expiring suspension while status is `SUSPENDED`; `getRestrictionNotification` says "indefinitely." The shipped admin report dialog supplies a finite duration defaulting to `24h`, but server-level `SUSPEND_USER` can omit `duration`. Current behavior is intentional but requires operators to choose indefinite vs timed suspension explicitly.
+
+**Current correction (2026-12-10):** no `7-day` fallback remains. With an explicit duration, `getBanExpiresAt` uses it; without one, suspension is indefinite. `getRestrictionNotification` renders `until <expiry>` with time + timezone or `suspended indefinitely`.
 
 ### [M3] Dead/Duplicated Code Candidates
 **Files**: `modules/moderation/schemas.ts` (exports with no consumers), `modules/bounties/repository.ts` (only create/list/total, no claim path), `modules/threads/repository.ts` (`findRelatedThreads` re-export, internal usage only), `modules/threads/read.ts` (fragile information_schema workaround).
@@ -193,7 +195,7 @@ This project does not enable Postgres row-level security in its schema or migrat
 | Fix | Status |
 |-----|--------|
 | **M1** | ✅ `components/ai-search/StreamingText.tsx` — source URLs gated by `isSafePublicUrl` |
-| **M2** | ✅ `modules/reports/service.ts` — 7-day default suspension, "7 days" in notification |
+| **M2** | ✅ `modules/reports/service.ts` — no `7-day` / `7 days` fallback; `SUSPEND_USER` without duration is indefinite; explicit durations are honored; shipped admin dialog defaults to `24h`; expiry notification includes time + timezone; no-expiry says `suspended indefinitely` |
 | **M3** | ✅ Dead code removed: unused `banUserSchema`/`deleteMessageSchema` (`modules/moderation/schemas.ts`), unused `findRelatedThreads` + related helpers (`modules/threads/relations.ts`), fragile `information_schema` probe replaced by direct `p."messageId" IS NULL` (`modules/threads/read.ts`) |
 | **M4** | ✅ Error-code mapping: `modules/reports/actions.ts`, `modules/read-receipts/actions.ts`, `app/api/invitations/accept/route.ts`, `modules/polls/actions.ts` |
 | **L1** | ✅ Implemented — `inviteeId` bound on acceptance; backfill migration for pre-existing ACCEPTED rows |

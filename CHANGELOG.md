@@ -8,7 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed (Phase 2: security and correctness hardening)
 
-- **Single promotion trigger:** removed the knowledge-promotion call from `update-threads`; the standalone daily `GET /api/cron/promote-knowledge` is now the only trigger, with route tests and a source guard.
+- **Single scheduled global trigger:** removed the knowledge-promotion call from `update-threads`; the standalone daily `GET /api/cron/promote-knowledge` is the only scheduled global trigger, with route tests and a source guard. Targeted per-thread `reconcileKnowledgePageForThread` reconciliation still runs on claim/promotion-relevant changes.
 - **Digest access N+1:** the daily digest now loads one bounded thread/invitation snapshot per subscription page and makes exact per-recipient decisions via `canReadFromSnapshot`; `user.findMany` / `threadInvitation.findMany` are gone from the digest path.
 - **Password-reset truth:** documented that email + password is a supported sign-in method, kept the reset modal/API, marked the orphaned standalone pages noindex, and moved the wrapper to Better Auth `requestPasswordResetEmailOTP`.
 - **Prisma adapter trust:** `pgbouncer=true` is appended only for Neon/pooler URLs in production; startup now logs `PrismaNeon` vs `PrismaPg`; added adapter-selection unit tests and a CI readiness assertion for `"database":"ok"`.

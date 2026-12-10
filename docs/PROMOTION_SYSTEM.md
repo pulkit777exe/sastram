@@ -17,7 +17,7 @@ A thread is promoted only while **all** of these are true:
 - `isOutdated = false` — stale answers are not published as current knowledge.
 - `verifiedAt != null` — a human (thread creator, MODERATOR, or ADMIN) confirmed the resolution.
 - `resolutionScore > 85` — above `KNOWLEDGE_PROMOTION_THRESHOLD`.
-- `aiSummary` is non-empty after trimming. The thread name and description are
+- `aiSummary` is non-blank after trimming. The thread name and description are
   never used as fallbacks; a page without a real synthesized answer is skipped.
 - No `DISPUTED` or `CONTESTED` claims on non-deleted messages (minimal claim-driven promotion gate).
 

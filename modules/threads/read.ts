@@ -606,14 +606,14 @@ async function getClaimLineageExtras(threadId: string, verificationSessionId: st
       select: { id: true, version: true, sourceResultId: true, sourceSessionId: true, createdAt: true },
     }),
     prisma.aiSearchResult.findFirst({
-      where: { sessionId: verificationSessionId },
-      orderBy: { createdAt: 'desc' },
+      where: { sessionId: verificationSessionId, supersededAt: null },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       select: { id: true },
     }),
   ]);
 
   const hasNewerAiResult = Boolean(
-    activeClaimSet?.sourceResultId && latestResult?.id && activeClaimSet.sourceResultId !== latestResult.id
+    activeClaimSet && latestResult?.id && activeClaimSet.sourceResultId !== latestResult.id
   );
 
   return { activeClaimSet, hasNewerAiResult };

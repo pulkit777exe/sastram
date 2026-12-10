@@ -56,7 +56,7 @@ const actionButtons = [
     label: 'Remove + Suspend',
     icon: Clock,
     variant: 'outline' as const,
-    description: 'Temporary suspension',
+    description: 'Suspension for selected duration',
   },
   {
     key: 'BAN_USER',
