@@ -69,7 +69,7 @@ export default function TermsPage() {
           Terms of Service
         </SerifHeading>
 
-        <p className="text-lg text-muted-foreground mb-4">Last updated: November 2026</p>
+        <p className="text-lg text-muted-foreground mb-4">Last updated: December 2026</p>
         <p className="rounded-card border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900 mb-10">
           <strong>Draft notice:</strong> these terms are provided for transparency and are not legal advice. They may change as the
           service and legal review evolve. Related drafts: <Link href="/privacy" className="underline">Privacy Policy</Link>,{' '}

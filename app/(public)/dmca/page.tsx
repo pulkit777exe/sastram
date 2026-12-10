@@ -21,7 +21,7 @@ export default function DmcaPage() {
           Copyright &amp; Takedown Notice
         </SerifHeading>
 
-        <p className="text-lg text-muted-foreground mb-4">Last updated: November 2026</p>
+        <p className="text-lg text-muted-foreground mb-4">Last updated: December 2026</p>
         <p className="rounded-card border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900 mb-10">
           <strong>Draft notice:</strong> this page provides a good-faith reporting process for transparency and is not legal
           advice and not a substitute for formal legal counsel. Procedures may change as the service is reviewed.
@@ -31,9 +31,14 @@ export default function DmcaPage() {
           <section className="space-y-3">
             <h2 className="text-xl font-semibold text-foreground">1. Report abusive or infringing content</h2>
             <p className="text-muted-foreground leading-relaxed">
-              If you believe content on Sastram is abusive, violates policy, or infringes your rights, please report it using
-              in-app reporting where available and/or contact the project maintainers. Repeated or credible reports may limit
-              public visibility of affected content while moderators review it.
+              If you believe content on Sastram is abusive, violates policy, or infringes your rights, report abusive or
+              policy-violating content using in-app reporting where available. For copyright, DMCA, or other takedown concerns,
+              use the operator-configured private abuse/legal contact channel in Contact when available. Do not send sensitive
+              material through public issues. No removal, account action, or response timeframe is guaranteed. Depending on
+              current policy, pending reports from distinct reporters may cause public visibility to be restricted or noindexed
+              while moderators review; currently one pending distinct reporter can trigger noindex, two can trigger soft-hide,
+              auto-mod/system reports are excluded from current distinct-reporter thresholds, and independent public-eligibility
+              checks may also apply.
             </p>
           </section>
 

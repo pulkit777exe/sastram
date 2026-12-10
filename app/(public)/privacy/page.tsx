@@ -104,7 +104,7 @@ export default function PrivacyPage() {
           <section className="space-y-4">
             <h2 className="text-xl font-semibold text-foreground">8. Contact</h2>
             <p className="text-muted-foreground leading-relaxed">
-              Questions about this policy? Open an issue in the{' '}
+              Questions about this policy? For non-sensitive project questions, open an issue in the{' '}
               <a
                 href="https://github.com/pulkit777exe/sastram/issues"
                 target="_blank"
@@ -113,8 +113,10 @@ export default function PrivacyPage() {
               >
                 Sastram repository
               </a>
-              . For privacy-related account requests, use Settings → Account export/delete where available. If you use a
-              public repository issue, avoid sharing sensitive personal information.
+              . Do not use public repository issues for abuse, copyright, privacy, DMCA, emergency, legal, or
+              sensitive-personal-data reports. For privacy-related account requests, use Settings → Account export/delete
+              where available; for private concerns, use in-app reporting or operator-configured private contacts when
+              available. Do not invent a contact; if no private operator channel is configured, say so.
             </p>
           </section>
         </div>

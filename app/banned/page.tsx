@@ -85,8 +85,7 @@ export default async function BannedPage() {
           </div>
 
           <div className="text-xs text-muted-foreground pt-4 border-t border-line">
-            For technical or account-access problems where you cannot use this page, you can open an
-            issue in the{' '}
+            For non-sensitive technical project questions, you can open an issue in the{' '}
             <a
               href="https://github.com/pulkit777exe/sastram/issues"
               target="_blank"
@@ -95,8 +94,11 @@ export default async function BannedPage() {
             >
               Sastram repository
             </a>{' '}
-            as a secondary fallback. Do not share passwords or sensitive personal data in public
-            issues.
+            as a secondary fallback. Account-access, abuse, emergency, legal, privacy, or
+            sensitive-data concerns should not be sent through public issues. Use this page, in-app
+            reporting where available, or operator-configured private contacts when available. Do
+            not share passwords or sensitive personal data in public issues; no private contact
+            should be invented.
           </div>
         </div>
       </div>
