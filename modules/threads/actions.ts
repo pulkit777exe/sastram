@@ -639,7 +639,7 @@ export const getClaimSetHistoryAction = createServerAction(
 
 const claimSetClaimsInput = z.object({
   threadId: z.string().cuid(),
-  claimSetId: z.string().cuid(),
+  claimSetId: z.string().min(1),
 });
 
 export const getClaimSetClaimsAction = createServerAction(
