@@ -64,10 +64,11 @@ test.describe("Search and thread UX", () => {
   });
   test("mobile search recovers from an interrupted stream and confirms publication", async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
-    let requests = 0;
+    const queries = [];
     await page.route("**/api/ai/forum-search", async (route) => {
+      queries.push(route.request().postDataJSON().query);
       const events = [{ phase: "searching" }];
-      if (++requests > 1) {
+      if (queries.length > 1) {
         events.push({
           phase: "done",
           sessionId: "session-verify",
@@ -86,11 +87,14 @@ test.describe("Search and thread UX", () => {
     });
 
     await page.goto("/dashboard/sai-search");
-    await page.getByLabel("Search query").fill("Explain server rendering");
+    const query = "Explain server rendering";
+    await page.getByLabel("Search query").fill(query);
     await page.getByRole("button", { name: "Send", exact: true }).click();
+    await expect.poll(() => queries).toEqual([query]);
     await expect(page.getByRole("alert").filter({ hasText: "The answer was interrupted" })).toBeVisible();
     await page.getByRole("button", { name: "Try Again" }).click();
     await expect(page.getByText("Recovered search answer")).toBeVisible();
+    expect(queries).toEqual([query, query]);
 
     const reviewButton = page.getByRole("button", { name: "Ask community to review" });
     await reviewButton.click();

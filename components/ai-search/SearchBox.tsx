@@ -1,6 +1,6 @@
 'use client';
 
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { Filter } from 'lucide-react';
 import { toasts } from '@/lib/utils/toast';
 
@@ -53,6 +53,9 @@ const DRAFT_WARNING_THRESHOLD = 400;
 const INPUT_MIN_HEIGHT = 28;
 const INPUT_MAX_HEIGHT = 120;
 const INLINE_WIDTH_OFFSET = 16;
+const subscribeToHydration = () => () => {};
+const getClientSnapshot = () => true;
+const getServerSnapshot = () => false;
 
 export function SearchBox({
   onSearch,
@@ -60,6 +63,7 @@ export function SearchBox({
   compact = false,
   initialQuery = '',
 }: SearchBoxProps) {
+  const hydrated = useSyncExternalStore(subscribeToHydration, getClientSnapshot, getServerSnapshot);
   const [draft, setDraft] = useState(initialQuery);
   const [model, setModel] = useState(MODELS[1]);
   const [modelOpen, setModelOpen] = useState(false);
@@ -112,10 +116,10 @@ export function SearchBox({
   };
 
   const MIN_QUERY_LENGTH = 3;
-  const canSend = draft.trim().length >= MIN_QUERY_LENGTH && !isLoading;
+  const canSend = hydrated && draft.trim().length >= MIN_QUERY_LENGTH && !isLoading;
 
   const send = () => {
-    if (isLoading) return;
+    if (!hydrated || isLoading) return;
     if (draft.trim().length < MIN_QUERY_LENGTH) {
       toasts.error('Type at least 3 characters');
       return;
@@ -282,7 +286,7 @@ export function SearchBox({
                   send();
                 }
               }}
-              disabled={isLoading}
+              disabled={!hydrated || isLoading}
               placeholder={compact ? 'Search again…' : 'Search or type / for commands…'}
               aria-label="Search query"
               className="min-h-7 min-w-0 w-full col-span-full resize-none px-1 py-1 text-[15px] leading-6 text-ink outline-none wrap:anywhere placeholder:text-ink-2"
@@ -384,7 +388,7 @@ export function SearchBox({
             <Button
               type="button"
               aria-label="Send"
-              disabled={isLoading}
+              disabled={!canSend}
               onClick={send}
               className="size-9 shrink-0 rounded-full transition-all duration-200 enabled:active:scale-[0.94] col-start-4 row-start-2"
               style={{
