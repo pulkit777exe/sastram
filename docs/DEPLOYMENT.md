@@ -11,6 +11,10 @@ Server-only values are read at runtime. `NEXT_PUBLIC_*` values are embedded in
 the client bundle during `next build`, so they must be correct **before** the
 image is built.
 
+Vercel uses the same frozen Bun install as CI and Docker. The install skips
+dependency lifecycle scripts, including the local QStash emulator download.
+The build script runs `prisma generate` before `next build`.
+
 Docker builds accept these build args (defaults are non-secret placeholders):
 
 ```bash

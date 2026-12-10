@@ -1,4 +1,5 @@
 {
+  "installCommand": "bun install --frozen-lockfile --ignore-scripts",
   "functions": {
     "app/api/**/*.ts": {
       "maxDuration": 60
