@@ -29,8 +29,8 @@ const STATUS_STYLES: Record<MyReportListItem['status'], string> = {
 
 const STATUS_LABELS: Record<MyReportListItem['status'], string> = {
   PENDING: 'Pending review',
-  RESOLVED: 'Action taken',
-  DISMISSED: 'No violation found',
+  RESOLVED: 'Report resolved',
+  DISMISSED: 'Report dismissed',
 };
 
 const OUTCOME_LABELS: Record<NonNullable<MyReportListItem['reporterOutcomeCategory']>, string> = {
