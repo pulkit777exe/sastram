@@ -8,8 +8,10 @@ test("landing page supports keyboard navigation and boots its theme under CSP", 
   const csp = headers["content-security-policy"] ?? headers["content-security-policy-report-only"];
   const nonce = csp?.match(/'nonce-([^']+)'/)?.[1];
   expect(nonce).toBeTruthy();
-  const themeScript = page.locator("script").filter({ hasText: '"sastram-theme"' }).first();
-  expect(await themeScript.evaluate((script) => script.nonce)).toBe(nonce);
+  const themeNonce = await page.locator("script").evaluateAll((scripts) =>
+    scripts.find((script) => !script.type && script.textContent?.includes('"sastram-theme"'))?.nonce
+  );
+  expect(themeNonce).toBe(nonce);
 
   const skipLink = page.getByRole("link", { name: "Skip to main content" });
   await page.keyboard.press("Tab");
