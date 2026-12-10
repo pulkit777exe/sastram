@@ -1,119 +1,79 @@
-import { describe, it, afterEach } from 'mocha';
+import { describe, it, afterEach, beforeEach } from 'mocha';
 import { expect } from 'chai';
-import sinon from 'sinon';
-import type { NextRequest } from 'next/server';
-import { mockRequest } from '../helpers';
+import { NextRequest } from 'next/server';
+import { GET } from '@/app/api/cron/promote-knowledge/route';
 import { resetEnvCache } from '@/lib/config/env';
+import { installFakePrisma } from '@/test/support/fake-prisma';
 
-const routeModulePath = require.resolve('@/app/api/cron/promote-knowledge/route');
-const promotionModulePath = require.resolve('@/lib/services/knowledge-promotion');
-const cronAuthModulePath = require.resolve('@/lib/middleware/cron-auth');
-const loggerModulePath = require.resolve('@/lib/infrastructure/logger');
+const SECRET = 'test-secret-that-is-at-least-32-chars-long';
+const ENDPOINT = 'http://localhost:3000/api/cron/promote-knowledge';
 
-type RouteModule = { GET: (req: NextRequest) => Promise<Response> };
-
-function stubModule(path: string, exports: Record<string, unknown>) {
-  require.cache[path] = {
-    id: path,
-    filename: path,
-    loaded: true,
-    exports,
-  } as NodeModule;
-}
-
-function loadRoute(options: { promotion: sinon.SinonStub; stubAuth?: boolean }): {
-  GET: (req: NextRequest) => Promise<Response>;
-} {
-  stubModule(promotionModulePath, { promoteThreadsToKnowledgePages: options.promotion });
-
-  if (options.stubAuth === false) {
-    // Let the route load the real verifyCronAuth for auth coverage.
-    delete require.cache[cronAuthModulePath];
-  } else {
-    stubModule(cronAuthModulePath, { verifyCronAuth: () => null });
-  }
-
-  stubModule(loggerModulePath, {
-    logger: {
-      info: () => undefined,
-      warn: () => undefined,
-      error: () => undefined,
-      debug: () => undefined,
-    },
-  });
-
-  delete require.cache[routeModulePath];
-  const route = require(routeModulePath) as RouteModule;
-  return { GET: route.GET };
+function request(token?: string) {
+  return new NextRequest(ENDPOINT, { headers: token ? { authorization: `Bearer ${token}` } : {} });
 }
 
 describe('GET /api/cron/promote-knowledge', () => {
-  const originalEnv = process.env.CRON_SECRET;
+  let originalSecret: string | undefined;
+  let restore: (() => void) | undefined;
+
+  beforeEach(() => {
+    originalSecret = process.env.CRON_SECRET;
+    process.env.CRON_SECRET = SECRET;
+    resetEnvCache();
+  });
 
   afterEach(() => {
-    delete require.cache[routeModulePath];
-    delete require.cache[promotionModulePath];
-    delete require.cache[cronAuthModulePath];
-    delete require.cache[loggerModulePath];
-
-    if (originalEnv === undefined) {
-      delete process.env.CRON_SECRET;
-    } else {
-      process.env.CRON_SECRET = originalEnv;
-    }
+    restore?.();
+    restore = undefined;
+    if (originalSecret === undefined) delete process.env.CRON_SECRET;
+    else process.env.CRON_SECRET = originalSecret;
     resetEnvCache();
   });
 
-  it('returns 401 when CRON_SECRET is set but auth header is missing', async () => {
-    process.env.CRON_SECRET = 'test-secret-that-is-at-least-32-chars-long';
-    resetEnvCache();
+  it('rejects missing and invalid tokens before starting database work', async () => {
+    let calls = 0;
+    restore = installFakePrisma({
+      'knowledgePage.updateMany': async () => { calls++; return { count: 0 }; },
+    });
 
-    const promotion = sinon.stub().resolves({});
-    const { GET } = loadRoute({ promotion, stubAuth: false });
-    const res = await GET(mockRequest('/api/cron/promote-knowledge'));
-    const body = await res.json();
-
-    expect(res.status).to.equal(401);
-    expect(body.error).to.equal('Unauthorized');
-    sinon.assert.notCalled(promotion);
+    expect((await GET(request())).status).to.equal(401);
+    expect((await GET(request('wrong-secret'))).status).to.equal(401);
+    expect(calls).to.equal(0);
   });
 
-  it('returns 401 when auth header has wrong secret', async () => {
-    process.env.CRON_SECRET = 'test-secret-that-is-at-least-32-chars-long';
-    resetEnvCache();
+  it('returns 500 when the database cannot enumerate candidates', async () => {
+    restore = installFakePrisma({
+      'knowledgePage.updateMany': async () => ({ count: 0 }),
+      'knowledgePage.findMany': async () => [],
+      'thread.findMany': async () => { throw new Error('database unavailable'); },
+    });
 
-    const promotion = sinon.stub().resolves({});
-    const { GET } = loadRoute({ promotion, stubAuth: false });
-    const res = await GET(
-      mockRequest('/api/cron/promote-knowledge', {
-        headers: { Authorization: 'Bearer wrong-secret' },
-      })
-    );
-    const body = await res.json();
-
-    expect(res.status).to.equal(401);
-    expect(body.error).to.equal('Unauthorized');
-    sinon.assert.notCalled(promotion);
+    const response = await GET(request(SECRET));
+    expect(response.status).to.equal(500);
+    expect(await response.json()).to.include({ success: false });
   });
 
-  it('promotes once and returns the service result on the happy path', async () => {
-    const promotionResult = {
-      candidates: 3,
+  it('returns successful demotion and promotion counts', async () => {
+    restore = installFakePrisma({
+      'knowledgePage.updateMany': async () => ({ count: 2 }),
+      'knowledgePage.findMany': async () => [],
+      'thread.findMany': async () => [{ id: 'thread-ready', aiSummary: 'A verified answer' }],
+      'knowledgePage.findUnique': async () => null,
+      'knowledgePage.upsert': async () => ({}),
+    });
+
+    const response = await GET(request(SECRET));
+    const body = await response.json();
+    expect(response.status).to.equal(200);
+    expect(body.success).to.equal(true);
+    expect(body.data).to.deep.equal({
+      candidates: 1,
       created: 1,
-      updated: 1,
-      unchanged: 1,
+      updated: 0,
+      unchanged: 0,
       demoted: 2,
       skipped: 0,
-    };
-    const promotion = sinon.stub().resolves(promotionResult);
-    const { GET } = loadRoute({ promotion });
-
-    const res = await GET(mockRequest('/api/cron/promote-knowledge'));
-    const body = await res.json();
-
-    expect(res.status).to.equal(200);
-    expect(body.success).to.equal(true);
-    expect(body.data).to.deep.equal(promotionResult);
-    sinon.assert.calledOnce(promotion);
+      failed: 0,
+    });
   });
 });

@@ -62,6 +62,44 @@ test.describe("Search and thread UX", () => {
     await expect.poll(() => requests).toBe(2);
     await expect(page.getByText("Resumed search answer")).toBeVisible();
   });
+  test("mobile search recovers from an interrupted stream and confirms publication", async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    let requests = 0;
+    await page.route("**/api/ai/forum-search", async (route) => {
+      const events = [{ phase: "searching" }];
+      if (++requests > 1) {
+        events.push({
+          phase: "done",
+          sessionId: "session-verify",
+          resultId: "result-verify",
+          publicSourceOnly: true,
+          synthesis: { text: "Recovered search answer", citations: [], sourceCount: 1 },
+          sources: [],
+          followUps: []
+        });
+      }
+      await route.fulfill({
+        status: 200,
+        contentType: "text/event-stream",
+        body: events.map((event) => `data: ${JSON.stringify(event)}\n\n`).join("")
+      });
+    });
+
+    await page.goto("/dashboard/sai-search");
+    await page.getByLabel("Search query").fill("Explain server rendering");
+    await page.getByRole("button", { name: "Send", exact: true }).click();
+    await expect(page.getByRole("alert").filter({ hasText: "The answer was interrupted" })).toBeVisible();
+    await page.getByRole("button", { name: "Try Again" }).click();
+    await expect(page.getByText("Recovered search answer")).toBeVisible();
+
+    const reviewButton = page.getByRole("button", { name: "Ask community to review" });
+    await reviewButton.click();
+    const confirmation = page.getByRole("alertdialog", { name: "Publish for community review?" });
+    await expect(confirmation).toBeVisible();
+    await confirmation.getByRole("button", { name: "Cancel" }).click();
+    await expect(confirmation).toBeHidden();
+    await expect(reviewButton).toBeFocused();
+  });
   test("thread header actions are icon-only and show hover tooltips", async ({ page }) => {
     await page.goto(THREAD);
     await page.waitForLoadState("networkidle");

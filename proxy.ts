@@ -23,6 +23,7 @@ const PUBLIC_PATHS = [
   '/q',
   '/k',
   '/sitemap',
+  '/sitemap-index.xml',
   '/api/auth',
   '/api/email-otp',
   '/api/sign-in',

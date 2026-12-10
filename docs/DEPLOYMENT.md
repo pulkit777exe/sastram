@@ -217,7 +217,7 @@ Vercel sends this automatically when `CRON_SECRET` is configured. For another
 scheduler, make the same request yourself.
 
 `update-threads` also runs bounded retention before AI fan-out: expired Better
-Auth sessions/verifications, expired AI-search cache/history, old invitations,
+Auth sessions/verifications, expired shared AI-search cache, AI-search sessions deleted over 30 days ago, old invitations,
 and read notifications older than 90 days. Soft-deleted users/threads are
 hard-purged after 30 days.
 
@@ -274,7 +274,7 @@ without them. Rotate the signing keys together with the publish credentials.
   code.
 - Soft-deleted users and threads are purged after 30 days by the
   `update-threads` cron. The same job removes expired sessions/verifications,
-  expired AI-search cache/history, old invitations, and read notifications
+  expired shared AI-search cache, AI-search sessions deleted over 30 days ago, old invitations, and read notifications
   older than 90 days.
 - Attachment rows use `ON DELETE SET NULL`, so hard-purging a thread leaves the
   blob cleanup record intact; `cleanup-blobs` then deletes the object.

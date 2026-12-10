@@ -14,6 +14,8 @@ import { hashQuery } from './hash';
 export interface PersistedSession {
   id: string;
   query: string;
+  resultId?: string;
+  publicSourceOnly?: boolean;
   queryType: string | null;
   title: string | null;
   synthesis: string;
@@ -32,6 +34,41 @@ export interface PersistOptions {
   parentSessionId?: string;
   title?: string;
   timings?: PhaseTimings;
+  publicSourceOnly?: boolean;
+}
+
+function searchSessionMetrics(synthesis: SynthesisResult, timings?: PhaseTimings) {
+  return {
+    queryType: synthesis.queryType,
+    processingMs: synthesis.processingTimeMs,
+    classifyMs: timings?.classifyMs ?? null,
+    searchMs: timings?.searchMs ?? null,
+    crossrefMs: timings?.crossrefMs ?? null,
+    synthesizeMs: timings?.synthesizeMs ?? null,
+    provider: timings?.provider ?? null,
+    tokenCostUsd: timings?.tokenCostUsd ?? null,
+  };
+}
+
+function searchResultData(
+  queryHash: string,
+  synthesis: SynthesisResult,
+  sources: Source[],
+  followUps: string[]
+): Omit<Prisma.AiSearchResultUncheckedCreateInput, 'sessionId'> {
+  return {
+    queryHash,
+    synthesis: synthesis.text,
+    citations: (synthesis.citations ?? []) as unknown as Prisma.InputJsonValue,
+    followUps: (followUps ?? []) as unknown as Prisma.InputJsonValue,
+    evidence: (synthesis.evidence ?? []) as unknown as Prisma.InputJsonValue,
+    confidence: Math.round(synthesis.confidence ?? 0),
+    sourceCount: sources.length,
+    conflictFound: synthesis.conflictData?.detected ?? false,
+    conflictData: (synthesis.conflictData ?? null) as unknown as Prisma.InputJsonValue,
+    sources: (sources ?? []) as unknown as Prisma.InputJsonValue,
+    expiresAt: new Date(Date.now() + 6 * 60 * 60 * 1000),
+  };
 }
 
 /** Best-effort persist — failures are logged, never thrown. */
@@ -42,53 +79,31 @@ export async function persistSearchSession(
   sources: Source[],
   followUps: string[],
   opts: PersistOptions = {}
-): Promise<string | null> {
+): Promise<{ sessionId: string; resultId: string } | null> {
   try {
     const queryHash = hashQuery(query);
-    const timings = opts.timings;
     const sessionId = opts.id ?? crypto.randomUUID();
-    const session = await prisma.$transaction(async (tx) => {
+    return await prisma.$transaction(async (tx) => {
       const s = await tx.aiSearchSession.create({
         data: {
           id: sessionId,
           userId,
           query,
           queryHash,
-          queryType: synthesis.queryType,
           title: opts.title ?? null,
           parentSessionId: opts.parentSessionId ?? null,
           cacheHit: Boolean(synthesis.cachedAt),
-          processingMs: synthesis.processingTimeMs,
-          classifyMs: timings?.classifyMs ?? null,
-          searchMs: timings?.searchMs ?? null,
-          crossrefMs: timings?.crossrefMs ?? null,
-          synthesizeMs: timings?.synthesizeMs ?? null,
-          provider: timings?.provider ?? null,
-          tokenCostUsd: timings?.tokenCostUsd ?? null,
+          ...searchSessionMetrics(synthesis, opts.timings),
         },
       });
 
-      await tx.aiSearchResult.create({
-        data: {
-          sessionId: s.id,
-          queryHash,
-          synthesis: synthesis.text,
-          citations: (synthesis.citations ?? []) as unknown as Prisma.InputJsonValue,
-          followUps: (followUps ?? []) as unknown as Prisma.InputJsonValue,
-          evidence: (synthesis.evidence ?? []) as unknown as Prisma.InputJsonValue,
-          confidence: Math.round(synthesis.confidence ?? 0),
-          sourceCount: sources.length,
-          conflictFound: synthesis.conflictData?.detected ?? false,
-          conflictData: (synthesis.conflictData ?? null) as unknown as Prisma.InputJsonValue,
-          sources: (sources ?? []) as unknown as Prisma.InputJsonValue,
-          expiresAt: new Date(Date.now() + 6 * 60 * 60 * 1000),
-        },
+      const result = await tx.aiSearchResult.create({
+        data: { sessionId: s.id, ...searchResultData(queryHash, synthesis, sources, followUps), publicSourceOnly: opts.publicSourceOnly ?? false },
+        select: { id: true },
       });
 
-      return s;
+      return { sessionId: s.id, resultId: result.id };
     });
-
-    return session.id;
   } catch (err: unknown) {
     logger.error('[ai-search] Failed to persist search session', {
       error: err instanceof Error ? err.message : String(err),
@@ -106,58 +121,37 @@ export async function appendSearchResultToSession(
   synthesis: SynthesisResult,
   sources: Source[],
   followUps: string[],
-  opts: Pick<PersistOptions, 'timings'> = {}
-): Promise<boolean> {
+  opts: Pick<PersistOptions, 'timings' | 'publicSourceOnly'> = {}
+): Promise<string | null> {
   try {
     const queryHash = hashQuery(query);
-    const timings = opts.timings;
-    const updated = await prisma.aiSearchSession.updateMany({
-      where: { id: sessionId, userId, deletedAt: null },
-      data: {
-        queryType: synthesis.queryType,
-        processingMs: synthesis.processingTimeMs,
-        classifyMs: timings?.classifyMs ?? null,
-        searchMs: timings?.searchMs ?? null,
-        crossrefMs: timings?.crossrefMs ?? null,
-        synthesizeMs: timings?.synthesizeMs ?? null,
-        provider: timings?.provider ?? null,
-        tokenCostUsd: timings?.tokenCostUsd ?? null,
-      },
-    });
-    if (updated.count === 0) return false;
+    // Updating the owned session locks it until the new result and its lineage commit.
+    return await prisma.$transaction(async (tx) => {
+      const updated = await tx.aiSearchSession.updateMany({
+        where: { id: sessionId, userId, queryHash, deletedAt: null },
+        data: searchSessionMetrics(synthesis, opts.timings),
+      });
+      if (updated.count === 0) return null;
 
-    const created = await prisma.aiSearchResult.create({
-      data: {
-        sessionId,
-        queryHash,
-        synthesis: synthesis.text,
-        citations: (synthesis.citations ?? []) as unknown as Prisma.InputJsonValue,
-        followUps: (followUps ?? []) as unknown as Prisma.InputJsonValue,
-        evidence: (synthesis.evidence ?? []) as unknown as Prisma.InputJsonValue,
-        confidence: Math.round(synthesis.confidence ?? 0),
-        sourceCount: sources.length,
-        conflictFound: synthesis.conflictData?.detected ?? false,
-        conflictData: (synthesis.conflictData ?? null) as unknown as Prisma.InputJsonValue,
-        sources: (sources ?? []) as unknown as Prisma.InputJsonValue,
-        expiresAt: new Date(Date.now() + 6 * 60 * 60 * 1000),
-      },
-      select: { id: true },
-    });
+      const created = await tx.aiSearchResult.create({
+        data: { sessionId, ...searchResultData(queryHash, synthesis, sources, followUps), publicSourceOnly: opts.publicSourceOnly ?? false },
+        select: { id: true },
+      });
 
-    // Option B lineage marker: keep old results for audit, but mark them superseded.
-    await prisma.aiSearchResult.updateMany({
-      where: { sessionId, id: { not: created.id }, supersededAt: null },
-      data: { supersededAt: new Date(), supersededByResultId: created.id },
-    });
+      await tx.aiSearchResult.updateMany({
+        where: { sessionId, id: { not: created.id }, supersededAt: null },
+        data: { supersededAt: new Date(), supersededByResultId: created.id },
+      });
 
-    return true;
+      return created.id;
+    });
   } catch (err: unknown) {
     logger.error('[ai-search] Failed to append regenerated session result', {
       error: err instanceof Error ? err.message : String(err),
       userId,
       sessionId,
     });
-    return false;
+    return null;
   }
 }
 
@@ -215,7 +209,8 @@ export async function listUserSearchSessions(
     take: limit + 1,
     include: {
       results: {
-        orderBy: { createdAt: 'desc' },
+        where: { supersededAt: null },
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
         take: 1,
       },
     },
@@ -245,7 +240,8 @@ export async function getSearchSession(
     where: { id: sessionId, userId, deletedAt: null },
     include: {
       results: {
-        orderBy: { createdAt: 'desc' },
+        where: { supersededAt: null },
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
         take: 1,
       },
     },
@@ -316,6 +312,8 @@ function mapSession(s: {
   parentSessionId: string | null;
   createdAt: Date;
   results: Array<{
+    id: string;
+    publicSourceOnly: boolean;
     synthesis: string;
     sourceCount: number;
     citations?: unknown;
@@ -334,6 +332,8 @@ function mapSession(s: {
     query: s.query,
     queryType: s.queryType,
     title: s.title,
+    resultId: result?.id,
+    publicSourceOnly: result?.publicSourceOnly ?? false,
     synthesis: result?.synthesis ?? '',
     citations: (result?.citations as unknown as Citation[]) ?? [],
     sourceCount: result?.sourceCount ?? 0,

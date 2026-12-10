@@ -14,6 +14,17 @@ describe('knowledge promotion', () => {
     restore = null;
   });
 
+  it('distinguishes a database failure from an empty successful run', async () => {
+    restore = installFakePrisma({
+      'knowledgePage.updateMany': async () => ({ count: 0 }),
+      'knowledgePage.findMany': async () => [],
+      'thread.findMany': async () => { throw new Error('database unavailable'); },
+    });
+
+    const result = await promoteThreadsToKnowledgePages();
+    expect(result).to.include({ candidates: 0, failed: 1, skipped: 0 });
+  });
+
   it('promotes only public, live, verified, current threads with a real aiSummary', async () => {
     let candidateWhere: unknown;
     const upserts: unknown[] = [];

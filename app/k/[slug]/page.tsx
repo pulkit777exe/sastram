@@ -6,6 +6,7 @@ import {
   getPendingDistinctReporterCount,
   getPublicKnowledgeBySlug,
   shouldSoftHidePublicThread,
+  PUBLIC_REPORT_NOINDEX_THRESHOLD,
 } from '@/lib/public-content/thread';
 import { ROUTES } from '@/lib/config/routes';
 import { explainResolution, summarizeClaimSignal } from '@/lib/utils/resolution-explanation';
@@ -29,7 +30,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
     title: page.thread.name,
     description,
     alternates: { canonical: url },
-    robots: { index: true, follow: true },
+    robots: { index: pendingDistinctReporters < PUBLIC_REPORT_NOINDEX_THRESHOLD, follow: true },
     openGraph: { title: page.thread.name, description, url, type: 'article' },
     twitter: { card: 'summary_large_image', title: page.thread.name, description },
   };
@@ -49,7 +50,7 @@ export default async function KnowledgePage({ params }: Props) {
 
   if (softHidden) {
     return (
-      <main className="mx-auto w-full max-w-3xl px-4 py-10 md:px-6">
+      <main id="main-content" tabIndex={-1} className="mx-auto w-full max-w-3xl px-4 py-10 md:px-6">
         <nav className="mb-6 text-sm text-ink-3">
           <Link href="/" className="hover:text-ink">Sastram</Link>
           <span className="mx-2">/</span>
@@ -126,30 +127,21 @@ export default async function KnowledgePage({ params }: Props) {
   });
   const siteUrl = process.env.NEXT_PUBLIC_APP_URL ?? 'http://localhost:3000';
   const canonical = `${siteUrl}/k/${page.thread.slug}`;
-  const qaJsonLd = {
+  const articleJsonLd = {
     '@context': 'https://schema.org',
-    '@type': 'QAPage',
-    mainEntity: {
-      '@type': 'Question',
-      name: page.thread.name,
-      text: page.thread.description || page.thread.name,
-      answerCount: 1,
-      acceptedAnswer: {
-        '@type': 'Answer',
-        text: page.synthesizedContent,
-        url: canonical,
-        dateCreated: page.thread.createdAt.toISOString(),
-        ...(page.thread.verifiedAt ? { dateModified: page.thread.verifiedAt.toISOString() } : {}),
-        author: { '@type': 'Organization', name: 'Sastram' },
-      },
-    },
+    '@type': 'Article',
+    headline: page.thread.name,
+    articleBody: page.synthesizedContent,
+    mainEntityOfPage: canonical,
+    dateModified: page.updatedAt.toISOString(),
+    author: { '@type': 'Organization', name: 'Sastram' },
   };
 
   return (
-    <main className="mx-auto w-full max-w-3xl px-4 py-10 md:px-6">
+    <main id="main-content" tabIndex={-1} className="mx-auto w-full max-w-3xl px-4 py-10 md:px-6">
       <script
         type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(qaJsonLd).replace(/</g, '\\u003c') }}
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(articleJsonLd).replace(/</g, '\\u003c') }}
       />
       <nav className="mb-6 text-sm text-ink-3">
         <Link href="/" className="hover:text-ink">Sastram</Link>

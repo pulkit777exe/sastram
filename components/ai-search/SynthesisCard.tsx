@@ -1,6 +1,7 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
+import { useRouter } from 'next/navigation';
 import { Sparkles, AlertTriangle, MessageSquarePlus, GitFork } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import type { ConflictInfo, Citation, Source, ResearchEvidence } from '@/modules/ai-search/types';
@@ -8,10 +9,17 @@ import { orderSourcesByCitation } from '@/modules/ai-search/citations';
 import { StreamingText, type RetryStyle, type FeedbackType } from './StreamingText';
 import { CollectionSaveButton } from '@/components/collections/CollectionSaveButton';
 import { Button } from '@/components/ui/button';
-import { toasts } from '@/lib/utils/toast';
-import { createThreadAction } from '@/modules/threads/actions';
+import {
+  AlertDialog,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog';
+import { createThreadAction, createVerificationThreadAction } from '@/modules/threads/actions';
 import { renderCitationSources } from '@/modules/ai-search/citation-sources';
-import { createVerificationThreadAction } from '@/modules/threads/actions';
 
 interface SynthesisCardProps {
   text: string;
@@ -22,6 +30,9 @@ interface SynthesisCardProps {
   queryType: 'factual' | 'opinion' | 'technical' | 'comparison';
   query?: string;
   sessionId?: string;
+  resultId?: string;
+  publicSourceOnly?: boolean;
+  saveFailed?: boolean;
   evidence?: ResearchEvidence[];
   onCiteClick?: (sourceId: string) => void;
   isStreaming?: boolean;
@@ -47,6 +58,9 @@ export function SynthesisCard({
   queryType,
   query,
   sessionId,
+  resultId,
+  publicSourceOnly,
+  saveFailed,
   evidence = [],
   onCiteClick,
   isStreaming = false,
@@ -55,11 +69,16 @@ export function SynthesisCard({
   onFeedback,
   onRegenerate,
 }: SynthesisCardProps) {
-  const [actionBusy, setActionBusy] = useState<string | null>(null);
+  const router = useRouter();
+  const [publication, setPublication] = useState<'fork' | 'verify' | null>(null);
+  const [actionBusy, setActionBusy] = useState(false);
+  const [actionError, setActionError] = useState('');
+  const publishButton = useRef<HTMLButtonElement | null>(null);
   const typeConfig = QUERY_TYPE_LABELS[queryType] || QUERY_TYPE_LABELS.technical;
 
   const orderedSources = useMemo(() => orderSourcesByCitation(sources, citations), [sources, citations]);
-  const hasStructuredVerification = !isStreaming && Boolean(sessionId) && evidence.length > 0;
+  const canPublish = Boolean(publicSourceOnly && sessionId && resultId);
+  const hasStructuredVerification = canPublish && evidence.length > 0;
 
   const saveMetadata = useMemo(
     () => ({ type: 'ai_synthesis', text, queryType, sourceCount, sources: orderedSources.slice(0, 3), citations }),
@@ -67,20 +86,28 @@ export function SynthesisCard({
   );
 
 
-  async function forkIntoThread(mode: 'fork' | 'verify') {
-    if (!text) return;
-    setActionBusy(mode);
+  function confirmPublication(mode: 'fork' | 'verify', trigger: HTMLButtonElement) {
+    publishButton.current = trigger;
+    setActionError('');
+    setPublication(mode);
+  }
+
+  async function forkIntoThread() {
+    if (!text || !publication || actionBusy || saveFailed) return;
+    const mode = publication;
+    setActionBusy(true);
+    setActionError('');
     try {
       const q = (query || 'AI search result').slice(0, 100);
-      if (mode === 'verify' && hasStructuredVerification && sessionId) {
-        const title = `Verify: ${q}`.slice(0, 120);
-        const res = await createVerificationThreadAction({ sessionId, title });
-        if (res?.ok && res.data?.slug) {
-          toasts.success('Verification thread created');
-          // eslint-disable-next-line @next/next/no-location-assign-relative-destination -- navigate after server action create
-          window.location.href = `/dashboard/threads/${res.data.slug}`;
+      if (canPublish && sessionId && resultId) {
+        const purpose = mode === 'verify' && hasStructuredVerification ? 'verify' : 'discussion';
+        const title = `${purpose === 'verify' ? 'Verify' : 'Discussion'}: ${q}`;
+        const res = await createVerificationThreadAction({ sessionId, resultId, title, purpose });
+        if (res.ok && res.data?.slug) {
+          setPublication(null);
+          router.push(`/dashboard/threads/${res.data.slug}`);
         } else {
-          toasts.error(res?.error || 'Failed to create verification thread');
+          setActionError(res.error || 'Could not create the verification thread. Try again.');
         }
         return;
       }
@@ -94,18 +121,17 @@ export function SynthesisCard({
         text,
         citeLines ? `\n**Sources**\n${citeLines}` : '',
       ].filter(Boolean).join('\n\n').slice(0, 9000);
-      const res = await createThreadAction({ title, description: `From Sai multi-source search (${queryType})`, initialMessage: body });
-      if (res?.ok && res.data?.slug) {
-        toasts.success(mode === 'verify' ? 'Verification thread created' : 'Thread created from answer');
-        // eslint-disable-next-line @next/next/no-location-assign-relative-destination -- navigate after server action create
-        window.location.href = `/dashboard/threads/${res.data.slug}`;
+      const res = await createThreadAction({ title, description: `From Sai multi-source search (${queryType})`, initialMessage: body, visibility: 'PRIVATE' });
+      if (res.ok && res.data?.slug) {
+        setPublication(null);
+        router.push(`/dashboard/threads/${res.data.slug}`);
       } else {
-        toasts.error(res?.error || 'Failed to create thread');
+        setActionError(res.error || 'Could not create the discussion. Try again.');
       }
     } catch {
-      toasts.error(mode === 'verify' ? 'Failed to create verification thread' : 'Failed to create thread');
+      setActionError('Could not create the thread. Try again.');
     } finally {
-      setActionBusy(null);
+      setActionBusy(false);
     }
   }
 
@@ -133,8 +159,8 @@ export function SynthesisCard({
       </div>
 
       {/* Header */}
-      <div className="flex items-center justify-between px-5 pt-4 pb-3">
-        <div className="flex items-center gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-2 px-4 pt-4 pb-3 sm:px-5">
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
           <Sparkles size={15} className="text-ink" />
           <span className="text-[13px] font-semibold text-ink">Sai Synthesis</span>
           <span className="text-[12px] text-ink-3">
@@ -143,7 +169,6 @@ export function SynthesisCard({
         </div>
 
         <div className="flex items-center gap-2">
-          <CollectionSaveButton metadata={saveMetadata} label="Save" />
           <Badge variant={typeConfig.variant} className="px-2 py-0.5 text-[11px] font-medium rounded-full">
             {typeConfig.label}
           </Badge>
@@ -151,7 +176,7 @@ export function SynthesisCard({
       </div>
 
       {/* Content wrapper */}
-      <div className="px-5 pb-5">
+      <div className="min-w-0 px-4 pb-5 sm:px-5">
         <StreamingText
           text={text}
           sources={orderedSources}
@@ -165,63 +190,61 @@ export function SynthesisCard({
         />
       </div>
 
-      {/* Answer actions */}
-      {!isStreaming && text && (
-        <div className="px-5 pb-4 border-t border-line pt-3 space-y-2.5">
-          <p className="text-[12px] leading-relaxed text-ink-2">
-            {hasStructuredVerification ? (
-              <>
-                Turn this AI-estimated answer into a claim-by-claim verification thread. The community can confirm or dispute each claim.
-              </>
-            ) : (
-              <>
-                AI synthesis is AI-estimated. Claim-by-claim verification isn&apos;t available for this answer, but you can start a thread for community review and evidence.
-              </>
-            )}
-          </p>
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="text-[11px] font-medium uppercase tracking-wider text-ink-3 mr-1">Actions</span>
-            <Button
-              type="button"
-              variant={hasStructuredVerification ? 'default' : 'outline'}
-              size="sm"
-              className="h-7 gap-1.5 rounded-full text-xs"
-              onClick={() => forkIntoThread('verify')}
-              disabled={actionBusy !== null}
-            >
-              <MessageSquarePlus size={12} />
-              {actionBusy === 'verify'
-                ? 'Creating…'
-                : hasStructuredVerification
-                  ? 'Ask community to verify'
-                  : 'Ask community to review'}
-            </Button>
-            <Button
-              type="button"
-              variant={hasStructuredVerification ? 'outline' : 'ghost'}
-              size="sm"
-              className="h-7 gap-1.5 rounded-full text-xs"
-              onClick={() => forkIntoThread('fork')}
-              disabled={actionBusy !== null}
-            >
-              <GitFork size={12} /> {actionBusy === 'fork' ? 'Creating…' : 'Fork into thread'}
-            </Button>
-            {sessionId && onRegenerate && (
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                className="h-7 gap-1.5 rounded-full text-xs"
-                onClick={onRegenerate}
-                disabled={actionBusy !== null}
-              >
-                <Sparkles size={12} /> Regenerate answer
-              </Button>
-            )}
-            <CollectionSaveButton metadata={saveMetadata} label="Save to collection" />
-          </div>
+      {!isStreaming && (
+        <div className="space-y-3 border-t border-line px-4 py-3 sm:px-5">
+          {saveFailed ? (
+            <p role="status" className="text-sm text-ink-2">
+              This answer is visible here, but it couldn’t be saved to history. Start a new search to try saving another answer.
+            </p>
+          ) : (
+            <>
+              <p className="text-sm text-ink-2">
+                {hasStructuredVerification
+                  ? 'Invite the community to confirm or dispute individual claims.'
+                  : canPublish ? 'Start a public discussion to ask for feedback and sources.' : 'Create a private discussion from this answer.'}
+              </p>
+              <div className="flex flex-wrap items-center gap-2">
+                {canPublish && <Button type="button" className="min-h-11" onClick={(event) => confirmPublication('verify', event.currentTarget)}>
+                  <MessageSquarePlus aria-hidden="true" />
+                  {hasStructuredVerification ? 'Ask community to verify' : 'Ask community to review'}
+                </Button>}
+                <Button type="button" variant="outline" className="min-h-11" onClick={(event) => confirmPublication('fork', event.currentTarget)}>
+                  <GitFork aria-hidden="true" /> {canPublish ? 'Fork into thread' : 'Create private discussion'}
+                </Button>
+                {sessionId && onRegenerate && (
+                  <Button type="button" variant="ghost" className="min-h-11" onClick={onRegenerate}>
+                    <Sparkles aria-hidden="true" /> Regenerate answer
+                  </Button>
+                )}
+                <CollectionSaveButton metadata={saveMetadata} label="Save to collection" />
+              </div>
+            </>
+          )}
         </div>
       )}
+
+      <AlertDialog open={publication !== null} onOpenChange={(open) => { if (!open && !actionBusy) setPublication(null); }}>
+        <AlertDialogContent onCloseAutoFocus={(event) => {
+          event.preventDefault();
+          publishButton.current?.focus();
+        }}>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{!canPublish ? 'Create a private discussion?' : publication === 'verify' ? 'Publish for community review?' : 'Publish a discussion?'}</AlertDialogTitle>
+            <AlertDialogDescription>
+              {canPublish
+                ? 'Your question and this answer will be visible on a public thread. Review both before publishing.'
+                : 'The thread will be private to your account when created.'}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          {actionError && <p role="alert" className="text-sm text-sai-red">{actionError}</p>}
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={actionBusy}>Cancel</AlertDialogCancel>
+            <Button type="button" disabled={actionBusy} onClick={() => void forkIntoThread()}>
+              {actionBusy ? 'Creating…' : canPublish ? 'Publish thread' : 'Create private thread'}
+            </Button>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
       {/* Conflict Warning */}
       {conflictData?.detected && (

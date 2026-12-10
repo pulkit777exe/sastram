@@ -28,6 +28,33 @@ function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise
   return Promise.race([promise, timeout]).finally(() => clearTimeout(timeoutId));
 }
 
+async function getActiveSessionProfile(userId: string) {
+  const user = await prisma.user.findUnique({
+    where: { id: userId, deletedAt: null },
+    select: { role: true, status: true, preferences: true },
+  });
+  if (user?.status !== 'SUSPENDED') return user;
+
+  const now = new Date();
+  const restored = await prisma.user.updateMany({
+    where: {
+      id: userId,
+      deletedAt: null,
+      status: 'SUSPENDED',
+      bans: {
+        some: { threadId: null, isActive: true, expiresAt: { lte: now } },
+        none: {
+          threadId: null,
+          isActive: true,
+          OR: [{ expiresAt: null }, { expiresAt: { gt: now } }],
+        },
+      },
+    },
+    data: { status: 'ACTIVE' },
+  });
+  return restored.count > 0 ? { ...user, status: 'ACTIVE' as const } : user;
+}
+
 export const getSession = cache(async (): Promise<SessionPayload | null> => {
   let session: Awaited<ReturnType<typeof auth.api.getSession>> | null = null;
   const headersList = await headers();
@@ -72,10 +99,7 @@ export const getSession = cache(async (): Promise<SessionPayload | null> => {
                 include: { user: true },
               });
               if (dbSession && dbSession.expiresAt > new Date() && !dbSession.user.deletedAt) {
-                const fullUser = await prisma.user.findUnique({
-                  where: { id: dbSession.user.id, deletedAt: null },
-                  select: { role: true, status: true, preferences: true },
-                });
+                const fullUser = await getActiveSessionProfile(dbSession.user.id);
                 if (fullUser && fullUser.status !== 'BANNED' && fullUser.status !== 'SUSPENDED') {
                   return {
                     user: {
@@ -119,10 +143,7 @@ export const getSession = cache(async (): Promise<SessionPayload | null> => {
           include: { user: true },
         });
         if (dbSession && dbSession.expiresAt > new Date() && !dbSession.user.deletedAt) {
-          const fullUser = await prisma.user.findUnique({
-            where: { id: dbSession.user.id, deletedAt: null },
-            select: { role: true, status: true, preferences: true },
-          });
+          const fullUser = await getActiveSessionProfile(dbSession.user.id);
           if (fullUser && fullUser.status !== 'BANNED' && fullUser.status !== 'SUSPENDED') {
             return {
               user: {
@@ -150,10 +171,7 @@ export const getSession = cache(async (): Promise<SessionPayload | null> => {
 
   async function tryFetchWithLogging(attempt: number): Promise<Pick<User, 'role' | 'status' | 'preferences'> | null> {
     try {
-      return await prisma.user.findUnique({
-        where: { id: user.id, deletedAt: null },
-        select: { role: true, status: true, preferences: true },
-      });
+      return await getActiveSessionProfile(user.id);
     } catch (err) {
       logger.warn('[auth] Failed to fetch full user profile', {
         userId: user.id,

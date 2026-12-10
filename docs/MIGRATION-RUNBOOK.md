@@ -14,6 +14,8 @@ Migrations included in this runbook (not a complete per-environment ledger; use 
 
 All are forward-only and idempotent (`IF NOT EXISTS`/guarded where applicable). **Never edit applied migrations.**
 
+The additive `20261210123000_add_search_public_provenance` migration must be applied before deploying the code that reads the provenance column. Existing results default to private discussion eligibility. Application of this migration has not been verified in any environment.
+
 ## Pre-flight
 
 - [x] Configured Neon dev DB applied (2026-12-04). Remaining envs still need apply.
@@ -44,7 +46,7 @@ If `bun run db:deploy` / `bun run db:extensions` are unavailable, run `bunx pris
 - [ ] Resolve report with outcome category; reporter sees templated outcome
 - [ ] Submit report appeal as reporter; moderator approves/reopens
 - [ ] Knowledge promotion diagnostic loads for admin
-- [ ] Public `/q/<slug>`, `/k/<slug>`, render (use seeded slugs); `/q`, `/k` roots are not pages. Public sitemap generated segments render at `/sitemap/<id>.xml`; smoke `/sitemap/static.xml`, `/sitemap/threads-0.xml`, `/sitemap/knowledge-0.xml`; `/sitemap.xml` root is not generated. Search renders for an authenticated session at `/dashboard/search` and `/dashboard/sai-search`.
+- [ ] Public `/q/<slug>`, `/k/<slug>`, render (use seeded slugs); `/q`, `/k` roots are not pages. Public sitemap generated segments render at `/sitemap/<id>.xml`; smoke `/sitemap/static.xml`, `/sitemap/threads-0.xml`, `/sitemap/knowledge-0.xml`; `/robots.txt` advertises `/sitemap-index.xml`, which lists the generated segments. Search renders for an authenticated session at `/dashboard/search` and `/dashboard/sai-search`.
 
 ## Rollback strategy
 

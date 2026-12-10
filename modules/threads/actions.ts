@@ -59,6 +59,7 @@ function splitPollOptions(raw: string): string[] {
 
 const createThreadInput = z.object({
   title: z.string().min(3).max(120),
+  visibility: z.literal('PRIVATE').optional(),
   description: z.string().max(480).optional().or(z.literal('')),
   initialMessage: z
     .string()
@@ -76,7 +77,7 @@ const createThreadInput = z.object({
 
 export const createThreadAction = createServerAction(
   { schema: createThreadInput, actionName: 'createThreadAction' },
-  async ({ title, description, initialMessage, pollQuestion, pollOptions, pollExpiresAt }) => {
+  async ({ title, visibility, description, initialMessage, pollQuestion, pollOptions, pollExpiresAt }) => {
     const session = await requireSessionOrThrow();
     await enforceNewAccountWriteLimitOrThrow({ userId: session.user.id, role: session.user.role, action: 'thread' });
     const rl = await rateLimit({ key: `create-thread:${session.user.id}`, type: 'message' });
@@ -109,6 +110,7 @@ export const createThreadAction = createServerAction(
       slug: buildThreadSlug(safeTitle),
       createdBy: session.user.id,
       initialMessage: safeInitial,
+      visibility,
     });
 
     if (result.initialMessage) {
@@ -217,15 +219,17 @@ export const loadThreadMessages = createServerAction(
 );
 
 export const markThreadVerified = createServerAction(
-  { schema: threadIdOnly, actionName: 'markThreadVerified' },
-  async ({ threadId }) => {
+  { schema: threadIdOnly.extend({ revision: z.iso.datetime() }), actionName: 'markThreadVerified' },
+  async ({ threadId, revision }) => {
     const session = await requireSessionOrThrow();
-    const rl = await rateLimit({ key: `rematerialize-claims:${session.user.id}`, type: 'message' });
+    const rl = await rateLimit({ key: `verify-thread:${session.user.id}`, type: 'message' });
     if (!rl.success) throw new AppError('Too many requests. Please slow down.', 'RATE_LIMITED', 429);
     await requireManageOrThrow(threadId, session.user.id, session.user.role);
 
-    await updateThreadVerified(threadId, session.user.id);
-    void reconcileKnowledgePageForThread(threadId).catch(() => undefined);
+    if (!(await updateThreadVerified(threadId, session.user.id, new Date(revision)))) {
+      throw new AppError('This thread changed. Refresh it and review the latest version before verifying.', 'CONFLICT', 409);
+    }
+    await reconcileKnowledgePageForThread(threadId);
 
     return actionSuccess({ ok: true });
   }
@@ -339,7 +343,9 @@ export const backfillThreadMessages = createServerAction(
 );
 
 const createVerificationThreadInput = z.object({
-  sessionId: z.string().cuid(),
+  sessionId: z.union([z.string().uuid(), z.string().cuid()]),
+  resultId: z.string().cuid(),
+  purpose: z.enum(['verify', 'discussion']).default('verify'),
   title: z.string().min(3).max(120).optional().or(z.literal('')),
 });
 
@@ -353,7 +359,7 @@ function buildVerificationInitialMessage(query: string, synthesis: string): stri
 
 export const createVerificationThreadAction = createServerAction(
   { schema: createVerificationThreadInput, actionName: 'createVerificationThreadAction' },
-  async ({ sessionId, title }) => {
+  async ({ sessionId, resultId, purpose, title }) => {
     const session = await requireSessionOrThrow();
     await enforceNewAccountWriteLimitOrThrow({ userId: session.user.id, role: session.user.role, action: 'thread' });
     const rl = await rateLimit({ key: `create-verify-thread:${session.user.id}`, type: 'message' });
@@ -363,7 +369,7 @@ export const createVerificationThreadAction = createServerAction(
       where: { id: sessionId, userId: session.user.id, deletedAt: null },
       include: {
         results: {
-          orderBy: { createdAt: 'desc' },
+          where: { id: resultId },
           take: 1,
         },
       },
@@ -374,13 +380,17 @@ export const createVerificationThreadAction = createServerAction(
 
     const result = aiSession.results[0];
     if (!result) {
-      throw new AppError('No claimable evidence available for this answer. Start a plain verification thread instead.', 'VALIDATION_ERROR', 400);
+      throw new AppError('This saved answer is no longer available. Run the search again to verify a fresh answer.', 'VALIDATION_ERROR', 400);
+    }
+
+    if (!result.publicSourceOnly) {
+      throw new AppError('This answer is only available for a private discussion.', 'FORBIDDEN', 403);
     }
 
     const evidence = (result.evidence as unknown as ResearchEvidence[] | null) ?? [];
     const sources = (result.sources as unknown as Source[] | null) ?? [];
-    const claimRows = buildClaimRowsFromEvidence(evidence, sources);
-    if (claimRows.length === 0) {
+    const claimRows = purpose === 'verify' ? buildClaimRowsFromEvidence(evidence, sources) : [];
+    if (purpose === 'verify' && claimRows.length === 0) {
       throw new AppError('No claimable evidence available for this answer. Start a plain verification thread instead.', 'VALIDATION_ERROR', 400);
     }
 
@@ -405,7 +415,7 @@ export const createVerificationThreadAction = createServerAction(
           slug: buildThreadSlug(safeTitle),
           createdBy: session.user.id,
           visibility: 'PUBLIC',
-          verificationSessionId: sessionId,
+          verificationSessionId: purpose === 'verify' ? sessionId : null,
           messageCount: 1,
           messages: {
             create: {
@@ -486,6 +496,7 @@ export const rematerializeClaimSetAction = createServerAction(
       select: {
         id: true,
         slug: true,
+        visibility: true,
         verificationSessionId: true,
         messages: {
           orderBy: { createdAt: 'asc' },
@@ -503,18 +514,21 @@ export const rematerializeClaimSetAction = createServerAction(
 
     const aiSession = await prisma.aiSearchSession.findFirst({
       where: { id: thread.verificationSessionId, userId: session.user.id, deletedAt: null },
-      include: { results: { orderBy: { createdAt: 'desc' }, take: 1 } },
+      include: { results: { where: { supersededAt: null }, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: 1 } },
     });
     // Allow moderators/admins to rematerialize even if they don't own session? 2B says owner+mods/admins.
     // If session owner differs, moderators/admins should still be able to use latest result if accessible.
     const aiSessionAny = aiSession ?? await prisma.aiSearchSession.findFirst({
       where: { id: thread.verificationSessionId, deletedAt: null },
-      include: { results: { orderBy: { createdAt: 'desc' }, take: 1 } },
+      include: { results: { where: { supersededAt: null }, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: 1 } },
     });
     if (!aiSessionAny || !aiSessionAny.results[0]) {
       throw new AppError('No AI search result available for re-materialization', 'NOT_FOUND', 404);
     }
     const latestResult = aiSessionAny.results[0];
+    if (thread.visibility === 'PUBLIC' && !latestResult.publicSourceOnly) {
+      throw new AppError('The latest answer is only available for private discussion.', 'FORBIDDEN', 403);
+    }
     const evidence = (latestResult.evidence as unknown as ResearchEvidence[] | null) ?? [];
     const sources = (latestResult.sources as unknown as Source[] | null) ?? [];
     const claimRows = buildClaimRowsFromEvidence(evidence, sources);
@@ -570,6 +584,11 @@ export const rematerializeClaimSetAction = createServerAction(
           confirmCount: 0,
           disputeCount: 0,
         })),
+      });
+
+      await tx.thread.update({
+        where: { id: threadId },
+        data: { verifiedAt: null, verifiedBy: null },
       });
 
       return newSet;
