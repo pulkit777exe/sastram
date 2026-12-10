@@ -17,7 +17,7 @@ Source: `lib/services/knowledge-promotion.ts`
 - `KNOWLEDGE_PROMOTION_THRESHOLD = 85` (`resolutionScore > 85` required)
 - Blocking claim statuses: `DISPUTED`, `CONTESTED` (any active/legacy-active blocking claim prevents promotion and demotes active knowledge)
 - Requires: PUBLIC, not deleted, not outdated, human `verifiedAt`, non-empty `aiSummary`, no blocking claims
-- Demotion: soft-demote to `KnowledgePageStatus.DEMOTED` with `demotedAt`/`demotedReason`
+- Demotion: soft-demote to `KnowledgePageStatus.DEMOTED` with `demotedAt`/`demotedReason`; KnowledgePage rows/history are preserved, not deleted, when a thread becomes ineligible
 
 ## Change process
 

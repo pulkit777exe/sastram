@@ -22,22 +22,22 @@ This document supports explicit decisions. It does not approve behavior, schema,
 - **1. Lineage (A,B,C):** A - marker-only stale banner now; B - owner+moderator+admin can re-materialize; C - preserve historical claim sets/votes; new claim sets start fresh. No automatic rewriting of materialized claims. Re-materialization is explicit, authorized, auditable.
 - **2. Promotion (A,B,B):** A - any DISPUTED/CONTESTED active claim blocks promotion/active knowledge; B - promotion thresholds documented and owned, not runtime-admin-configurable yet; B - admin-only "why not promoted" diagnostics UI.
 - **3. Moderation (B,B,A):** B - templated reporter outcome category visible to reporter (no moderator identity/private note); B - one reporter appeal/reopen request for dismissed/resolved reports, rate-limited, moderator-reviewed; A - keep current suppression thresholds until abuse simulation and evidence justify change.
-- **4. Legal/ops (TBD/TBD/project owner, A now + B later, A, A):** Legal owner TBD (external counsel), Ops/T&S owner TBD (named human operator), Engineering owner project owner. Intake: dedicated abuse email/form now, in-app private abuse/DMCA form + admin case queue later. No public legal assurances/SLA/DMCA guarantees before counsel review. DMCA/counter-notice remains draft/manual until counsel review. Scaffolds: `docs/LEGAL-OPS-INTAKE.md`, `docs/ABUSE-SIMULATION.md`, `docs/PROMOTION-POLICY.md`, `docs/MIGRATION-RUNBOOK.md` (templates/non-authoritative).
+- **4. Legal/ops (TBD/TBD/project owner, A now + B later, A, A):** Legal owner TBD (external counsel), Ops/T&S owner TBD (named human operator), Engineering owner project owner. Intake: dedicated abuse email/form now, in-app private abuse/DMCA form + admin case queue later. No public legal assurances/SLA/DMCA guarantees before counsel review. DMCA/counter-notice remains draft/manual until counsel review. Scaffolds/templates: `docs/LEGAL-OPS-INTAKE.md`, `docs/ABUSE-SIMULATION.md`, `docs/PROMOTION-POLICY.md`. Canonical migration safety: `docs/MIGRATION-RUNBOOK.md`.
 
 ## 1. Correction lineage / propagation & synthesis claim-linkage
 
 ### Current codebase state
 
-- **No correction model/lineage.** `prisma/schema.prisma` has `Claim`, `ClaimVote`, `AiSearchSession`, `AiSearchResult`; no correction event, claim-set version, or supersession model.
+- **Correction model/lineage (claim-set versioning shipped; formal correction events not).** `prisma/schema.prisma` has `Claim`, `ClaimVote`, `AiSearchSession`, `AiSearchResult`, `ClaimSet`, `ClaimSetStatus`, `Claim.claimSetId`, `ClaimSet.supersedesClaimSetId`, `ClaimSet.supersededAt`, `ClaimSet.supersededByClaimSet`, `AiSearchResult.supersededAt`, `AiSearchResult.supersededByResultId`; legacy claims are backfilled into legacy claim sets. No `CorrectionEvent`, mandatory reason/diff metadata, or complete actor/reason transition log.
 - **Claim linkage is snapshot-at-creation.** `createVerificationThreadAction` (`modules/threads/actions.ts`) materializes `Claim` rows from `AiSearchResult.evidence + sources` via `modules/claims/service.ts:buildClaimRowsFromEvidence`. Claims store denormalized source label/url/excerpt/confidence and start `OPEN`.
-- **Regeneration is minimal.** `/api/ai/forum-search` supports `forceRefresh`; `modules/ai-search/service.ts` bypasses cache; `repository.appendSearchResultToSession` appends a new result to the same owned session. Forced regen is not written to shared query cache. Reads take latest result (`take: 1`).
-- **UI is honest.** `components/thread/claim-list.tsx` warns regeneration does not update materialized claims; shows “needs correction/review” when disputed/contested claims exist.
+- **Regeneration vs rematerialization.** `/api/ai/forum-search` supports `forceRefresh`; `modules/ai-search/service.ts` bypasses cache; `repository.appendSearchResultToSession` appends a new result to the same owned session. Forced regen is not written to shared query cache. Reads take latest result (`take: 1`); ordinary regeneration does not automatically rewrite materialized claims. `rematerializeClaimSetAction` explicitly creates a fresh active claim set from the latest AI result, supersedes the old active set, preserves old claims/votes, resets votes/status, and logs `CLAIM_SET_REMATERIALIZED`.
+- **UI is honest.** `components/thread/claim-list.tsx` warns regeneration does not update materialized claims; shows “needs correction/review” when disputed/contested claims exist; offers authorized rematerialization when a newer AI result exists; shows claim-set history and word-level comparison.
 - **Propagation is narrow.** Claim votes update status (`modules/claims/status.ts`) and best-effort reconcile knowledge page. Knowledge reconciliation blocks/demotes on disputed/contested claims; it does not rewrite claims from newer evidence.
 
 ### Observed risks
 
-- **Stale/divergent truth:** regenerated synthesis can improve while materialized claims remain stale.
-- **No auditability:** no old->new linkage, no actor/reason/diff, no supersession state.
+- **Stale/divergent truth:** regenerated synthesis can improve while materialized claims remain stale; explicit rematerialization can create a fresh claim-set version but is not automatic.
+- **Partial auditability:** old→new claim-set linkage, supersession state, claim history/diff, `CLAIM_SET_REMATERIALIZED`, and promotion diagnostic claim-set history shipped; no formal `CorrectionEvent`, mandatory reason/diff metadata, or complete actor/reason transition log.
 - **LLM evidence compliance:** evidence/citations can be incomplete; creation rejects when no claimable evidence exists.
 - **Denormalized source snapshots:** claim source fields are not canonical source records.
 
@@ -122,7 +122,7 @@ model CorrectionEvent {
 ### Observed risks
 
 - **Policy encoded as constants.** Thresholds/heuristics have product impact without explicit policy owner/change log.
-- **History loss on demotion.** Hard to audit why page disappeared/reappeared.
+- **Audit detail on demotion.** Rows/history are preserved; `demotedAt` and `demotedReason` are set on `DEMOTED`, and reactivation clears them. Actor-level reason history and reappearance audit trails are not separately tracked.
 - **Brigading sensitivity.** One contested claim can block promotion.
 - **Eligibility drift.** Similar but not identical predicates in promotion vs public read.
 
@@ -174,7 +174,7 @@ model KnowledgePage {
 - **Auto-mod:** creates PENDING `OTHER` report as `system@sastram.com` when moderation action != ALLOW.
 - **Suppression:** distinct pending reporters, null reporterId excluded; `>=1` noindex, `>=2` soft-hide; applied to `/q`, `/k`, sitemap. Auto-mod/system reports from `system@sastram.com` remain in moderation queues but are excluded from distinct-reporter noindex/soft-hide counts.
 - **Policy hook:** `SUPPRESSION_EXCLUDED_REPORTER_EMAILS` currently `['system@sastram.com']`; not runtime-admin-configurable; changing it requires code review, `docs/ABUSE-SIMULATION`, actual evidence, and owner approval.
-- **My Reports:** reporter-owned, limited status/timestamps/excerpt; no moderator identity/resolution note/action/PII.
+- **My Reports:** reporter-owned, limited status/timestamps/excerpt; templated `reporterOutcomeCategory` + appeal state when applicable; no moderator identity/private note/raw moderator action/PII. Neutral status labels; separate outcome badge.
 - **Resolution:** `resolveReport` is canonical; note required for non-dismiss; firstResponseAt set on first response; message removal/bans/user notifications as applicable; optional generic reporter notification. Dead status-only bypass removed.
 - **Roles:** report review MODERATOR+ADMIN; admin dashboard pages ADMIN-only; rules/config/admin health/SLA ADMIN-only.
 
