@@ -70,7 +70,7 @@ export function explainResolution(input: ResolutionExplanationInput): Resolution
   const lastVerifiedAt = toDate(input.lastVerifiedAt);
   const provenanceAt = verifiedAt ?? lastVerifiedAt;
   const verifiedRef = verifiedAt ?? lastVerifiedAt;
-  const { confidence } = verifiedRef ? computeConfidence(verifiedRef) : { confidence: 1 };
+  const { confidence } = verifiedRef ? computeConfidence(verifiedRef, now.getTime()) : { confidence: 1 };
   const isVerified = !!verifiedAt;
   const isAged = confidence < 1;
   const effectiveScore = score != null ? Math.round(score * confidence) : null;

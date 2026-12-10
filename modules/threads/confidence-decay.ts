@@ -18,12 +18,14 @@ export const CONFIDENCE_TRUST_THRESHOLD = 0.5;
  *
  * @param scoreTime - when the current resolution was last established: the AI
  * score's computation (`lastVerifiedAt`) or a human verification (`verifiedAt`)
+ * @param nowMs - current timestamp in ms (defaults to real time; injectable for deterministic callers/tests)
  * @returns confidence factor (0–1) and age in days
  */
 export function computeConfidence(
-  scoreTime: Date
+  scoreTime: Date,
+  nowMs: number = Date.now()
 ): { confidence: number; ageDays: number } {
-  const ageMs = Date.now() - scoreTime.getTime();
+  const ageMs = nowMs - scoreTime.getTime();
   const ageDays = Math.max(0, ageMs / MS_PER_DAY);
 
   if (ageDays < RECENCY_THRESHOLD_DAYS) {
