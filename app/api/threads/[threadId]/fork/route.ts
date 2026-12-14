@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { requireSessionOrThrow } from '@/modules/auth';
 import { ok, fail, withErrorHandling, HTTP_STATUS } from '@/lib/utils/api-response';
 import { prisma } from '@/lib/infrastructure/prisma';
-import { requireReadOrThrow, visibilityFilter } from '@/lib/thread-access';
+import { requireReadOrThrow, requireWriteOrThrow, visibilityFilter } from '@/lib/thread-access';
 import {
   carryOverModeSchema,
   forkKindSchema,
@@ -104,7 +104,8 @@ export const POST = withErrorHandling(async (request: NextRequest, context?: { p
 
   // Access resolution returns the thread context; AppError status/code (404 /
   // 403) propagates unchanged through withErrorHandling.
-  const sourceCtx = await requireReadOrThrow(threadId, session.user.id, session.user.role);
+  // Forking writes a new thread — write gate (also blocks banned users).
+  const sourceCtx = await requireWriteOrThrow(threadId, session.user.id, session.user.role);
 
   const safeTitle = title?.trim()
     ? sanitizeUserContent(title.trim()).sanitized.trim().slice(0, 120) || title.trim().slice(0, 120)

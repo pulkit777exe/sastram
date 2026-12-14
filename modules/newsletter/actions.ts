@@ -4,7 +4,7 @@ import { logger } from '@/lib/infrastructure/logger';
 
 import { prisma } from '@/lib/infrastructure/prisma';
 import { requireSession } from '@/modules/auth';
-import { requireReadOrThrow } from '@/lib/thread-access';
+import { requireReadOrThrow, requireWriteOrThrow } from '@/lib/thread-access';
 import { revalidatePath } from 'next/cache';
 import { subscribeToThreadNewsletter } from './repository';
 import { z } from 'zod';
@@ -129,10 +129,10 @@ export const subscribeToThreadAction = withValidation(
   'subscribeToThread',
   async ({ threadId, slug }) => {
     const session = await requireSession(false);
-    // Digests include thread content, so subscribing is a read operation.
-    // Without this gate anyone who knows a private thread's CUID can receive
-    // its messages and AI summary by email.
-    await requireReadOrThrow(threadId, session.user.id, session.user.role);
+    // Subscribing writes a row and grants email delivery of thread content:
+    // the write gate enforces visibility (no private-thread leaks) and
+    // blocks actively banned users.
+    await requireWriteOrThrow(threadId, session.user.id, session.user.role);
 
     try {
       await subscribeToThreadNewsletter({

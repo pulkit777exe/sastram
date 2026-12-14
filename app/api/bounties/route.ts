@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { requireSessionOrThrow } from '@/modules/auth';
 import { ok, fail, withErrorHandling, HTTP_STATUS } from '@/lib/utils/api-response';
-import { requireReadOrThrow } from '@/lib/thread-access';
+import { requireReadOrThrow, requireWriteOrThrow } from '@/lib/thread-access';
 import { createBounty, totalBounty, listBounties } from '@/modules/bounties/repository';
 import { rateLimit } from '@/lib/services/rate-limit';
 
@@ -26,7 +26,8 @@ export const POST = withErrorHandling(async (request: NextRequest) => {
   }
   const body = parsed.data;
 
-  await requireReadOrThrow(body.threadId, session.user.id, session.user.role as never);
+  // Creating a bounty is a write — write gate (also blocks banned users).
+  await requireWriteOrThrow(body.threadId, session.user.id, session.user.role as never);
   const bounty = await createBounty(body.threadId, session.user.id, body.amount);
   return NextResponse.json(ok(bounty), { status: HTTP_STATUS.OK });
 });

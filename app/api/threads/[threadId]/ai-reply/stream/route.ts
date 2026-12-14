@@ -152,6 +152,8 @@ export async function GET(
   const paramError = validateThreadParams(threadId);
   if (paramError) return paramError;
 
+  const rawMessageId = request.nextUrl.searchParams.get('messageId');
+
   // Spend is consumed here, before any DB writes — the sync stream path bills
   // once in the route; no worker is involved.
   const guard = await guardAiRoute(request, {
@@ -160,12 +162,27 @@ export async function GET(
     // bypasses the per-user AI quota entirely.
     quota: { kind: 'analysis' },
     threadId,
+    access: 'write',
     rateLimitScope: 'ai-reply-stream',
     sse: true,
+    // Replay short-circuit via the guard's precheck seam: it runs after
+    // session + rate limit + write access but before quota/spend, so a
+    // completed reply replays for free while fresh generations still bill.
+    // Mirrors the post-guard lookup below exactly (parent + query + non-empty).
+    precheck: async () => {
+      const parent = await resolveParentMessage(threadId, rawMessageId);
+      if (!parent) return null;
+      if (resolveQuery(parent).error) return null;
+      const existing = await findExistingAiReply(threadId, parent.id);
+      if (existing && existing.content.trim().length > 0) {
+        void trackNeonRequest();
+        return buildReplayResponse(request, threadId, parent.id, existing);
+      }
+      return null;
+    },
   });
   if (!guard.ok) return guard.response;
 
-  const rawMessageId = request.nextUrl.searchParams.get('messageId');
   const parentMessage = await resolveParentMessage(threadId, rawMessageId);
 
   if (!parentMessage) {

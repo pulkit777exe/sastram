@@ -27,6 +27,18 @@ export async function POST(request: NextRequest) {
     } catch {
       return NextResponse.json(fail('VALIDATION_ERROR', 'Invalid JSON body'), { status: HTTP_STATUS.BAD_REQUEST });
     }
+    // Per-email limit after parse (IP check above runs pre-parse), so OTP
+    // guessing cannot rotate IPs against one address. A missing/non-string
+    // email skips this and schema validation below reports the error.
+    const rawEmail = (body as { email?: unknown } | null)?.email;
+    const normalizedEmail = typeof rawEmail === 'string' ? rawEmail.trim().toLowerCase() : '';
+    if (normalizedEmail.length > 0 && normalizedEmail.length <= 254) {
+      const emailRateLimitResult = await rateLimit({ key: `otp-reset:email:${normalizedEmail}`, type: 'auth' });
+      if (!emailRateLimitResult.success) {
+        return NextResponse.json(fail('RATE_LIMITED', 'Too many attempts. Please try again later.'), { status: HTTP_STATUS.RATE_LIMITED });
+      }
+    }
+
     const validation = resetOtpSchema.safeParse(body);
     if (!validation.success) {
       return NextResponse.json(fail('VALIDATION_ERROR', 'Email, OTP, and password are required'), { status: HTTP_STATUS.BAD_REQUEST });

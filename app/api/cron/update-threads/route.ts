@@ -42,7 +42,10 @@ export async function GET(req: NextRequest) {
     });
   }
 
-  // QStash guard — fail-open on error (KISS: log and continue)
+  // QStash guard — fail-open on error: every publish in this route goes
+  // through enqueueJob (pushBoundedJob), which drops non-critical jobs when
+  // its own Redis counter increment fails, so continuing cannot publish
+  // uncapped. Log at error level so the unknown cap is operator-visible.
   let dailyCount = 0;
   try {
     dailyCount = await getDailyQstashCount();
@@ -53,7 +56,11 @@ export async function GET(req: NextRequest) {
       return NextResponse.json(ok({ processed: 0, jobsAdded: 0, skipped: true, dailyCount }));
     }
   } catch (error) {
-    logger.warn('[cron/update-threads] failed to get QStash count, continuing (fail-open)', error);
+    logger.error(
+      '[cron/update-threads] failed to get QStash count — daily cap unknown, continuing (fail-open: enqueueJob drops non-critical jobs while Redis is failing)',
+      error,
+      { guardThreshold: QSTASH_GUARD_THRESHOLD }
+    );
     dailyCount = 0;
   }
 

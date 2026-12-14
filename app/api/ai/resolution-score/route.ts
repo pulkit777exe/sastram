@@ -41,6 +41,7 @@ async function fetchThreadForScore(threadId: string) {
       id: true,
       updatedAt: true,
       lastVerifiedAt: true,
+      resolutionScore: true,
       messages: {
         where: { deletedAt: null },
         take: Math.min(parseInt(process.env.AI_ANALYSIS_MESSAGE_LIMIT || '50', 10) || 50, 100),
@@ -60,6 +61,7 @@ const handler = withErrorHandling(async (req: NextRequest) => {
     path: AiCallPath.RESOLUTION_SCORE,
     quota: { kind: 'analysis' },
     threadId,
+    access: 'write',
     rateLimitScope: 'ai-resolution-score',
     sse: false,
   });
@@ -88,7 +90,11 @@ const handler = withErrorHandling(async (req: NextRequest) => {
       id: threadId,
       lastVerifiedAt: previousLastVerifiedAt,
     },
-    data: { resolutionScore: score, lastVerifiedAt: new Date() },
+    data: {
+      resolutionScore: score,
+      lastVerifiedAt: new Date(),
+      ...(thread.resolutionScore !== score ? { verifiedAt: null, verifiedBy: null } : {}),
+    },
   });
 
   if (updated.count === 0) {

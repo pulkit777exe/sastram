@@ -1,12 +1,14 @@
 import 'server-only';
 
-import { betterAuth, APIError } from 'better-auth';
+import { betterAuth, APIError, type SecondaryStorage } from 'better-auth';
+import type { Redis } from '@upstash/redis';
 import { prismaAdapter } from 'better-auth/adapters/prisma';
 import { emailOTP } from 'better-auth/plugins';
 import { oAuthProxy } from 'better-auth/plugins';
 import { dash, sentinel } from '@better-auth/infra';
 import { prisma } from '@/lib/infrastructure/prisma';
 import { getEnv } from '@/lib/config/env';
+import { getUpstashRedis } from '@/lib/infrastructure/redis-upstash';
 import { logger } from '@/lib/infrastructure/logger';
 
 const env = getEnv();
@@ -18,6 +20,44 @@ const env = getEnv();
  */
 const infraApiKey = env.BETTER_AUTH_API_KEY?.trim() ?? '';
 const infraKvUrl = env.BETTER_AUTH_KV_URL ?? env.BETTER_AUTH_IDENTIFY_URL;
+
+/** Upstash reads auto-deserialize JSON; Better Auth stores JSON strings. */
+function toStoredString(value: unknown): string | null {
+  if (value === null || value === undefined) return null;
+  return typeof value === 'string' ? value : JSON.stringify(value);
+}
+
+/**
+ * Shared (cross-instance) secondary storage over the existing Upstash REST
+ * client, so Better Auth rate limiting is not per-serverless-instance.
+ * Keys are prefixed to avoid colliding with app-owned Redis keys.
+ */
+function createUpstashSecondaryStorage(redis: Redis): SecondaryStorage {
+  const prefix = (key: string) => `ba:${key}`;
+  return {
+    get: async (key) => toStoredString(await redis.get(prefix(key))),
+    getAndDelete: async (key) => toStoredString(await redis.getdel(prefix(key))),
+    increment: async (key, ttl) => {
+      const [count] = await redis.pipeline().incr(prefix(key)).expire(prefix(key), ttl, 'NX').exec();
+      return typeof count === 'number' ? count : Number(count ?? 0);
+    },
+    set: async (key, value, ttl) => {
+      if (ttl !== undefined && ttl > 0) {
+        await redis.set(prefix(key), value, { ex: ttl });
+      } else {
+        await redis.set(prefix(key), value);
+      }
+    },
+    delete: async (key) => {
+      await redis.del(prefix(key));
+    },
+  };
+}
+
+// Only attach when Redis is configured (mirrors the sentinel gating below);
+// otherwise Better Auth keeps its in-memory rate-limit storage.
+const redisClient = getUpstashRedis();
+const secondaryStorage = redisClient ? createUpstashSecondaryStorage(redisClient) : undefined;
 
 /**
  * better-auth throws `APIError` for expected rejections (invalid OTP, bad
@@ -100,10 +140,19 @@ export const auth = betterAuth({
   // that disable protection for raw /api/auth/* endpoints.
   rateLimit: {
     enabled: env.RATE_LIMIT_ENABLED,
-    storage: 'memory',
+    storage: secondaryStorage ? 'secondary-storage' : 'memory',
     window: 60,
     max: 100,
   },
+  // DB-backed session/verification rows alongside the cache so session
+  // list/revoke and DB fallback reads keep working with secondary storage.
+  ...(secondaryStorage
+    ? {
+        secondaryStorage,
+        session: { storeSessionInDatabase: true },
+        verification: { storeInDatabase: true },
+      }
+    : {}),
   account: {
     accountLinking: {
       enabled: true,
@@ -144,11 +193,15 @@ export const auth = betterAuth({
   },
   socialProviders: buildSocialProviders(),
   plugins: [
-    dash({
-      apiUrl: env.BETTER_AUTH_API_URL,
-      kvUrl: infraKvUrl,
-      apiKey: infraApiKey,
-    }),
+    ...(infraApiKey
+      ? [
+          dash({
+            apiUrl: env.BETTER_AUTH_API_URL,
+            kvUrl: infraKvUrl,
+            apiKey: infraApiKey,
+          }),
+        ]
+      : []),
     ...(infraApiKey
       ? [
           sentinel({

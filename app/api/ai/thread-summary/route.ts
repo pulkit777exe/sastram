@@ -78,6 +78,7 @@ const handler = withErrorHandling(async (req: NextRequest) => {
     path: AiCallPath.THREAD_SUMMARY,
     quota: { kind: 'analysis' },
     threadId,
+    access: 'write',
     rateLimitScope: 'ai-thread-summary',
     sse: false,
     // Eligibility is cheap: reject "<20 messages" before quota/spend is consumed.

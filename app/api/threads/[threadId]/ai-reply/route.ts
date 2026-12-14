@@ -4,6 +4,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { logger } from '@/lib/infrastructure/logger';
 import { ok, fail, withErrorHandling, HTTP_STATUS } from '@/lib/utils/api-response';
 import { guardAiRoute } from '@/lib/middleware/ai-guard-route';
+import { requireWriteOrThrow } from '@/lib/thread-access';
 import { AiCallPath } from '@/lib/services/ai-cost-classification';
 import { extractAiInlineQuery } from '@/modules/messages/ai-inline';
 import { randomUUID } from 'node:crypto';
@@ -82,6 +83,10 @@ const handler = withErrorHandling(async (
   });
   if (!guard.ok) return guard.response;
   const session = guard.session;
+
+  // Enqueuing an AI reply creates a message — write gate on top of the
+  // guard's read check so banned users cannot trigger billed AI writes.
+  await requireWriteOrThrow(threadId, session.user.id, session.user.role);
 
   const parentMessage = await resolveParentMessage(threadId);
   if (!parentMessage) {

@@ -49,13 +49,16 @@ describe('POST /api/ai/thread-dna', () => {
       },
       'threadInvitation.findFirst': async () => null,
       'user.findUnique': async () => ({ email: 'test@example.com' }),
+      'userBan.findFirst': async () => null,
     });
     const guardRoute = require('@/lib/middleware/ai-guard-route');
-    const { requireReadOrThrow } = require('@/lib/thread-access');
+    const { requireReadOrThrow, requireWriteOrThrow } = require('@/lib/thread-access');
     guardRoute.setGuardDepsForTests({
       checkGuards: async () => ({ ok: true }),
-      checkAccess: (tid: string, sess: { user: { id: string; role: never } }) =>
-        requireReadOrThrow(tid, sess.user.id, sess.user.role),
+      checkAccess: (tid: string, sess: { user: { id: string; role: never } }, access: 'read' | 'write') =>
+        access === 'write'
+          ? requireWriteOrThrow(tid, sess.user.id, sess.user.role)
+          : requireReadOrThrow(tid, sess.user.id, sess.user.role),
     });
 
     try {

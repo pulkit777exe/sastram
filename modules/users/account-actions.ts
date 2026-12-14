@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { headers } from 'next/headers';
 import { auth } from '@/lib/services/auth';
 import { prisma } from '@/lib/infrastructure/prisma';
-import { getSession } from '@/modules/auth';
+import { getSession, requireSessionOrThrow } from '@/modules/auth';
 import { createServerAction } from '@/lib/utils/server-action';
 import { logger } from '@/lib/infrastructure/logger';
 import { actionSuccess, actionFailure } from '@/lib/utils/server-action';
@@ -18,8 +18,9 @@ const changePasswordSchema = z.object({
 export const changePasswordAction = createServerAction(
   { schema: changePasswordSchema, actionName: 'changePasswordAction' },
   async ({ currentPassword, newPassword }) => {
-    const session = await getSession();
-    if (!session) return actionFailure('AUTH_REQUIRED', 'Not authenticated');
+    // Throws AUTH_REQUIRED/FORBIDDEN (envelope via createServerAction);
+    // banned/suspended users must not rotate credentials.
+    await requireSessionOrThrow();
     try {
       await auth.api.changePassword({
         // A password change must invalidate stolen/shared sessions; otherwise
@@ -43,8 +44,7 @@ const changeEmailSchema = z.object({
 export const changeEmailAction = createServerAction(
   { schema: changeEmailSchema, actionName: 'changeEmailAction' },
   async ({ newEmail }) => {
-    const session = await getSession();
-    if (!session) return actionFailure('AUTH_REQUIRED', 'Not authenticated');
+    await requireSessionOrThrow();
     try {
       await auth.api.changeEmail({
         body: {
@@ -98,8 +98,7 @@ const revokeSessionSchema = z.object({
 export const revokeSessionAction = createServerAction(
   { schema: revokeSessionSchema, actionName: 'revokeSessionAction' },
   async ({ sessionId }) => {
-    const session = await getSession();
-    if (!session) return actionFailure('AUTH_REQUIRED', 'Not authenticated');
+    const session = await requireSessionOrThrow();
     try {
       const target = await prisma.session.findUnique({
         where: { id: sessionId },
@@ -121,7 +120,8 @@ async function getCurrentSessionToken(): Promise<string | null> {
   const h = await headers();
   const cookie = h.get('cookie');
   if (!cookie) return null;
-  const match = cookie.match(/better-auth\.session_token=([^;]+)/);
+  // Secure deployments prefix the cookie with __Secure-.
+  const match = cookie.match(/(?:__Secure-)?better-auth\.session_token=([^;]+)/);
   return match ? decodeURIComponent(match[1]) : null;
 }
 
@@ -160,8 +160,7 @@ const unlinkAccountSchema = z.object({
 export const unlinkAccountAction = createServerAction(
   { schema: unlinkAccountSchema, actionName: 'unlinkAccountAction' },
   async ({ provider }) => {
-    const session = await getSession();
-    if (!session) return actionFailure('AUTH_REQUIRED', 'Not authenticated');
+    const session = await requireSessionOrThrow();
     try {
       const accounts = await prisma.account.findMany({
         where: { userId: session.user.id },

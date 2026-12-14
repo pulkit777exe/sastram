@@ -42,6 +42,7 @@ describe('subscribeToThreadAction authorization', () => {
         visibility,
       }),
       'threadInvitation.findFirst': async () => null,
+      'userBan.findFirst': async () => null,
       'user.findUnique': async () => ({
         email: 'test@example.com',
         role: 'USER',

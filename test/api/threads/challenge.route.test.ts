@@ -33,11 +33,13 @@ function installGuardDeps(checkGuards: sinon.SinonStub, useRealAccess = true) {
     });
     return guardRoute;
   }
-  const { requireReadOrThrow } = require('@/lib/thread-access');
+  const { requireReadOrThrow, requireWriteOrThrow } = require('@/lib/thread-access');
   guardRoute.setGuardDepsForTests({
     checkGuards,
-    checkAccess: (tid: string, sess: { user: { id: string; role: never } }) =>
-      requireReadOrThrow(tid, sess.user.id, sess.user.role),
+    checkAccess: (tid: string, sess: { user: { id: string; role: never } }, access: 'read' | 'write') =>
+      access === 'write'
+        ? requireWriteOrThrow(tid, sess.user.id, sess.user.role)
+        : requireReadOrThrow(tid, sess.user.id, sess.user.role),
   });
   return guardRoute;
 }
@@ -99,6 +101,7 @@ describe('POST /api/threads/[threadId]/challenge', () => {
         isOutdated: false,
       }),
       'user.findUnique': async () => null,
+      'userBan.findFirst': async () => null,
       'message.findMany': async () => [],
       'threadSubscription.findMany': async () => [{ userId: 'subscriber-1' }],
     });

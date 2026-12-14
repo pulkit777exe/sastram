@@ -40,6 +40,7 @@ export const POST = withErrorHandling(async (request: NextRequest, context?: { p
     path: AiCallPath.CONFLICT_DETECTION,
     quota: { kind: 'analysis' },
     threadId,
+    access: 'write',
     rateLimitScope: 'challenge',
     sse: false,
   });

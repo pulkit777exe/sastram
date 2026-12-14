@@ -14,11 +14,13 @@ const queueModulePath = require.resolve('@/lib/services/queue');
 /** Guard seam: real thread access against fake prisma, stubbed quota/spend leg. */
 function installGuardDeps(checkGuards: sinon.SinonStub) {
   const guardRoute = require('@/lib/middleware/ai-guard-route');
-  const { requireReadOrThrow } = require('@/lib/thread-access');
+  const { requireReadOrThrow, requireWriteOrThrow } = require('@/lib/thread-access');
   guardRoute.setGuardDepsForTests({
     checkGuards,
-    checkAccess: (tid: string, sess: { user: { id: string; role: never } }) =>
-      requireReadOrThrow(tid, sess.user.id, sess.user.role),
+    checkAccess: (tid: string, sess: { user: { id: string; role: never } }, access: 'read' | 'write') =>
+      access === 'write'
+        ? requireWriteOrThrow(tid, sess.user.id, sess.user.role)
+        : requireReadOrThrow(tid, sess.user.id, sess.user.role),
   });
   return guardRoute;
 }
@@ -77,6 +79,7 @@ describe('POST /api/ai/thread-summary', () => {
   it('returns 404 (not 403) for a missing thread, before quota is consumed', async () => {
     const restorePrisma = installFakePrisma({
       'thread.findUnique': async () => null,
+      'userBan.findFirst': async () => null,
     });
     const checkGuards = sinon.stub().resolves({ ok: true });
     const guardRoute = installGuardDeps(checkGuards);
@@ -100,6 +103,7 @@ describe('POST /api/ai/thread-summary', () => {
   it('does not consume quota when the <20-message precheck rejects', async () => {
     const restorePrisma = installFakePrisma({
       'thread.findUnique': async () => ({ id: THREAD_ID, createdBy: 'other-user', visibility: 'PUBLIC' }),
+      'userBan.findFirst': async () => null,
       'message.count': async () => 0,
     });
     const checkGuards = sinon.stub().resolves({ ok: true });
@@ -125,6 +129,7 @@ describe('POST /api/ai/thread-summary', () => {
   it('stamps alreadyBilled on the enqueued summary job (guard already consumed spend)', async () => {
     const restorePrisma = installFakePrisma({
       'thread.findUnique': async () => ({ id: THREAD_ID, createdBy: 'other-user', visibility: 'PUBLIC' }),
+      'userBan.findFirst': async () => null,
       'message.count': async () => 25,
       'message.findMany': async () => [],
     });

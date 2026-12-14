@@ -26,6 +26,19 @@ export async function POST(request: NextRequest) {
     return NextResponse.json(fail('VALIDATION_ERROR', 'Invalid JSON body'), { status: HTTP_STATUS.BAD_REQUEST });
   }
 
+  // Per-email limit after parse (IP check above runs pre-parse): rotating
+  // IPs must not be able to email-bomb one address. Invalid JSON returned
+  // already; a missing/non-string email skips this and schema validation
+  // below produces the normal error.
+  const rawEmail = (body as { email?: unknown } | null)?.email;
+  const normalizedEmail = typeof rawEmail === 'string' ? rawEmail.trim().toLowerCase() : '';
+  if (normalizedEmail.length > 0 && normalizedEmail.length <= 254) {
+    const emailRateLimitResult = await rateLimit({ key: `otp-send:email:${normalizedEmail}`, type: 'auth' });
+    if (!emailRateLimitResult.success) {
+      return NextResponse.json(fail('RATE_LIMITED', 'Too many requests. Please try again later.'), { status: HTTP_STATUS.RATE_LIMITED });
+    }
+  }
+
   const validation = sendVerificationOtpSchema.safeParse(body);
   if (!validation.success) {
     return NextResponse.json(fail('VALIDATION_ERROR', 'Invalid email address'), { status: HTTP_STATUS.BAD_REQUEST });

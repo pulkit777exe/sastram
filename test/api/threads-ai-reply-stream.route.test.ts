@@ -102,6 +102,10 @@ describe('GET /api/threads/[threadId]/ai-reply/stream (idempotency)', () => {
     });
 
     restorePrisma = installFakePrisma({
+      // Write-access fixtures (allowAllGuardDeps bypasses the real check; these
+      // keep the fake complete if a test ever swaps in real thread access).
+      'thread.findUnique': async () => ({ id: THREAD_ID, createdBy: 'other-user', visibility: 'PUBLIC' }),
+      'userBan.findFirst': async () => null,
       'message.findFirst': async (args: { where?: { parentId?: string } }) =>
         args?.where?.parentId !== undefined ? existing : parent,
       'message.findUnique': async () => ({ content: options.aiContent ?? '' }),

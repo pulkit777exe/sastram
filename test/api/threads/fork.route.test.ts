@@ -54,6 +54,7 @@ describe('POST /api/threads/[threadId]/fork', () => {
     const restorePrisma = installFakePrisma({
       'thread.findUnique': async () => ({ id: THREAD_ID, createdBy: 'other-user', visibility: 'PRIVATE' }),
       'threadInvitation.findFirst': async () => null,
+      'userBan.findFirst': async () => null,
       'user.findUnique': async () => ({ email: 'test@example.com' }),
     });
 

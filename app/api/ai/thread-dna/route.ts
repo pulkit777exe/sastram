@@ -50,6 +50,7 @@ const handler = withErrorHandling(async (req: NextRequest) => {
     path: AiCallPath.THREAD_DNA,
     quota: { kind: 'analysis' },
     threadId,
+    access: 'write',
     rateLimitScope: 'ai-thread-dna',
     sse: false,
   });

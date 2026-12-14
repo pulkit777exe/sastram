@@ -8,7 +8,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { fail, HTTP_STATUS } from '@/lib/utils/api-response';
 import { requireSessionOrThrow, type SessionPayload } from '@/modules/auth';
-import { requireReadOrThrow, type ThreadAccessContext } from '@/lib/thread-access';
+import { requireReadOrThrow, requireWriteOrThrow, type ThreadAccessContext } from '@/lib/thread-access';
 import { rateLimit } from '@/lib/services/rate-limit';
 import { getRequestIp } from '@/lib/utils/request-ip';
 import { checkAiGuards } from '@/lib/ai/guard';
@@ -24,6 +24,12 @@ export interface GuardAiRouteOptions {
   /** Per-user daily quota. Null skips the quota leg (spend + gate still run). */
   quota: GuardQuota | null;
   threadId?: string;
+  /**
+   * Thread-access level for the guard (default `'read'` — unchanged for
+   * existing callers). `'write'` routes reject thread-banned users before
+   * quota/spend is consumed, for handlers that mutate thread/AI state.
+   */
+  access?: 'read' | 'write';
   /** Key scope for the api-bucket rate limit: `${scope}:${userId}:${ip}`. */
   rateLimitScope: string;
   /** When true, errors are `event: error` SSE responses instead of JSON. */
@@ -76,7 +82,14 @@ async function checkAuth(sse: boolean): Promise<SessionPayload | NextResponse> {
   try {
     return await requireSessionOrThrow();
   } catch (authError) {
-    if (authError instanceof AppError && authError.code === 'AUTH_REQUIRED') {
+    // Fallback covers duplicate AppError module copies (ESM+CJS loaders),
+    // where instanceof fails but name+code remain unambiguous.
+    const isAuthRequired =
+      (authError instanceof AppError && authError.code === 'AUTH_REQUIRED') ||
+      (authError instanceof Error &&
+        authError.name === 'AppError' &&
+        (authError as { code?: unknown }).code === 'AUTH_REQUIRED');
+    if (isAuthRequired) {
       if (sse) {
         return sseError('Unauthorized', HTTP_STATUS.UNAUTHORIZED);
       }
@@ -127,12 +140,21 @@ function buildGuardError(
  */
 export interface GuardDeps {
   checkGuards: typeof checkAiGuards;
-  checkAccess: (threadId: string, session: SessionPayload) => Promise<ThreadAccessContext>;
+  // `access` is additive: existing 2-arg fakes remain assignable and simply
+  // keep their read behavior, so test injection is unchanged in shape.
+  checkAccess: (
+    threadId: string,
+    session: SessionPayload,
+    access: 'read' | 'write'
+  ) => Promise<ThreadAccessContext>;
 }
 
 const realGuardDeps: GuardDeps = {
   checkGuards: (path, userId, options) => checkAiGuards(path, userId, options),
-  checkAccess: (threadId, session) => requireReadOrThrow(threadId, session.user.id, session.user.role),
+  checkAccess: (threadId, session, access) =>
+    access === 'write'
+      ? requireWriteOrThrow(threadId, session.user.id, session.user.role)
+      : requireReadOrThrow(threadId, session.user.id, session.user.role),
 };
 
 let testGuardDeps: GuardDeps | null = null;
@@ -169,7 +191,7 @@ export async function guardAiRoute(req: NextRequest, options: GuardAiRouteOption
   const targetThreadId = options.threadId;
   if (targetThreadId !== undefined && targetThreadId !== null && targetThreadId.length > 0) {
     try {
-      context = await deps.checkAccess(targetThreadId, session);
+      context = await deps.checkAccess(targetThreadId, session, options.access ?? 'read');
     } catch (accessError) {
       return { ok: false, response: guardFailureResponse(accessError, options.sse) };
     }
