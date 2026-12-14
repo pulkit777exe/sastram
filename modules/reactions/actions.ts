@@ -9,6 +9,7 @@ import { infraReactionSideEffects } from '@/modules/reactions/effects';
 import { prismaReactionStore } from '@/modules/reactions/store';
 import type { ReactionDeps } from '@/modules/reactions/store';
 import { actionSuccess, actionFailure } from '@/lib/utils/server-action';
+import { isPrismaUniqueConstraintError } from '@/lib/utils/errors';
 
 const toggleReactionSchema = z.object({
   messageId: z.string().cuid(),
@@ -52,7 +53,12 @@ export async function toggleReactionCore(
   if (existing) {
     await store.removeReaction(messageId, userId, emoji);
   } else {
-    await store.addReaction(messageId, userId, emoji);
+    try {
+      await store.addReaction(messageId, userId, emoji);
+    } catch (error) {
+      // A concurrent add won the unique race — already reacted.
+      if (!isPrismaUniqueConstraintError(error)) throw error;
+    }
   }
 
   // No revalidation: the client owns this state optimistically and we return

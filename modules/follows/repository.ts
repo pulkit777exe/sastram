@@ -19,16 +19,15 @@ export async function followUser(followerId: string, followingId: string) {
   }
 
   return prisma.$transaction(async (tx) => {
-    const existing = await tx.userFollow.findUnique({
-      where: { followerId_followingId: { followerId, followingId } },
+    // skipDuplicates makes concurrent double-follows idempotent: only the
+    // transaction that inserted the row may increment the counters.
+    const created = await tx.userFollow.createMany({
+      data: [{ followerId, followingId }],
+      skipDuplicates: true,
     });
 
     // Already following — don't double-count
-    if (existing) return false;
-
-    await tx.userFollow.create({
-      data: { followerId, followingId },
-    });
+    if (created.count === 0) return false;
 
     await tx.user.update({
       where: { id: followerId },
@@ -52,7 +51,12 @@ export async function unfollowUser(followerId: string, followingId: string) {
   if (!follow) return null;
 
   return prisma.$transaction(async (tx) => {
-    await tx.userFollow.delete({ where: { id: follow.id } });
+    // deleteMany mirrors add's guard: a concurrent unfollow that already
+    // removed the row leaves count 0 — no P2025, no double-decrement.
+    const deleted = await tx.userFollow.deleteMany({
+      where: { followerId, followingId },
+    });
+    if (deleted.count === 0) return null;
 
     await tx.user.update({
       where: { id: followingId },

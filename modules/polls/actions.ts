@@ -21,7 +21,7 @@ import { createServerAction, withValidation } from '@/lib/utils/server-action';
 import { AppError, isPrismaUniqueConstraintError } from '@/lib/utils/errors';
 import { threadIdSchema } from '@/lib/utils/validation-common';
 import { actionFailure, actionSuccess, type ActionErrorCode } from '@/lib/utils/server-action';
-import { requireManageOrThrow, requireReadOrThrow } from '@/lib/thread-access';
+import { requireManageOrThrow, requireReadOrThrow, requireWriteOrThrow } from '@/lib/thread-access';
 import { validatePollExpiry } from './validate';
 import { rateLimit } from '@/lib/services/rate-limit';
 import type { Role } from '@prisma/client';
@@ -187,10 +187,11 @@ export const voteOnPollAction = withValidation(
       const boundsError = validateOptionIndexBounds(poll, optionIndex);
       if (boundsError) return boundsError;
 
-      // Read gate distinguishes thread-not-found (NOT_FOUND → pollNotFound)
-      // from no-access (FORBIDDEN → notAMember) in one load.
+      // Write gate (voting mutates): distinguishes thread-not-found
+      // (NOT_FOUND → pollNotFound) from no-access (FORBIDDEN → notAMember)
+      // in one load.
       try {
-        await requireReadOrThrow(poll.threadId, session.user.id, session.user.role);
+        await requireWriteOrThrow(poll.threadId, session.user.id, session.user.role);
       } catch (error) {
         if (AppError.isAppError(error)) {
           if (error.code === 'NOT_FOUND') return pollNotFound();
@@ -213,6 +214,8 @@ export const voteOnPollAction = withValidation(
       if (isPrismaUniqueConstraintError(err)) {
         return fail('You have already voted on this poll', 'CONFLICT');
       }
+      const mapped = toActionError(err);
+      if (mapped !== null) return mapped;
       logger.error('[voteOnPoll]', { error: err });
       return internalError();
     }

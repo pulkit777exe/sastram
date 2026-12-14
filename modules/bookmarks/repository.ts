@@ -31,8 +31,13 @@ export async function unbookmarkThread(userId: string, threadId: string) {
     });
     return { id: '' };
   } catch (err) {
+    // Missing bookmark is idempotent success; real DB errors must surface
+    // so the action reports failure instead of a false success.
+    if ((err as { code?: string })?.code === 'P2025') {
+      return { id: '' };
+    }
     logger.error('[bookmarks] unbookmarkThread failed', { userId, threadId, error: err });
-    return null;
+    throw err;
   }
 }
 

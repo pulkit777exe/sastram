@@ -8,15 +8,16 @@ const messageService = new MessageService();
 
 const RECENT_HISTORY_SIZE = 10;
 
-export async function moderateIncomingMessage(args: {
+type IncomingMessageArgs = {
   threadId: string;
   authorId: string;
   content: string;
   parentId: string | null;
   attachments?: { name?: string | null; url: string; type: string; size?: number | null }[];
   poll?: { question: string; options: string[]; expiresAt?: string | Date | null } | null;
-  sideEffects?: MessageSideEffectsPort;
-}) {
+};
+
+async function buildIncomingMessageContext(args: IncomingMessageArgs) {
   // Independent reads — one round trip instead of three serial ones.
   const [parent, recentHistory, thread] = await Promise.all([
     args.parentId
@@ -65,6 +66,14 @@ export async function moderateIncomingMessage(args: {
     relationships: new Map(),
   };
 
+  return { messageLike, context, thread };
+}
+
+export async function moderateIncomingMessage(
+  args: IncomingMessageArgs & { sideEffects?: MessageSideEffectsPort }
+) {
+  const { messageLike, context, thread } = await buildIncomingMessageContext(args);
+
   const result = await messageService.processMessage(
     messageLike,
     context,
@@ -78,4 +87,10 @@ export async function moderateIncomingMessage(args: {
   }
 
   return result;
+}
+
+/** Pipeline-only verdict for edits — never creates a message/poll/counters. */
+export async function evaluateIncomingMessage(args: IncomingMessageArgs) {
+  const { messageLike, context } = await buildIncomingMessageContext(args);
+  return messageService.evaluateMessage(messageLike, context);
 }

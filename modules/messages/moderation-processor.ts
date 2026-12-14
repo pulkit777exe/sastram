@@ -9,12 +9,10 @@ import {
   type ConversationContext,
   type ModerationResult,
 } from '@/lib/services/moderation';
-import type { ReportCategory } from '@prisma/client';
 
 export type { MessageLike, ConversationContext, ModerationResult };
 
 const MAX_REPLY_DEPTH = 4;
-const SYSTEM_USER_EMAIL = 'system@sastram.com';
 
 function computeReplyDepth(parentDepth: number): number {
   const nextDepth = parentDepth + 1;
@@ -24,19 +22,11 @@ function computeReplyDepth(parentDepth: number): number {
   return nextDepth;
 }
 
-function toAttachmentType(raw: string | undefined): 'IMAGE' | 'GIF' | 'VIDEO' | 'FILE' {
-  if (raw === 'GIF' || raw === 'VIDEO' || raw === 'FILE' || raw === 'IMAGE') {
+function toAttachmentType(raw: string | undefined): 'IMAGE' | 'GIF' | 'VIDEO' | 'FILE' | 'PDF' {
+  if (raw === 'GIF' || raw === 'VIDEO' || raw === 'FILE' || raw === 'IMAGE' || raw === 'PDF') {
     return raw;
   }
   return 'IMAGE';
-}
-
-async function getSystemUser() {
-  return prisma.user.upsert({
-    where: { email: SYSTEM_USER_EMAIL },
-    create: { email: SYSTEM_USER_EMAIL, name: 'System', role: 'USER' },
-    update: {},
-  });
 }
 
 async function resolveReplyDepth(parentId: string | null, expectedThreadId?: string): Promise<number> {
@@ -54,7 +44,7 @@ async function resolveReplyDepth(parentId: string | null, expectedThreadId?: str
 
 function buildAttachmentCreate(
   attachments?: Array<{ url: string; type?: string; name?: string | null; size?: number | null }>
-): { create: Array<{ url: string; type: 'IMAGE' | 'GIF' | 'VIDEO' | 'FILE'; name: string | null; size: bigint | null }> } | undefined {
+): { create: Array<{ url: string; type: 'IMAGE' | 'GIF' | 'VIDEO' | 'FILE' | 'PDF'; name: string | null; size: bigint | null }> } | undefined {
   if (!attachments?.length) return undefined;
   const creates = attachments.map((att) => {
     let size: bigint | null;
@@ -73,41 +63,38 @@ function buildAttachmentCreate(
   return { create: creates };
 }
 
-async function notifyModeratorsOfFlag(
-  sideEffects: MessageSideEffectsPort,
-  args: { action: string; preview: string; messageId: string }
-): Promise<void> {
-  try {
-    const moderators = await prisma.user.findMany({
-      where: { role: { in: ['MODERATOR', 'ADMIN'] }, deletedAt: null },
-      select: { id: true },
-      take: 50,
-    });
-    if (moderators.length === 0) return;
-    await sideEffects.createBulkNotifications(
-      moderators.map((m) => ({
-        userId: m.id,
-        type: 'SYSTEM' as const,
-        title: `Auto-mod flagged: ${args.action}`,
-        message: `Message in thread auto-flagged: ${args.preview}`,
-        data: { messageId: args.messageId, action: args.action, autoMod: true },
-      }))
-    );
-  } catch (error) {
-    // Best-effort: a failed notification must not fail the post.
-    logger.warn('[moderation-processor] moderator notify failed', error);
-  }
-}
-
 export class MessageService {
   private pipeline = new MessageModerationPipeline();
+
+  /** Pipeline verdict only — no message/poll/counter writes (edit path). */
+  async evaluateMessage(
+    message: MessageLike,
+    context: ConversationContext
+  ): Promise<ModerationResult> {
+    return this.pipeline.process(message, context);
+  }
 
   async processMessage(
     message: MessageLike,
     context: ConversationContext,
-    sideEffects: MessageSideEffectsPort = infraMessageSideEffects
+    // Kept for call-site compatibility; verdicts gate writes before any
+    // side effect could run against a persisted message.
+    _sideEffects: MessageSideEffectsPort = infraMessageSideEffects
   ): Promise<ModerationResult> {
-    const result = await this.pipeline.process(message, context);
+    const result = await this.evaluateMessage(message, context);
+
+    if (result.action !== 'ALLOW') {
+      // No Report row: Report.messageId requires a persisted message, and
+      // blocked content must never be persisted (reads filter only
+      // deletedAt). The attempt is logged instead.
+      logger.warn('[moderation-processor] message blocked before publish', {
+        action: result.action,
+        reason: result.reason,
+        threadId: message.threadId,
+        authorId: message.authorId,
+      });
+      return result;
+    }
 
     try {
       const depth = await resolveReplyDepth(message.parentId ?? null, message.threadId);
@@ -155,28 +142,6 @@ export class MessageService {
 
         return msg;
       });
-
-      if (result.action !== 'ALLOW') {
-        const systemUser = await getSystemUser();
-
-        await prisma.report.create({
-          data: {
-            messageId: created.id,
-            reporterId: systemUser.id,
-            category: 'OTHER' as ReportCategory,
-            details: result.reason || undefined,
-            status: 'PENDING',
-          },
-        });
-
-        // Best-effort: a failed notification must not fail the post.
-        const preview = (result.reason || 'content policy').substring(0, 120);
-        await notifyModeratorsOfFlag(sideEffects, {
-          action: result.action,
-          preview,
-          messageId: created.id,
-        });
-      }
 
       return {
         ...result,

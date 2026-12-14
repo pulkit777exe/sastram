@@ -3,20 +3,27 @@ import { prisma } from '@/lib/infrastructure/prisma';
 const userPreview = { select: { id: true, name: true, image: true } };
 
 export async function addReaction(messageId: string, userId: string, emoji: string) {
-  // Keep the denormalized message.likeCount in step — listings read the
-  // column, and nothing else maintains it (counter-reconciliation only
-  // repairs drift after the fact).
-  const [reaction] = await prisma.$transaction([
-    prisma.reaction.create({
-      data: { messageId, userId, emoji },
+  // Idempotent under concurrent double-adds (mirrors removeReaction's
+  // count guard): skipDuplicates inserts at most one row, and only the
+  // transaction that inserted may increment the denormalized counter.
+  return prisma.$transaction(async (tx) => {
+    const created = await tx.reaction.createMany({
+      data: [{ messageId, userId, emoji }],
+      skipDuplicates: true,
+    });
+
+    if (created.count > 0) {
+      await tx.message.update({
+        where: { id: messageId },
+        data: { likeCount: { increment: 1 } },
+      });
+    }
+
+    return tx.reaction.findUnique({
+      where: { messageId_userId_emoji: { messageId, userId, emoji } },
       include: { user: userPreview },
-    }),
-    prisma.message.update({
-      where: { id: messageId },
-      data: { likeCount: { increment: 1 } },
-    }),
-  ]);
-  return reaction;
+    });
+  });
 }
 
 export async function removeReaction(messageId: string, userId: string, emoji: string) {

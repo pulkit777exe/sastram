@@ -4,10 +4,14 @@ import { prisma } from '@/lib/infrastructure/prisma';
 import { requireSession } from '@/modules/auth';
 import { logger } from '@/lib/infrastructure/logger';
 import { sanitizeContent } from '@/lib/services/content-safety';
-import { moderateIncomingMessage } from './moderation-hooks';
+import { evaluateIncomingMessage } from './moderation-hooks';
 import { createServerAction } from '@/lib/utils/server-action';
 import { recordActivity } from '@/modules/activity/repository';
-import { requireManageOrThrow, requireReadOrThrow } from '@/lib/thread-access';
+import {
+  requireManageOrThrow,
+  requireReadOrThrow,
+  requireWriteOrThrow,
+} from '@/lib/thread-access';
 import { actionSuccess, actionFailure, type ActionResult } from '@/lib/utils/server-action';
 import { AppError } from '@/lib/utils/errors';
 import {
@@ -45,7 +49,7 @@ export const editMessage = createServerAction(
       }
 
       try {
-        await requireReadOrThrow(message.threadId, session.user.id, session.user.role);
+        await requireWriteOrThrow(message.threadId, session.user.id, session.user.role);
       } catch (error) {
         if (AppError.isAppError(error)) {
           if (error.code === 'NOT_FOUND') return actionFailure('NOT_FOUND', 'Thread not found');
@@ -55,22 +59,20 @@ export const editMessage = createServerAction(
       }
 
       // Moderate the new content through the same pipeline as a new post.
-      // This prevents a user from posting benign content then editing it to
-      // prohibited content after the moderation gate has already passed.
-      const moderationResult = await moderateIncomingMessage({
+      // Pipeline-only (no message creation) so an edit cannot leave a
+      // phantom duplicate; prevents editing benign content into prohibited
+      // content after the gate has already passed.
+      const safeContent = sanitizeContent(content);
+      const moderationResult = await evaluateIncomingMessage({
         threadId: message.threadId,
         authorId: session.user.id,
-        content,
+        content: safeContent,
         parentId: null,
       });
       if (!moderationResult.success) {
         const reason = moderationResult.reason ?? 'Message blocked by content filter';
         return buildBlockedResult(reason);
       }
-
-      // Moderation passed — use moderated content from the message, fall back to sanitizeContent
-      const moderatedMsg = moderationResult.message;
-      const safeContent = moderatedMsg?.content ?? sanitizeContent(content);
       await prisma.$transaction([
         prisma.messageEdit.create({
           data: {
@@ -108,7 +110,7 @@ export const pinMessage = createServerAction(
 
     try {
       const message = await prisma.message.findUnique({
-        where: { id: messageId },
+        where: { id: messageId, deletedAt: null },
         select: {
           isPinned: true,
           threadId: true,
@@ -170,7 +172,7 @@ export const getMessageEditHistory = createServerAction(
 
     try {
       const message = await prisma.message.findUnique({
-        where: { id: messageId },
+        where: { id: messageId, deletedAt: null },
         select: { threadId: true },
       });
 

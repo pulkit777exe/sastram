@@ -1,6 +1,7 @@
 import { prisma } from '@/lib/infrastructure/prisma';
 import { z } from 'zod';
 import type { Prisma } from '@prisma/client';
+import { AppError } from '@/lib/utils/errors';
 
 const optionsSchema = z.array(z.string());
 
@@ -47,17 +48,36 @@ export async function resolveMarketPoll(pollId: string, resolvedOptionIndex: num
   if (!poll) throw new Error('Poll not found');
   if (!poll.isMarket) throw new Error('Not a market poll');
   if (!poll.isActive) throw new Error('Poll already closed');
-  return prisma.poll.update({
-    where: { id: pollId },
+  // Atomic claim: only the first concurrent resolver flips isActive.
+  const claimed = await prisma.poll.updateMany({
+    where: { id: pollId, isActive: true, isMarket: true },
     data: { resolvedOptionIndex, marketResolvedAt: new Date(), isActive: false },
   });
+  if (claimed.count === 0) throw new Error('Poll already closed');
+  const updated = await prisma.poll.findUnique({ where: { id: pollId } });
+  if (!updated) throw new Error('Poll not found');
+  return updated;
 }
 
-// The unique constraint on [pollId, userId] is the one-vote-per-user check —
-// a pre-read would just add a round trip. The action handles the conflict.
+// Lock the poll row, then re-check open-ness inside the transaction so a
+// vote cannot land after the poll closes/resolves. The unique constraint
+// on [pollId, userId] remains the one-vote-per-user check.
 export async function voteOnPoll(pollId: string, userId: string, optionIndex: number) {
-  return prisma.pollVote.create({
-    data: { pollId, userId, optionIndex },
+  return prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT id FROM "polls" WHERE id = ${pollId} FOR UPDATE`;
+
+    const poll = await tx.poll.findUnique({
+      where: { id: pollId },
+      select: { isActive: true, expiresAt: true },
+    });
+    if (!poll) throw new AppError('Poll not found', 'NOT_FOUND', 404);
+    if (!poll.isActive || (poll.expiresAt !== null && poll.expiresAt.getTime() < Date.now())) {
+      throw new AppError('Voting is closed for this poll', 'CONFLICT', 409);
+    }
+
+    return tx.pollVote.create({
+      data: { pollId, userId, optionIndex },
+    });
   });
 }
 

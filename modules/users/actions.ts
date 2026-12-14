@@ -104,14 +104,16 @@ function toActionErrorCode(code: string | undefined): ActionErrorCode {
 }
 
 function buildProfileUpdateData(data: { name?: string; bio?: string; location?: string; website?: string; twitter?: string; github?: string }) {
-  return {
-    name: data.name || null,
-    bio: data.bio || null,
-    location: data.location || null,
-    website: data.website || null,
-    twitter: data.twitter || null,
-    github: data.github || null,
-  };
+  // Partial update: only fields actually present in the input are written
+  // (present-but-empty still clears to null); absent fields stay untouched.
+  const updateData: { name?: string | null; bio?: string | null; location?: string | null; website?: string | null; twitter?: string | null; github?: string | null } = {};
+  if (data.name !== undefined) updateData.name = data.name || null;
+  if (data.bio !== undefined) updateData.bio = data.bio || null;
+  if (data.location !== undefined) updateData.location = data.location || null;
+  if (data.website !== undefined) updateData.website = data.website || null;
+  if (data.twitter !== undefined) updateData.twitter = data.twitter || null;
+  if (data.github !== undefined) updateData.github = data.github || null;
+  return updateData;
 }
 
 function resolveAttachmentKind(folder: 'avatars' | 'banners'): AttachmentKind {
