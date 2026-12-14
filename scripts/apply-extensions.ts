@@ -46,7 +46,17 @@ function statementLabel(statement: string): string {
 function stripPooling(url: string): string {
   let result = url.replace(/[?&]pgbouncer=true/g, '');
   result = result.replace(/([?&])[?&]+/g, '$1').replace(/[?&]$/, '');
-  return result.replace('-pooler', '');
+  try {
+    const parsed = new URL(result);
+    // Neon pooled hosts look like `<endpoint>-pooler.<region>.aws.neon.tech`:
+    // strip `-pooler` only from the hostname (suffix of its first label),
+    // never from credentials/path/query (a plain string replace hit the
+    // first occurrence anywhere in the URL).
+    parsed.hostname = parsed.hostname.replace(/-pooler(?=\.|$)/, '');
+    return parsed.toString();
+  } catch {
+    return result;
+  }
 }
 
 function resolveDirectUrl(): { url: string; target: string } | null {

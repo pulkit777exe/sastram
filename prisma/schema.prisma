@@ -260,6 +260,7 @@ model Session {
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId])
+  @@index([expiresAt])
   // [token] single dropped 2026-10-19: leftmost prefix of the @unique above.
   @@map("sessions")
 }
@@ -274,6 +275,7 @@ model Verification {
 
   // [identifier] single dropped 2026-10-19: leftmost prefix of the @@unique below.
   @@unique([identifier, value])
+  @@index([expiresAt])
   @@map("verifications")
 }
 
@@ -332,7 +334,7 @@ model Thread {
   knowledgePage   KnowledgePage?
   bounties        Bounty[]
 
-  @@index([visibility])
+  // [visibility] single dropped 2026-12-14: leftmost prefix of @@index([visibility, updatedAt]).
   @@index([createdBy, createdAt])
   @@index([resolutionScore])
   @@index([visibility, updatedAt])
@@ -444,6 +446,7 @@ model Reaction {
   user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@unique([messageId, userId, emoji])
+  @@index([userId])
   @@map("reactions")
 }
 
@@ -640,6 +643,7 @@ model ReportAppeal {
   reviewer User?  @relation("ReportAppealReviewer", fields: [reviewedBy], references: [id], onDelete: SetNull)
 
   @@index([reporterId])
+  @@index([reviewedBy])
   @@index([status, createdAt])
   @@map("report_appeals")
 }
@@ -720,6 +724,7 @@ model PollVote {
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@unique([pollId, userId])
+  @@index([userId])
   @@map("poll_votes")
 }
 
@@ -762,6 +767,7 @@ model ThreadInvitation {
   @@unique([threadId, email])
   @@index([email])
   @@index([inviteeId, status])
+  @@index([expiresAt])
   @@map("thread_invitations")
 }
 
@@ -818,6 +824,7 @@ model AiSearchResult {
   sources       Json // Source[] — title, url, domain, tier, confidence, contentFetched
   expiresAt     DateTime // TTL varies by query type
   hitCount      Int      @default(0)
+  publicSourceOnly Boolean @default(false)
   supersededAt  DateTime? // Set when a newer forceRefresh result is appended to the same session
   supersededByResultId String? // Points to the newer result that superseded this one
   createdAt     DateTime @default(now())
@@ -842,6 +849,7 @@ model ThreadRelation {
 
   @@unique([sourceThreadId, targetThreadId])
   @@index([sourceThreadId, similarity])
+  @@index([targetThreadId])
   @@map("thread_relations")
 }
 
@@ -892,8 +900,8 @@ model Claim {
   votes    ClaimVote[]
 
   @@index([claimSetId, position])
+  // [messageId] single dropped 2026-12-14: leftmost prefix of @@index([messageId, position]).
   @@index([messageId, position])
-  @@index([messageId])
   @@map("claims")
 }
 
@@ -909,7 +917,7 @@ model ClaimVote {
   user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@unique([claimId, userId])
-  @@index([claimId])
+  // [claimId] single dropped 2026-12-14: leftmost prefix of the @@unique above.
   @@index([userId])
   @@map("claim_votes")
 }
@@ -1031,4 +1039,18 @@ model Bounty {
   @@index([threadId])
   @@index([userId])
   @@map("bounties")
+}
+
+model OutboxEvent {
+  id          String    @id @default(cuid())
+  jobType     String
+  payload     Json
+  attempts    Int       @default(0)
+  lastError   String?
+  publishedAt DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  @@index([publishedAt, createdAt])
+  @@map("outbox_events")
 }
