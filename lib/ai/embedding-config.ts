@@ -1,4 +1,7 @@
-export const EMBEDDING_MODEL = 'text-embedding-004';
+// text-embedding-004 was shut down 2026-01-14. gemini-embedding-001 is the
+// drop-in replacement: same embedContent API, taskType + outputDimensionality
+// supported, 768-dim truncation; announced shutdown 2028-05-14.
+export const EMBEDDING_MODEL = 'gemini-embedding-001';
 export const EMBEDDING_MODEL_VERSION = '1';
 export const EMBEDDING_MODEL_ID = `${EMBEDDING_MODEL}:${EMBEDDING_MODEL_VERSION}`;
 export const EMBEDDING_DIMENSIONS = 768;

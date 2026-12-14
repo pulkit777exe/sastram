@@ -1,4 +1,3 @@
-import { v4 as uuidv4 } from 'uuid';
 import { logger } from '@/lib/infrastructure/logger';
 import type { Source } from './types';
 import type { SearchSource, SourceSearchContext, SourceRunResult } from './source-types';
@@ -70,7 +69,7 @@ export function reciprocalRankFusion(lists: Source[][], k = 60): Source[] {
     const seenInList = new Set<string>();
     let rank = 0;
     for (const s of list) {
-      const id = s.id || canonicalUrlKey(s.url) || uuidv4();
+      const id = s.id || canonicalUrlKey(s.url) || crypto.randomUUID();
       if (seenInList.has(id)) continue;
       seenInList.add(id);
       rank += 1;

@@ -5,14 +5,28 @@ import { visibilityFilter } from '@/lib/thread-access';
 import { Prisma, ProfilePrivacy, Role } from '@prisma/client';
 import { getUpstashRedis, withRedisTimeout } from '@/lib/infrastructure/redis-upstash';
 import { embedText, isEmbeddingConfigured, toVectorLiteral } from '@/lib/ai/embeddings';
+import { EMBEDDING_MODEL_ID } from '@/lib/ai/embedding-config';
 
 const insensitive = 'insensitive' as const;
 const IS_NOT_DELETED_THREAD: Prisma.ThreadWhereInput = { deletedAt: null };
 const SEARCH_CACHE_TTL_SECONDS = 5 * 60; // 5 minutes
 const RRF_K = 60;
+// pg_trgm default similarity threshold; the previous >0.1 flooded the lexical leg.
+const TRGM_MIN_SIMILARITY = 0.3;
+// Query<->doc cosine is typically well below doc<->doc similarity (0.7 in
+// relations). No eval set exists yet — 0.3 is a conservative floor and this
+// constant needs calibration against labelled queries.
+const VECTOR_MIN_SIMILARITY = 0.3;
+// Scoring/pagination happen in memory, so candidates must be fetched whole
+// to keep totals honest; corpus is small (free-tier), cap bounds the work.
+const SEARCH_CANDIDATE_CAP = 5000;
 
 function normalizeQuery(query: string): string {
   return query.toLowerCase().trim().replace(/\s+/g, ' ');
+}
+
+function escapeLikePattern(term: string): string {
+  return `%${term.replace(/\\/g, '\\\\').replace(/%/g, '\\%').replace(/_/g, '\\_')}%`;
 }
 
 function hashNormalizedQuery(query: string): string {
@@ -180,16 +194,40 @@ async function searchThreadsHybrid(
   const trimmed = query.trim();
   if (trimmed.length < 2) return { threads: [], total: 0, hasMore: false };
   const norm = normalizeQuery(trimmed);
-  const cacheKey = `srch:threads:v2:${hashNormalizedQuery(norm)}:${viewerScopeKey(viewerUserId, viewerRole)}:${limit}:${offset}`;
+  const cacheKey = `srch:threads:v3:${hashNormalizedQuery(norm)}:${viewerScopeKey(viewerUserId, viewerRole)}:${limit}:${offset}`;
   const cached = await getSearchCache<{ threads: ThreadRow[]; total: number; hasMore: boolean }>(cacheKey);
   if (cached) return { ...cached, threads: reviveThreadDates(cached.threads) as ThreadRow[] };
 
   const tokens = tokenize(trimmed);
   const effectiveTokens = tokens.length ? tokens : [norm];
-  const likePattern = `%${effectiveTokens[0]}%`;
+  // ILIKE across ALL effective tokens (previously only the first token).
+  const likeOr = Prisma.join(
+    effectiveTokens.flatMap((term) => {
+      const pattern = escapeLikePattern(term);
+      return [
+        Prisma.sql`t."name" ILIKE ${pattern}`,
+        Prisma.sql`t."description" ILIKE ${pattern}`,
+        Prisma.sql`t."aiSummary" ILIKE ${pattern}`,
+      ];
+    }),
+    ' OR '
+  );
   const viewerEmail = await getViewerEmail(viewerUserId);
   const vis = buildThreadVisibilitySql(viewerUserId, viewerRole, viewerEmail);
   const windowSize = Math.max(offset + limit + 1, 50);
+
+  // Shared leg predicates: candidate and COUNT queries below must match exactly.
+  const lexicalCondition = Prisma.sql`
+    (
+      (${likeOr})
+      OR similarity(COALESCE(t."name", ''), ${trimmed}) >= ${TRGM_MIN_SIMILARITY}
+      OR similarity(COALESCE(t."description", ''), ${trimmed}) >= ${TRGM_MIN_SIMILARITY}
+      OR similarity(COALESCE(t."aiSummary", ''), ${trimmed}) >= ${TRGM_MIN_SIMILARITY}
+    )
+  `;
+  const lexicalLikeOnlyCondition = Prisma.sql`((${likeOr}))`;
+  let lexicalCountCondition = lexicalCondition;
+  let vectorCondition: Prisma.Sql | null = null;
 
   // Lexical candidates via pg_trgm similarity/ILIKE (hybrid "full-text/trigram" leg)
   let lexical: Array<{ id: string }> = [];
@@ -199,14 +237,7 @@ async function searchThreadsHybrid(
       FROM "threads" t
       WHERE t."deletedAt" IS NULL
         AND ${vis}
-        AND (
-          t."name" ILIKE ${likePattern}
-          OR t."description" ILIKE ${likePattern}
-          OR t."aiSummary" ILIKE ${likePattern}
-          OR similarity(COALESCE(t."name", ''), ${trimmed}) > 0.1
-          OR similarity(COALESCE(t."description", ''), ${trimmed}) > 0.1
-          OR similarity(COALESCE(t."aiSummary", ''), ${trimmed}) > 0.1
-        )
+        AND ${lexicalCondition}
       ORDER BY GREATEST(
         similarity(COALESCE(t."name", ''), ${trimmed}),
         similarity(COALESCE(t."description", ''), ${trimmed}) * 0.8,
@@ -220,32 +251,37 @@ async function searchThreadsHybrid(
       FROM "threads" t
       WHERE t."deletedAt" IS NULL
         AND ${vis}
-        AND (
-          t."name" ILIKE ${likePattern}
-          OR t."description" ILIKE ${likePattern}
-          OR t."aiSummary" ILIKE ${likePattern}
-        )
+        AND ${lexicalLikeOnlyCondition}
       ORDER BY t."updatedAt" DESC
       LIMIT ${windowSize}
     `;
+    lexicalCountCondition = lexicalLikeOnlyCondition;
   }
 
   let vectorIds: string[] = [];
   if (isEmbeddingConfigured()) {
     try {
-      const emb = await embedText(trimmed);
+      const emb = await embedText(trimmed, undefined, 'RETRIEVAL_QUERY');
       if (emb) {
         const vec = toVectorLiteral(emb.embedding);
+        const condition = Prisma.sql`
+          (
+            t."embedding" IS NOT NULL
+            AND t."embeddingModel" = ${EMBEDDING_MODEL_ID}
+            AND (1 - (t."embedding" <=> ${vec}::vector)) >= ${VECTOR_MIN_SIMILARITY}
+          )
+        `;
         const vector = await prisma.$queryRaw<Array<{ id: string }>>`
           SELECT t."id"
           FROM "threads" t
           WHERE t."deletedAt" IS NULL
-            AND t."embedding" IS NOT NULL
+            AND ${condition}
             AND ${vis}
           ORDER BY t."embedding" <=> ${vec}::vector ASC
           LIMIT ${windowSize}
         `;
         vectorIds = vector.map((r) => r.id);
+        vectorCondition = condition;
       }
     } catch (e) {
       logger.warn('[searchThreads] vector leg failed, falling back to lexical', { error: e });
@@ -255,6 +291,52 @@ async function searchThreadsHybrid(
   const lexicalIds = lexical.map((r) => r.id);
   const fused = rrfFuse([lexicalIds, vectorIds]);
   const rankedIds = [...fused.entries()].sort((a, b) => b[1] - a[1]).map(([id]) => id);
+
+  // Honest total: lexical + vector - overlap, reusing the leg predicates above
+  // (up to 3 extra COUNT queries per uncached search — acceptable).
+  let total = rankedIds.length;
+  try {
+    type CountRow = { count: number | bigint };
+    const toCount = (rows: CountRow[]): number => {
+      const value = rows[0]?.count;
+      if (typeof value !== 'number' && typeof value !== 'bigint') throw new Error('search count query returned no count');
+      return Number(value);
+    };
+    const lexicalRows = await prisma.$queryRaw<CountRow[]>`
+      SELECT COUNT(*)::int AS count
+      FROM "threads" t
+      WHERE t."deletedAt" IS NULL
+        AND ${vis}
+        AND ${lexicalCountCondition}
+    `;
+    const lexicalCount = toCount(lexicalRows);
+    let vectorCount = 0;
+    let overlapCount = 0;
+    if (vectorCondition) {
+      const [vectorRows, overlapRows] = await Promise.all([
+        prisma.$queryRaw<CountRow[]>`
+          SELECT COUNT(*)::int AS count
+          FROM "threads" t
+          WHERE t."deletedAt" IS NULL
+            AND ${vis}
+            AND ${vectorCondition}
+        `,
+        prisma.$queryRaw<CountRow[]>`
+          SELECT COUNT(*)::int AS count
+          FROM "threads" t
+          WHERE t."deletedAt" IS NULL
+            AND ${vis}
+            AND ${lexicalCountCondition}
+            AND ${vectorCondition}
+        `,
+      ]);
+      vectorCount = toCount(vectorRows);
+      overlapCount = toCount(overlapRows);
+    }
+    total = lexicalCount + vectorCount - overlapCount;
+  } catch (e) {
+    logger.warn('[searchThreads] count queries failed, falling back to window union total', { error: e });
+  }
 
   let pageIds = rankedIds.slice(offset, offset + limit);
   // Fallback: if hybrid produced nothing (e.g. no trgm match edge cases), use previous token behavior window
@@ -273,10 +355,8 @@ async function searchThreadsHybrid(
     pageIds = [...fused2.entries()].sort((a, b) => b[1] - a[1]).map(([id]) => id).slice(offset, offset + limit);
   }
 
-  const hasMore = rankedIds.length > offset + limit || lexical.length === windowSize || vectorIds.length === windowSize;
-
   if (pageIds.length === 0) {
-    const empty = { threads: [] as ThreadRow[], total: rankedIds.length, hasMore: false };
+    const empty = { threads: [] as ThreadRow[], total, hasMore: offset < total };
     await setSearchCache(cacheKey, empty);
     return empty;
   }
@@ -287,7 +367,7 @@ async function searchThreadsHybrid(
   });
   const byId = new Map(rows.map((r) => [r.id, r as unknown as ThreadRow]));
   const ordered = pageIds.map((id) => byId.get(id)).filter((r): r is ThreadRow => Boolean(r));
-  const result = { threads: ordered, total: rankedIds.length, hasMore };
+  const result = { threads: ordered, total, hasMore: offset + ordered.length < total };
   await setSearchCache(cacheKey, result);
   return result;
 }
@@ -360,12 +440,11 @@ export async function searchMessages(
     if (trimmed.length < 2) return { messages: [], total: 0, hasMore: false };
     const tokens = tokenize(trimmed);
     const norm = normalizeQuery(trimmed);
-    const cacheKey = `srch:messages:v2:${hashNormalizedQuery(norm)}:${viewerScopeKey(viewerUserId, viewerRole)}:${threadId ?? 'all'}:${limit}:${offset}`;
+    const cacheKey = `srch:messages:v3:${hashNormalizedQuery(norm)}:${viewerScopeKey(viewerUserId, viewerRole)}:${threadId ?? 'all'}:${limit}:${offset}`;
     const cached = await getSearchCache<{ messages: Awaited<ReturnType<typeof prisma.message.findMany>>; total: number; hasMore: boolean }>(cacheKey);
     if (cached) return cached;
 
     const where = await buildMessageSearchWhere(trimmed, threadId, viewerUserId, viewerRole);
-    const window = offset + limit + 1;
     const candidates = await prisma.message.findMany({
       where,
       include: {
@@ -373,7 +452,7 @@ export async function searchMessages(
         thread: { select: { id: true, name: true, slug: true } },
       },
       orderBy: { createdAt: 'desc' },
-      take: window,
+      take: SEARCH_CANDIDATE_CAP,
     });
     const effectiveTokens = tokens.length ? tokens : [trimmed.toLowerCase()];
     const scored = candidates
@@ -381,7 +460,7 @@ export async function searchMessages(
       .filter((x) => x.score > 0)
       .sort((a, b) => b.score - a.score);
     const page = scored.slice(offset, offset + limit).map((x) => x.message);
-    const hasMore = scored.length > offset + limit || candidates.length === window;
+    const hasMore = offset + page.length < scored.length;
     const result = { messages: page, total: scored.length, hasMore };
     await setSearchCache(cacheKey, result);
     return result;
@@ -399,7 +478,7 @@ export async function searchUsers(query: string, limit: number = 20, offset: num
     if (trimmed.length < 2) return { users: [], total: 0, hasMore: false };
     const tokens = tokenize(trimmed);
     const norm = normalizeQuery(trimmed);
-    const cacheKey = `srch:users:v2:${hashNormalizedQuery(norm)}:${viewerId ? `u:${viewerId}` : 'anon'}:${limit}:${offset}`;
+    const cacheKey = `srch:users:v3:${hashNormalizedQuery(norm)}:${viewerId ? `u:${viewerId}` : 'anon'}:${limit}:${offset}`;
     const cached = await getSearchCache<{ users: Array<{ id: string; name: string | null; image: string | null; bio?: string | null; followerCount: number; followingCount: number }>; total: number; hasMore: boolean }>(cacheKey);
     if (cached) return cached;
 
@@ -428,7 +507,6 @@ export async function searchUsers(query: string, limit: number = 20, offset: num
       AND: [{ OR: or }, privacyWhere],
     };
 
-    const window = offset + limit + 1;
     const candidates = await prisma.user.findMany({
       where,
       select: {
@@ -440,7 +518,7 @@ export async function searchUsers(query: string, limit: number = 20, offset: num
         followingCount: true,
       },
       orderBy: [{ followerCount: 'desc' }],
-      take: window,
+      take: SEARCH_CANDIDATE_CAP,
     });
     const effectiveTokens = tokens.length ? tokens : [trimmed.toLowerCase()];
     const scored = candidates
@@ -452,7 +530,7 @@ export async function searchUsers(query: string, limit: number = 20, offset: num
       const { bio: _bio, ...rest } = user;
       return rest;
     });
-    const hasMore = scored.length > offset + limit || candidates.length === window;
+    const hasMore = offset + page.length < scored.length;
     const result = { users: page, total: scored.length, hasMore };
     await setSearchCache(cacheKey, result);
     return result;

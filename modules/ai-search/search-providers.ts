@@ -1,4 +1,3 @@
-import { v4 as uuidv4 } from 'uuid';
 import { withRetry } from '@/lib/utils/retry';
 import { logger } from '@/lib/infrastructure/logger';
 import type { SearchConfig, QueryClassification, Source, RawSearchResults } from './types';
@@ -177,7 +176,7 @@ function mapExaResult(r: { id?: string; title?: string; url?: string; text?: str
   const domain = extractDomain(r.url || '');
   const tier = assignTier(domain);
   return {
-    id: r.id || uuidv4(),
+    id: r.id || crypto.randomUUID(),
     title: r.title || 'Untitled',
     url: r.url || '',
     domain,
@@ -266,7 +265,7 @@ function mapTavilyResult(r: {
   const domain = extractDomain(r.url || '');
   const tier = assignTier(domain);
   return {
-    id: uuidv4(),
+    id: crypto.randomUUID(),
     title: r.title || 'Untitled',
     url: r.url || '',
     domain,

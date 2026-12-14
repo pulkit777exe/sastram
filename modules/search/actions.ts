@@ -13,7 +13,8 @@ import { getSession } from '@/modules/auth';
 const searchSchema = z.object({
   query: z.string().min(1).max(200),
   limit: z.number().int().positive().max(100).optional().default(20),
-  offset: z.number().int().nonnegative().optional().default(0),
+  // Capped like /api/search: offset sizes a downstream SQL window.
+  offset: z.number().int().nonnegative().max(1000).optional().default(0),
 });
 
 const searchMessagesSchema = searchSchema.extend({

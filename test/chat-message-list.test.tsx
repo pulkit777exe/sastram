@@ -1,9 +1,23 @@
 import { describe, it, afterEach } from 'mocha';
 import { expect } from 'chai';
-import { render, screen, cleanup, fireEvent } from '@testing-library/react';
+import { render as renderComponent, screen, cleanup, fireEvent } from '@testing-library/react';
 import React from 'react';
+import { AppRouterContext } from 'next/dist/shared/lib/app-router-context.shared-runtime';
 import { ChatMessageList } from '@/components/ai-search/ChatMessageList';
-import type { ChatMessage, AppState } from '@/components/ai-search/use-search-stream';
+import type { ChatMessage, AppState } from '@/components/ai-search/use-search-conversation';
+
+function render(element: React.ReactElement) {
+  const router: React.ContextType<typeof AppRouterContext> = {
+    bfcacheId: "test",
+    back() {},
+    forward() {},
+    refresh() {},
+    push() {},
+    replace() {},
+    prefetch() {},
+  };
+  return renderComponent(<AppRouterContext.Provider value={router}>{element}</AppRouterContext.Provider>);
+}
 
 function makeUserMsg(overrides: Partial<ChatMessage> = {}): ChatMessage {
   return {
@@ -53,6 +67,19 @@ function defaultProps(overrides: Partial<React.ComponentProps<typeof ChatMessage
 describe('ChatMessageList', () => {
   afterEach(() => {
     cleanup();
+  });
+
+  it('offers only a private discussion for an answer without public provenance', () => {
+    render(<ChatMessageList {...defaultProps({ messages: [makeAssistantMsg({ sessionId: 'saved', resultId: 'answer' })] })} />);
+    expect(screen.getByRole('button', { name: 'Create private discussion' })).to.exist;
+    expect(screen.queryByRole('button', { name: 'Ask community to review' })).to.equal(null);
+  });
+
+  it('keeps an unsaved answer visible without publication actions', () => {
+    render(<ChatMessageList {...defaultProps({ messages: [makeAssistantMsg({ saveFailed: true })] })} />);
+    expect(screen.getByText('Sai Synthesis')).to.exist;
+    expect(screen.getByRole('status').textContent).to.include('couldn’t be saved');
+    expect(screen.queryByRole('button', { name: 'Ask community to review' })).to.equal(null);
   });
 
   it('should render empty container when no messages', () => {

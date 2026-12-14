@@ -3,6 +3,7 @@ import { logger } from '@/lib/infrastructure/logger';
 import {
   THREAD_EMBEDDING_CAP,
   KNOWLEDGE_EMBEDDING_CAP,
+  EMBEDDING_MODEL_ID,
   embedText,
   isEmbeddingConfigured,
   threadEmbeddingSource,
@@ -12,16 +13,18 @@ import {
 
 export type EmbeddingTarget = 'threads' | 'knowledge_pages' | 'all';
 
+// Cap counts only current-model rows so a model change is not permanently
+// blocked by stale vectors still occupying the cap.
 async function countEmbeddedThreads(): Promise<number> {
   const rows = await prisma.$queryRaw<Array<{ count: bigint | number }>>`
-    SELECT COUNT(*)::int AS count FROM "threads" WHERE "embedding" IS NOT NULL AND "deletedAt" IS NULL
+    SELECT COUNT(*)::int AS count FROM "threads" WHERE "embedding" IS NOT NULL AND "embeddingModel" = ${EMBEDDING_MODEL_ID} AND "deletedAt" IS NULL
   `;
   return Number(rows[0]?.count ?? 0);
 }
 
 async function countEmbeddedKnowledgePages(): Promise<number> {
   const rows = await prisma.$queryRaw<Array<{ count: bigint | number }>>`
-    SELECT COUNT(*)::int AS count FROM "knowledge_pages" WHERE "embedding" IS NOT NULL AND "status" = 'ACTIVE'
+    SELECT COUNT(*)::int AS count FROM "knowledge_pages" WHERE "embedding" IS NOT NULL AND "embeddingModel" = ${EMBEDDING_MODEL_ID} AND "status" = 'ACTIVE'
   `;
   return Number(rows[0]?.count ?? 0);
 }
@@ -40,9 +43,15 @@ export async function embedThreadById(threadId: string): Promise<boolean> {
   if (!thread || thread.deletedAt) return false;
   const source = threadEmbeddingSource(thread.name, thread.aiSummary, thread.description);
   if (!source) return false;
-  const result = await embedText(source);
+  const result = await embedText(source, undefined, 'RETRIEVAL_DOCUMENT');
   if (!result) return false;
-  const vec = toVectorLiteral(result.embedding);
+  let vec: string;
+  try {
+    vec = toVectorLiteral(result.embedding);
+  } catch (e) {
+    logger.warn('[embeddings] invalid thread embedding', { threadId: thread.id, error: e });
+    return false;
+  }
   await prisma.$executeRaw`
     UPDATE "threads"
     SET "embedding" = ${vec}::vector,
@@ -62,9 +71,15 @@ export async function embedKnowledgePageById(pageId: string): Promise<boolean> {
   if (!page || page.status !== 'ACTIVE') return false;
   const source = knowledgePageEmbeddingSource(page.thread.name, page.synthesizedContent);
   if (!source) return false;
-  const result = await embedText(source);
+  const result = await embedText(source, undefined, 'RETRIEVAL_DOCUMENT');
   if (!result) return false;
-  const vec = toVectorLiteral(result.embedding);
+  let vec: string;
+  try {
+    vec = toVectorLiteral(result.embedding);
+  } catch (e) {
+    logger.warn('[embeddings] invalid knowledge page embedding', { pageId: page.id, error: e });
+    return false;
+  }
   await prisma.$executeRaw`
     UPDATE "knowledge_pages"
     SET "embedding" = ${vec}::vector,
@@ -82,11 +97,12 @@ export async function backfillThreadEmbeddings(limit: number): Promise<{ process
   if (remainingCap <= 0) return { processed: 0, embedded: 0, skippedCap: true };
   const take = Math.min(limit, remainingCap);
 
+  // IS DISTINCT FROM also catches stale rows with a NULL model but a vector.
   const candidates = await prisma.$queryRaw<Array<{ id: string; name: string; description: string | null; aiSummary: string | null }>>`
     SELECT "id", "name", "description", "aiSummary"
     FROM "threads"
     WHERE "deletedAt" IS NULL
-      AND "embedding" IS NULL
+      AND ("embedding" IS NULL OR "embeddingModel" IS DISTINCT FROM ${EMBEDDING_MODEL_ID})
       AND ("aiSummary" IS NOT NULL OR "description" IS NOT NULL OR length(trim("name")) > 0)
     ORDER BY "updatedAt" DESC
     LIMIT ${take}
@@ -96,13 +112,19 @@ export async function backfillThreadEmbeddings(limit: number): Promise<{ process
   for (const t of candidates) {
     const source = threadEmbeddingSource(t.name, t.aiSummary, t.description);
     if (!source) continue;
-    const result = await embedText(source);
+    const result = await embedText(source, undefined, 'RETRIEVAL_DOCUMENT');
     if (!result) continue;
-    const vec = toVectorLiteral(result.embedding);
+    let vec: string;
+    try {
+      vec = toVectorLiteral(result.embedding);
+    } catch (e) {
+      logger.warn('[embeddings] invalid thread embedding', { threadId: t.id, error: e });
+      continue;
+    }
     await prisma.$executeRaw`
       UPDATE "threads"
       SET "embedding" = ${vec}::vector, "embeddingModel" = ${result.model}
-      WHERE "id" = ${t.id} AND "embedding" IS NULL
+      WHERE "id" = ${t.id} AND ("embedding" IS NULL OR "embeddingModel" IS DISTINCT FROM ${EMBEDDING_MODEL_ID})
     `;
     embedded++;
   }
@@ -120,7 +142,7 @@ export async function backfillKnowledgePageEmbeddings(limit: number): Promise<{ 
     SELECT kp."id", kp."synthesizedContent", t."name"
     FROM "knowledge_pages" kp
     JOIN "threads" t ON t."id" = kp."threadId"
-    WHERE kp."embedding" IS NULL
+    WHERE (kp."embedding" IS NULL OR kp."embeddingModel" IS DISTINCT FROM ${EMBEDDING_MODEL_ID})
       AND kp."status" = 'ACTIVE'
       AND t."deletedAt" IS NULL
     ORDER BY kp."updatedAt" DESC
@@ -131,13 +153,19 @@ export async function backfillKnowledgePageEmbeddings(limit: number): Promise<{ 
   for (const p of candidates) {
     const source = knowledgePageEmbeddingSource(p.name, p.synthesizedContent);
     if (!source) continue;
-    const result = await embedText(source);
+    const result = await embedText(source, undefined, 'RETRIEVAL_DOCUMENT');
     if (!result) continue;
-    const vec = toVectorLiteral(result.embedding);
+    let vec: string;
+    try {
+      vec = toVectorLiteral(result.embedding);
+    } catch (e) {
+      logger.warn('[embeddings] invalid knowledge page embedding', { pageId: p.id, error: e });
+      continue;
+    }
     await prisma.$executeRaw`
       UPDATE "knowledge_pages"
       SET "embedding" = ${vec}::vector, "embeddingModel" = ${result.model}
-      WHERE "id" = ${p.id} AND "embedding" IS NULL
+      WHERE "id" = ${p.id} AND ("embedding" IS NULL OR "embeddingModel" IS DISTINCT FROM ${EMBEDDING_MODEL_ID})
     `;
     embedded++;
   }
@@ -159,15 +187,17 @@ export async function runEmbeddingBackfill(target: EmbeddingTarget, limit: numbe
 export async function upsertThreadRelationsFromEmbeddings(threadId: string, k = 5): Promise<number> {
   // kNN using cosine distance operator <=> (lower is closer). Similarity = 1 - distance.
   // Only consider threads with embeddings and not deleted.
+  // Model filter: never compare vectors across incompatible embedding spaces.
   const rows = await prisma.$queryRaw<Array<{ id: string; similarity: number }>>`
     WITH src AS (
-      SELECT "embedding" FROM "threads" WHERE "id" = ${threadId} AND "embedding" IS NOT NULL
+      SELECT "embedding" FROM "threads" WHERE "id" = ${threadId} AND "embedding" IS NOT NULL AND "embeddingModel" = ${EMBEDDING_MODEL_ID}
     )
     SELECT t."id", (1 - (t."embedding" <=> src."embedding"))::float AS similarity
     FROM "threads" t, src
     WHERE t."id" <> ${threadId}
       AND t."deletedAt" IS NULL
       AND t."embedding" IS NOT NULL
+      AND t."embeddingModel" = ${EMBEDDING_MODEL_ID}
       AND (1 - (t."embedding" <=> src."embedding")) >= 0.7
     ORDER BY t."embedding" <=> src."embedding" ASC
     LIMIT ${k}
@@ -188,7 +218,7 @@ export async function updateThreadRelationsFromEmbeddings(limitThreads = 200): P
   try {
     const threads = await prisma.$queryRaw<Array<{ id: string }>>`
       SELECT "id" FROM "threads"
-      WHERE "embedding" IS NOT NULL AND "deletedAt" IS NULL
+      WHERE "embedding" IS NOT NULL AND "embeddingModel" = ${EMBEDDING_MODEL_ID} AND "deletedAt" IS NULL
       ORDER BY "updatedAt" DESC
       LIMIT ${limitThreads}
     `;

@@ -24,6 +24,33 @@ describe('public knowledge routes', () => {
     expect(capturedWhere).to.deep.include({ slug: 'private-thread', visibility: 'PUBLIC', deletedAt: null });
   });
 
+  it('advertises a sitemap index containing all generated segment URLs', async () => {
+    restore = installFakePrisma({
+      'thread.count': async () => 1001,
+      'knowledgePage.count': async () => 1,
+    });
+    const { default: robots } = await import('@/app/robots');
+    const { GET } = await import('@/app/sitemap-index.xml/route');
+    const result = await GET();
+    expect(robots().sitemap).to.match(/\/sitemap-index\.xml$/);
+    expect(result.headers.get('Content-Type')).to.include('application/xml');
+    const xml = await result.text();
+    for (const segment of ['static', 'threads-0', 'threads-1', 'knowledge-0']) {
+      expect(xml).to.include(`/sitemap/${segment}.xml</loc>`);
+    }
+  });
+
+  it('withholds a knowledge page whose stored synthesis is out of date', async () => {
+    restore = installFakePrisma({
+      'knowledgePage.findFirst': async () => ({
+        synthesizedContent: 'An older approved summary',
+        thread: { aiSummary: 'The currently approved summary' },
+      }),
+    });
+    const { getPublicKnowledgeBySlug } = await import('@/lib/public-content/thread');
+    expect(await getPublicKnowledgeBySlug('out-of-date-summary')).to.equal(null);
+  });
+
   it('returns null for knowledge when thread is not an eligible public page', async () => {
     let capturedWhere: unknown;
     restore = installFakePrisma({
@@ -43,10 +70,13 @@ describe('public knowledge routes', () => {
         deletedAt: null,
         isOutdated: false,
         verifiedAt: { not: null },
-        messages: {
-          none: {
-            deletedAt: null,
-            claims: { some: { status: { in: ['DISPUTED', 'CONTESTED'] }, OR: [{ claimSet: { status: 'ACTIVE' } }, { claimSetId: null }] } },
+        resolutionScore: { gt: 85 },
+        NOT: {
+          messages: {
+            some: {
+              deletedAt: null,
+              claims: { some: { status: { in: ['DISPUTED', 'CONTESTED'] }, OR: [{ claimSet: { status: 'ACTIVE' } }, { claimSetId: null }] } },
+            },
           },
         },
       },

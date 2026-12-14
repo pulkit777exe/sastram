@@ -1,3 +1,6 @@
+export const SEARCH_CACHE_OWNER_EMAIL = 'system@sastram.internal';
+export const SEARCH_HISTORY_LIMITS = { message: 2000, total: 10_000 } as const;
+
 export type SearchMode = 'quick' | 'pro' | 'deep' | 'standard' | 'instant' | 'table' | 'advanced';
 
 export interface SearchConfig {

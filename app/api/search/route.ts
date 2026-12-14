@@ -38,7 +38,12 @@ function parseQueryParams(searchParams: URLSearchParams) {
   return { q: rawQ, type, threadId, limit, offset };
 }
 
-function validateSearchParams(q: string | null, type: string, threadId?: string): NextResponse | null {
+// Offset feeds a `offset + limit + 1` SQL window downstream; cap it so a
+// huge offset cannot force an unbounded scan. No client paginates search
+// beyond the first page today, so this is generous headroom.
+const MAX_SEARCH_OFFSET = 1000;
+
+function validateSearchParams(q: string | null, type: string, threadId: string | undefined, offset: number): NextResponse | null {
   if (q === null || q.trim().length === 0) {
     return NextResponse.json(fail('VALIDATION_ERROR', 'Missing query parameter: q'), { status: HTTP_STATUS.BAD_REQUEST });
   }
@@ -53,6 +58,9 @@ function validateSearchParams(q: string | null, type: string, threadId?: string)
   }
   if (threadId !== undefined && threadId !== null && threadId !== '' && !/^c[a-z0-9]{24}$/.test(threadId)) {
     return NextResponse.json(fail('VALIDATION_ERROR', 'Invalid threadId'), { status: HTTP_STATUS.BAD_REQUEST });
+  }
+  if (offset > MAX_SEARCH_OFFSET) {
+    return NextResponse.json(fail('VALIDATION_ERROR', `Offset too large (max ${MAX_SEARCH_OFFSET})`), { status: HTTP_STATUS.BAD_REQUEST });
   }
   return null;
 }
@@ -88,7 +96,7 @@ export async function GET(request: NextRequest) {
     const { searchParams } = new URL(request.url);
     const { q, type, threadId, limit, offset } = parseQueryParams(searchParams);
 
-    const validationError = validateSearchParams(q, type, threadId);
+    const validationError = validateSearchParams(q, type, threadId, offset);
     if (validationError) return validationError;
 
     const session = await getSession();

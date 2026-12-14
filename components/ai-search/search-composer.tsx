@@ -108,7 +108,7 @@ function InputBar() {
 function MessageList() {
   const {
     state: { messages, streamingMessage, appState, currentStep, taskFailed, slowHint, errorMessage, isOffline, lastConfig },
-    actions: { run, newSearch, abort, regenerate },
+    actions: { run, newSearch, abort, regenerate, retryLast },
   } = useSearch();
 
   // Submitted queries live in messages; the composer draft lives in `query`.
@@ -122,10 +122,6 @@ function MessageList() {
     if (!lastUserQuery) return;
     const styled = style === 'same' ? lastUserQuery : `${lastUserQuery} (Please provide a ${style} response)`;
     run(styled, lastConfig);
-  }
-  function handleRetryLast() {
-    if (!lastUserQuery) return;
-    run(lastUserQuery, lastConfig);
   }
   function handleFeedback(_type: FeedbackType, _reason?: string) {}
 
@@ -143,7 +139,7 @@ function MessageList() {
       onRetry={handleRetry}
       onFeedback={handleFeedback}
       onNewSearch={() => newSearch('')}
-      onRetryLast={handleRetryLast}
+      onRetryLast={retryLast}
       onAbort={abort}
       onRegenerate={regenerate}
     />

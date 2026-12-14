@@ -1,3 +1,4 @@
+import { isInternalSastramSource } from '@/modules/claims/service';
 import type {
   SearchConfig,
   SynthesisResult,
@@ -14,7 +15,7 @@ import { runSources } from './source-registry';
 import { createDefaultSources, modeConfig, normalizeSearchMode } from './adapters';
 import type { SourceRunResult } from './source-types';
 
-export type AISearchPipelineResult = AISearchResponse & { followUps: string[]; timings?: PhaseTimings; sourceRuns?: SourceRunResult[] };
+export type AISearchPipelineResult = AISearchResponse & { followUps: string[]; timings?: PhaseTimings; sourceRuns?: SourceRunResult[]; publicSourceOnly?: boolean };
 
 function throwIfAborted(signal: AbortSignal | undefined): void {
   if (signal?.aborted) throw new AbortError('AI search aborted');
@@ -184,6 +185,7 @@ export async function executeAISearch(
     phase: 'done',
     followUps,
     sourceRuns: runs,
+    publicSourceOnly: mcfg.synthesize && merged.length > 0 && !ctx.history?.length && merged.every((source) => !isInternalSastramSource(source)),
     timings: {
       classifyMs,
       searchMs,

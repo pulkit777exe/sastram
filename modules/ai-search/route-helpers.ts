@@ -4,12 +4,12 @@ import { fail, HTTP_STATUS } from '@/lib/utils/api-response';
 import { AppError } from '@/lib/utils/errors';
 import { logger } from '@/lib/infrastructure/logger';
 import { sanitizeSearchQuery, validateApiKeys } from '@/modules/ai-search/sanitize';
-import { readThroughCache, type AISearchPipelineResult } from '@/modules/ai-search/service';
+import { SEARCH_HISTORY_LIMITS } from '@/modules/ai-search/types';
+import type { AISearchPipelineResult } from '@/modules/ai-search/service';
 import { AISearchError } from '@/modules/ai-search/synthesis';
-import { prismaSearchStore } from '@/modules/ai-search/cache';
 import { consumeIdempotencyKey } from '@/lib/services/idempotency';
 import { env } from '@/lib/config/env';
-import { sseChunk, blockedStream, sseHeaders } from '@/lib/utils/sse';
+import { blockedStream } from '@/lib/utils/sse';
 
 export const QUERY_MIN = 3;
 export const QUERY_MAX = 500;
@@ -36,14 +36,14 @@ export const searchRequestSchema = z.object({
     sourceFilter: z.enum(['all', 'technical', 'reddit-hn', 'docs']),
     searchMode: z.enum(['quick', 'pro', 'deep', 'standard', 'instant', 'table', 'advanced']),
   }),
-  sessionId: z.string().uuid().optional(),
+  sessionId: z.union([z.string().uuid(), z.string().cuid()]).optional(),
   clientNonce: z.string().min(8).max(64).optional(),
   forceRefresh: z.boolean().optional().default(false),
   conversationHistory: z
     .array(
       z.object({
         role: z.enum(['user', 'assistant']),
-        content: z.string().max(2000),
+        content: z.string().max(SEARCH_HISTORY_LIMITS.message),
       })
     )
     .max(20)
@@ -57,7 +57,7 @@ export type SSEEvent =
   | { phase: 'reading'; sources: AISearchPipelineResult['sources'] }
   | { phase: 'crossref' }
   | { phase: 'synthesizing' }
-  | { phase: 'done'; synthesis: AISearchPipelineResult['synthesis']; followUps: string[]; sessionId?: string; sources?: AISearchPipelineResult['sources'] }
+  | { phase: 'done'; synthesis: AISearchPipelineResult['synthesis']; followUps: string[]; sessionId?: string; resultId?: string; publicSourceOnly?: boolean; saveFailed?: boolean; sources?: AISearchPipelineResult['sources'] }
   | { phase: 'blocked'; message: string }
   | { phase: 'error'; message: string; errorCode?: string };
 
@@ -199,38 +199,6 @@ export async function checkSearchIdempotency(
     return blockedStream('This search was already submitted.');
   }
   return null;
-}
-
-export async function tryGetCachedResult(
-  query: string,
-  expertiseLevel?: string
-): Promise<AISearchPipelineResult | null> {
-  // Single read path (shared with the pipeline): expertise-keyed, normalized.
-  return readThroughCache(prismaSearchStore(), query, expertiseLevel);
-}
-
-export function buildCachedStream(cached: AISearchPipelineResult): Response {
-  const encoder = new TextEncoder();
-  const stream = new ReadableStream<Uint8Array>({
-    start(controller) {
-      const sendEvent = (event: SSEEvent) => controller.enqueue(encoder.encode(sseChunk(event)));
-      sendEvent({ phase: 'searching' });
-      sendEvent({ phase: 'reading', sources: cached.sources });
-      sendEvent({ phase: 'crossref' });
-      sendEvent({ phase: 'synthesizing' });
-      sendEvent({
-        phase: 'done',
-        synthesis: { ...cached.synthesis, cachedAt: cached.synthesis.cachedAt },
-        followUps: (cached as AISearchPipelineResult).followUps ?? [],
-        sources: cached.sources,
-      });
-      controller.close();
-    },
-  });
-  return new Response(stream, {
-    status: HTTP_STATUS.OK,
-    headers: { ...sseHeaders(), 'X-Cache': 'HIT' },
-  });
 }
 
 export function mapStreamError(error: unknown): { message: string; errorCode: string } {

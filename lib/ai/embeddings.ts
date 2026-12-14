@@ -34,7 +34,7 @@ function normalizeText(text: string): string {
   return text.replace(/\s+/g, ' ').trim().slice(0, 8000);
 }
 
-export async function embedText(text: string, signal?: AbortSignal): Promise<EmbeddingResult> {
+export async function embedText(text: string, signal?: AbortSignal, taskType?: string): Promise<EmbeddingResult> {
   const client = getClient();
   if (!client) return null;
   const content = normalizeText(text);
@@ -48,6 +48,9 @@ export async function embedText(text: string, signal?: AbortSignal): Promise<Emb
           contents: content,
           config: {
             outputDimensionality: EMBEDDING_DIMENSIONS,
+            // gemini-embedding-001 supports taskType (RETRIEVAL_QUERY / RETRIEVAL_DOCUMENT);
+            // omitted by default to preserve prior behaviour for generic callers.
+            ...(taskType ? { taskType } : {}),
             // @google/genai passes abort via request options in some builds; include when supported.
             ...(retrySignal ? { abortSignal: retrySignal } : {}),
           },
@@ -62,6 +65,10 @@ export async function embedText(text: string, signal?: AbortSignal): Promise<Emb
       ?? (result as { embedding?: { values?: number[] } }).embedding?.values;
     if (!Array.isArray(values) || values.length !== EMBEDDING_DIMENSIONS) {
       logger.warn('[embeddings] unexpected embedding shape', { length: values?.length });
+      return null;
+    }
+    if (!values.every((v) => Number.isFinite(v))) {
+      logger.warn('[embeddings] non-finite value in embedding');
       return null;
     }
     return { embedding: values, model: EMBEDDING_MODEL_ID };
@@ -81,8 +88,15 @@ export async function embedTexts(texts: string[], signal?: AbortSignal): Promise
 }
 
 export function toVectorLiteral(values: number[]): string {
-  // pgvector literal: '[1,2,3]'
-  return `[${values.map((v) => (Number.isFinite(v) ? v : 0)).join(',')}]`;
+  // pgvector literal: '[1,2,3]'. Throw rather than silently corrupting the
+  // vector; callers in search/backfill already catch embed failures.
+  if (!Array.isArray(values) || values.length !== EMBEDDING_DIMENSIONS) {
+    throw new Error(`[embeddings] expected ${EMBEDDING_DIMENSIONS}-dim vector, got ${values?.length ?? 'non-array'}`);
+  }
+  if (!values.every((v) => Number.isFinite(v))) {
+    throw new Error('[embeddings] non-finite value in embedding vector');
+  }
+  return `[${values.join(',')}]`;
 }
 
 export function threadEmbeddingSource(name: string, aiSummary: string | null | undefined, description?: string | null): string {

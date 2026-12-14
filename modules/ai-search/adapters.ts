@@ -1,4 +1,3 @@
-import { v4 as uuidv4 } from 'uuid';
 import { searchThreads, searchMessages } from '@/modules/search/repository';
 import { sanitizeSearchQuery } from './sanitize';
 import type { SearchSource, SourceSearchContext } from './source-types';
@@ -21,7 +20,7 @@ function makeSource(partial: Partial<Source> & Pick<Source, 'title' | 'url' | 'p
   const text = sanitizeExternalText(partial.text ?? partial.snippet ?? '', MAX_TEXT);
   const snippet = sanitizeExternalText(partial.snippet ?? text, MAX_SNIPPET);
   return {
-    id: partial.id || uuidv4(),
+    id: partial.id || crypto.randomUUID(),
     title: (partial.title || 'Untitled').slice(0, 200),
     url,
     domain,
@@ -268,7 +267,7 @@ const ArxivSource: SearchSource = {
       const published = e.match(/<published>(.*?)<\/published>/)?.[1];
       const url = (idMatch?.[1] || '').trim();
       return makeSource({
-        id: `arxiv:${url || uuidv4()}`,
+        id: `arxiv:${url || crypto.randomUUID()}`,
         title,
         url: url || 'https://arxiv.org',
         domain: 'arxiv.org',

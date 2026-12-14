@@ -20,6 +20,8 @@ import { truncateHistoryLabel, groupByHistoryDate } from '@/lib/utils/format';
 
 export interface HistoryItem {
   id: string;
+  resultId?: string;
+  publicSourceOnly?: boolean;
   query: string;
   queryType: string | null;
   title: string | null;
@@ -63,6 +65,16 @@ export function SaiSearchLayout({
   const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null);
   const pendingDeleteTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const listEndRef = useRef<HTMLDivElement | null>(null);
+
+  // Escape closes the history drawer from anywhere (document listener, not a handler on a static wrapper div).
+  useEffect(() => {
+    if (!historyOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setHistoryOpen(false);
+    };
+    document.addEventListener('keydown', onKeyDown);
+    return () => document.removeEventListener('keydown', onKeyDown);
+  }, [historyOpen]);
 
   const loadHistory = useCallback(async (reset: boolean) => {
     setLoading(true);
@@ -275,11 +287,14 @@ export function SaiSearchLayout({
 
       {/* History drawer */}
       {historyOpen && (
-        <div className="fixed inset-0 z-50" onKeyDown={(e) => { if (e.key === 'Escape') setHistoryOpen(false); }}>
-          <div
+        <div className="fixed inset-0 z-50">
+          {/* Backdrop is a native button (mouse dismissal); tabIndex -1 keeps the keyboard path on Escape + Close button with no extra tab stop for a full-screen surface. */}
+          <button
+            type="button"
+            tabIndex={-1}
+            aria-label="Close history"
             className="absolute inset-0 bg-ink/20 backdrop-blur-sm"
             onClick={() => setHistoryOpen(false)}
-            aria-hidden="true"
           />
           <div id="sai-history-drawer" role="dialog" aria-modal="true" aria-label="Search history" className="absolute inset-y-0 left-0 w-80 max-w-[85vw] bg-canvas border-r border-line shadow-overlay flex flex-col animate-in slide-in-from-left duration-200">
             <div className="flex items-center justify-between px-5 pt-5 pb-3 shrink-0">
@@ -289,6 +304,7 @@ export function SaiSearchLayout({
                 variant="ghost"
                 size="icon-sm"
                 aria-label="Close history"
+                // eslint-disable-next-line jsx-a11y/no-autofocus -- custom (non-Radix) drawer: move focus into the dialog on open so keyboard/AT users land inside it; Escape closes via a document keydown listener.
                 autoFocus
               >
                 <X size={15} />

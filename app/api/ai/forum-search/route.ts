@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { SEARCH_HISTORY_LIMITS } from '@/modules/ai-search/types';
 import { fail, HTTP_STATUS } from '@/lib/utils/api-response';
 import { guardAiRoute } from '@/lib/middleware/ai-guard-route';
 import { requireSessionOrThrow, type SessionPayload } from '@/modules/auth';
@@ -6,14 +7,12 @@ import { isAbortError } from '@/lib/utils/retry';
 import { AiCallPath } from '@/lib/services/ai-cost-classification';
 import { logger } from '@/lib/infrastructure/logger';
 import { executeAISearch } from '@/modules/ai-search/service';
-import { cacheResult } from '@/modules/ai-search/cache';
 import { createKeyedLlm } from '@/lib/ai/text';
-import { appendSearchResultToSession, persistSearchSession } from '@/modules/ai-search/repository';
+import { appendSearchResultToSession, getSearchSession, persistSearchSession } from '@/modules/ai-search/repository';
 import { sseChunk, sseEvent, sseHeaders } from '@/lib/utils/sse';
 import { getUserExpertiseLevel, refreshUserExpertise } from '@/lib/services/user-memory';
 import {
   QUERY_MIN,
-  buildCachedStream,
   checkSearchIdempotency,
   deriveTitle,
   invalidKeysResponse,
@@ -22,7 +21,6 @@ import {
   missingKeysResponse,
   parseSearchJsonBody,
   resolveApiKeys,
-  tryGetCachedResult,
   validateContentType,
   validateSearchBody,
   type ResolvedKeys,
@@ -83,14 +81,12 @@ function buildLiveStream(
   request: NextRequest,
   session: { user: { id: string; role?: string } },
   params: {
-    effectiveQuery: string;
     config: SearchRequest['config'];
     keys: ResolvedKeys;
     conversationHistory: SearchRequest['conversationHistory'];
     query: string;
     sessionId: string | undefined;
     hasHistory: boolean;
-    expertiseLevel?: string;
     signal: AbortSignal;
     clearDeadline: () => void;
     forceRefresh?: boolean;
@@ -116,14 +112,14 @@ function buildLiveStream(
 
       try {
         sendEvent({ phase: 'searching' });
-        const expertiseLevel = params.expertiseLevel ?? (await getUserExpertiseLevel(session.user.id));
+        const expertiseLevel = await getUserExpertiseLevel(session.user.id);
         const searchKeys = {
           exa: params.keys.exaKey,
           tavily: params.keys.tavilyKey,
           gemini: params.keys.geminiKey,
           openai: params.keys.openaiKey,
         };
-        const result = await executeAISearch(params.effectiveQuery, params.config, {
+        const result = await executeAISearch(params.query, params.config, {
           llm: createKeyedLlm({ gemini: searchKeys.gemini, openai: searchKeys.openai }),
           store: undefined,
           history: params.conversationHistory,
@@ -151,44 +147,34 @@ function buildLiveStream(
         sendEvent({ phase: 'synthesizing' });
 
         let emittedSessionId: string | undefined;
+        let resultId: string | undefined;
+        let saveFailed = false;
         const regenerateExisting = Boolean(params.forceRefresh && params.sessionId);
         if (regenerateExisting && params.sessionId) {
-          emittedSessionId = params.sessionId;
-          const appended = await appendSearchResultToSession(
+          const appendedResultId = await appendSearchResultToSession(
             session.user.id,
             params.sessionId,
             params.query,
             result.synthesis,
             result.sources,
             result.followUps,
-            { timings: result.timings }
+            { timings: result.timings, publicSourceOnly: result.publicSourceOnly }
           );
-          if (!appended) {
-            logger.warn('[forum-search] forced regeneration append skipped (session missing/not owned)', {
-              sessionId: params.sessionId,
-              userId: session.user.id,
-            });
-          }
+          emittedSessionId = appendedResultId ? params.sessionId : undefined;
+          resultId = appendedResultId ?? undefined;
+          saveFailed = !appendedResultId;
         } else if (!params.hasHistory) {
-          emittedSessionId = params.sessionId || crypto.randomUUID();
-          const sid = emittedSessionId;
-          persistSearchSession(
+          const saved = await persistSearchSession(
             session.user.id,
             params.query,
             result.synthesis,
             result.sources,
             result.followUps,
-            { id: sid, title: deriveTitle(params.query), timings: result.timings }
-          ).catch((e) => logger.error('[forum-search] persist session failed', { error: e }));
-        }
-
-        // Avoid writing forced session regenerations to the shared query cache (explicit correction intent);
-        // normal/history-less runs still populate cache for read-through hits.
-        const shouldCacheResult = result.sources.length > 0 && !regenerateExisting && !params.forceRefresh;
-        if (shouldCacheResult) {
-          cacheResult(params.query, result, result.synthesis.queryType, expertiseLevel).catch((e) =>
-            logger.error('[forum-search] cache write failed', { error: e })
+            { title: deriveTitle(params.query), timings: result.timings, publicSourceOnly: result.publicSourceOnly }
           );
+          emittedSessionId = saved?.sessionId;
+          resultId = saved?.resultId;
+          saveFailed = !saved;
         }
 
         void refreshUserExpertise(session.user.id).catch((err) =>
@@ -200,6 +186,9 @@ function buildLiveStream(
           synthesis: result.synthesis,
           followUps: result.followUps,
           sessionId: emittedSessionId,
+          resultId,
+          publicSourceOnly: Boolean(resultId && result.publicSourceOnly),
+          ...(saveFailed ? { saveFailed } : {}),
           sources: result.sources,
         });
         safeClose();
@@ -212,12 +201,12 @@ function buildLiveStream(
         safeClose();
       } finally {
         params.clearDeadline();
+        request.signal.removeEventListener('abort', safeClose);
       }
     },
   });
 
-  const onAbort = () => safeClose();
-  request.signal.addEventListener('abort', onAbort, { once: true });
+  request.signal.addEventListener('abort', safeClose, { once: true });
 
   return new Response(stream, {
     status: HTTP_STATUS.OK,
@@ -251,7 +240,7 @@ export async function POST(request: NextRequest) {
 
     if (conversationHistory) {
       const totalHistoryChars = conversationHistory.reduce((acc, m) => acc + (m.content?.length ?? 0), 0);
-      if (totalHistoryChars > 10000) {
+      if (totalHistoryChars > SEARCH_HISTORY_LIMITS.total) {
         return NextResponse.json(fail('VALIDATION_ERROR', 'Conversation history too large'), {
           status: HTTP_STATUS.BAD_REQUEST,
           headers: { 'Cache-Control': 'no-store' },
@@ -266,14 +255,15 @@ export async function POST(request: NextRequest) {
     const idempotencyError = await checkSearchIdempotency(clientNonce, session.user.id);
     if (idempotencyError) return idempotencyError;
 
-    const effectiveQuery = query;
     const hasHistory = conversationHistory !== undefined && conversationHistory.length > 0;
-    const expertiseLevel = await getUserExpertiseLevel(session.user.id);
 
-    if (!hasHistory && !forceRefresh) {
-      const cached = await tryGetCachedResult(query, expertiseLevel);
-      if (cached) {
-        return buildCachedStream(cached);
+    if (forceRefresh && sessionId) {
+      const ownedSession = await getSearchSession(session.user.id, sessionId);
+      if (!ownedSession || ownedSession.query !== query) {
+        return NextResponse.json(fail('NOT_FOUND', 'Search session not found.'), {
+          status: HTTP_STATUS.NOT_FOUND,
+          headers: { 'Cache-Control': 'no-store' },
+        });
       }
     }
 
@@ -287,14 +277,12 @@ export async function POST(request: NextRequest) {
 
     const deadline = createDeadline(request);
     return buildLiveStream(request, session, {
-      effectiveQuery,
       config: effectiveConfig,
       keys,
       conversationHistory,
       query,
       sessionId,
       hasHistory,
-      expertiseLevel,
       signal: deadline.signal,
       clearDeadline: deadline.clear,
       forceRefresh,

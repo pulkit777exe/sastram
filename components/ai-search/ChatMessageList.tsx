@@ -32,7 +32,7 @@ function ChatMessageBubble({
   if (message.role === 'user') {
     return (
       <div className="flex justify-end">
-        <div className="max-w-[80%] rounded-card bg-sai-accent-tint border border-sai-accent/20 px-4 py-2.5 text-sm text-ink">
+        <div className="max-w-[85%] wrap-anywhere rounded-card bg-sai-accent-tint border border-sai-accent/20 px-4 py-2.5 text-sm text-ink">
           {message.query}
         </div>
       </div>
@@ -54,6 +54,9 @@ function ChatMessageBubble({
         queryType={message.queryType ?? 'technical'}
         query={message.query}
         sessionId={message.sessionId}
+        resultId={message.resultId}
+        publicSourceOnly={message.publicSourceOnly}
+        saveFailed={message.saveFailed}
         evidence={message.evidence}
         isStreaming={false}
         fromHistory={true}
@@ -128,7 +131,7 @@ export function ChatMessageList({
     const streamStarted = streamingMessage !== null && streamingMessage.id !== previousStreamingIdRef.current;
     previousStreamingIdRef.current = streamingMessage?.id ?? null;
 
-    if (grew || streamStarted) {
+    if ((grew && messages.at(-1)?.role === 'user') || streamStarted) {
       shouldAutoScrollRef.current = true;
       setShowJumpToLatest(false);
     }
@@ -139,7 +142,7 @@ export function ChatMessageList({
     const top = el.scrollHeight;
     // Guard for jsdom/browsers without smooth scrolling support.
     if (typeof el.scrollTo === 'function') {
-      el.scrollTo({ top, behavior: appState === 'loading' ? 'auto' : 'smooth' });
+      el.scrollTo({ top, behavior: 'auto' });
     } else {
       el.scrollTop = top;
     }
@@ -159,7 +162,7 @@ export function ChatMessageList({
     const el = scrollRef.current;
     if (!el) return;
     if (typeof el.scrollTo === 'function') {
-      el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' });
+      el.scrollTo({ top: el.scrollHeight, behavior: window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
     } else {
       el.scrollTop = el.scrollHeight;
     }
@@ -200,14 +203,14 @@ export function ChatMessageList({
             )}
 
             {slowHint && (
-              <p className="text-xs text-ink-2 animate-pulse">
+              <p role="status" className="text-xs text-ink-2 motion-safe:animate-pulse">
                 This is taking longer than usual — still working on it…
               </p>
             )}
 
             {onAbort && (
               <div className="flex justify-start">
-                <Button variant="ghost" size="sm" onClick={onAbort} className="h-7 gap-1.5 text-xs text-ink-3 hover:text-ink">
+                <Button variant="ghost" size="sm" onClick={onAbort} className="min-h-11 gap-1.5 text-xs text-ink-3 hover:text-ink">
                   <X size={12} />
                   Cancel search
                 </Button>
@@ -260,7 +263,7 @@ export function ChatMessageList({
               <Clock size={20} className="text-ink-2" />
             </div>
             <h2 className="text-lg font-semibold mb-2 text-ink">Search limit reached</h2>
-            <p className="text-sm text-ink-2 max-w-md mb-6">{errorMessage}</p>
+            <p role="alert" className="text-sm text-ink-2 max-w-md mb-6">{errorMessage}</p>
             <p className="text-xs text-ink-3">
               This resets automatically — no need to retry right now.
             </p>
@@ -275,7 +278,7 @@ export function ChatMessageList({
             <h2 className="text-lg font-semibold mb-2 text-ink">
               {isOffline ? "You're offline" : 'Something went wrong'}
             </h2>
-            <p className="text-sm text-ink-2 max-w-md mb-6">{errorMessage}</p>
+            <p role="alert" className="text-sm text-ink-2 max-w-md mb-6">{errorMessage}</p>
             <div className="flex gap-2">
               <Button
                 onClick={() => (onRetryLast ? onRetryLast() : onNewSearch())}

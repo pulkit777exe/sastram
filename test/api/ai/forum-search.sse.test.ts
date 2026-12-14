@@ -6,6 +6,8 @@ import { prisma } from '@/lib/infrastructure/prisma';
 
 const POST = () => require('@/app/api/ai/forum-search/route').POST;
 
+const originalTransaction = prisma.$transaction;
+
 // Prisma proxy methods can't be safely stubbed with sinon — save originals.
 const origPrismaCreate = (prisma.aiSearchSession as unknown as Record<string, unknown>).create as unknown;
 const origPrismaResultCreate = (prisma.aiSearchResult as unknown as Record<string, unknown>).create as unknown;
@@ -98,6 +100,7 @@ describe('POST /api/ai/forum-search (SSE)', () => {
   beforeEach(() => {
     stubs.push(stubHeaders());
     stubs.push(...stubAuth());
+    prisma.$transaction = ((work: (tx: typeof prisma) => unknown) => work(prisma)) as unknown as typeof prisma.$transaction;
     // Avoid touching the real DB — direct assignment on Prisma proxy methods.
     (prisma.aiSearchSession as unknown as Record<string, unknown>).create = async () => ({ id: 'sess-1' }) as unknown;
     (prisma.aiSearchResult as unknown as Record<string, unknown>).create = async () => ({ id: 'r1' }) as unknown;
@@ -108,6 +111,7 @@ describe('POST /api/ai/forum-search (SSE)', () => {
     restoreStubs(...stubs);
     restoreGemini();
     stubs = [];
+    prisma.$transaction = originalTransaction;
     // Manually restore Prisma proxy methods.
     (prisma.aiSearchSession as unknown as Record<string, unknown>).create = origPrismaCreate as unknown;
     (prisma.aiSearchResult as unknown as Record<string, unknown>).create = origPrismaResultCreate as unknown;
@@ -314,7 +318,9 @@ describe('POST /api/ai/forum-search (SSE)', () => {
     expect(doneEvent.synthesis).to.have.property('citations');
     expect(doneEvent.synthesis.citations).to.be.an('array');
     expect(doneEvent.followUps).to.have.length(3);
-    expect(doneEvent.sessionId).to.be.a('string').with.length.greaterThan(0);
+    expect(doneEvent.sessionId).to.equal('sess-1');
+    expect(doneEvent.resultId).to.equal('r1');
+    expect(doneEvent.saveFailed).to.equal(undefined);
   });
 
   it('tears down cleanly when the client aborts mid-stream (no leak, no throw)', async () => {
