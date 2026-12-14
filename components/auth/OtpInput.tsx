@@ -11,7 +11,6 @@ interface OtpInputProps {
   onChange: (index: number, value: string) => void;
   onComplete?: (fullOtp: string) => void;
   disabled?: boolean;
-  autoFocus?: boolean;
 }
 
 export function OtpInput({
@@ -20,7 +19,6 @@ export function OtpInput({
   onChange,
   onComplete,
   disabled = false,
-  autoFocus = false,
 }: OtpInputProps) {
   const inputRefs = useRef<(HTMLInputElement | null)[]>([]);
 
@@ -85,7 +83,6 @@ export function OtpInput({
           onChange={(e) => handleChange(index, e.target.value)}
           onKeyDown={(e) => handleKeyDown(index, e)}
           disabled={disabled}
-          autoFocus={autoFocus && index === 0}
           autoComplete={index === 0 ? 'one-time-code' : 'off'}
           className="w-10 h-12 text-center text-lg font-semibold border border-line rounded-control bg-background text-foreground focus:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:border-transparent disabled:opacity-50"
           aria-label={`Digit ${index + 1} of verification code`}

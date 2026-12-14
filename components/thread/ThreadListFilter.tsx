@@ -57,7 +57,7 @@ export function ThreadListFilter({ threads }: { threads: ThreadSummary[] }) {
               className="pl-8 h-8 text-sm"
             />
             {query && (
-              <button onClick={() => setQuery('')} className="absolute right-2 top-1/2 -translate-y-1/2 text-ink-3 hover:text-ink">
+              <button type="button" aria-label="Clear filter" onClick={() => setQuery('')} className="absolute right-2 top-1/2 -translate-y-1/2 text-ink-3 hover:text-ink">
                 <X size={14} />
               </button>
             )}
@@ -125,6 +125,7 @@ export function ThreadListFilter({ threads }: { threads: ThreadSummary[] }) {
                     </div>
                   </div>
                 </Link>
+                {/* eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions -- propagation guard only (preventDefault so the row link does not navigate); the real control inside is a native <button> with full keyboard support. */}
                 <div className="shrink-0 opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity" onClick={(e) => e.preventDefault()}>
                   <CollectionSaveButton threadId={thread.id} />
                 </div>

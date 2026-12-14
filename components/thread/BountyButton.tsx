@@ -144,7 +144,6 @@ export function BountyButton({ threadId, iconOnly = false, canClaim = false }: {
               if (event.key === 'Enter') void addBounty();
             }}
             className="h-9"
-            autoFocus
           />
         </div>
         <DialogFooter>

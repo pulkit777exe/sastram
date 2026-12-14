@@ -54,24 +54,24 @@ export function AdminDashboardForms({ threadsPromise }: AdminDashboardFormsProps
             </p>
           </div>
 <div className="flex gap-3">
-            <Link href="/dashboard/admin/reports">
-              <Button variant="destructive">
+            <Button asChild variant="destructive">
+              <Link href="/dashboard/admin/reports">
                 <Flag className="w-4 h-4 mr-2" />
                 View Reports
-              </Button>
-            </Link>
-            <Link href="/dashboard/admin/moderation">
-              <Button variant="outline" className="border-white/20 text-white/70 hover:bg-white/10">
+              </Link>
+            </Button>
+            <Button asChild variant="outline" className="border-white/20 text-white/70 hover:bg-white/10">
+              <Link href="/dashboard/admin/moderation">
                 <Flag className="w-4 h-4 mr-2" />
                 Moderation
-              </Button>
-            </Link>
-            <Link href="/dashboard/admin/spend">
-              <Button variant="outline" className="border-white/20 text-white/70 hover:bg-white/10">
+              </Link>
+            </Button>
+            <Button asChild variant="outline" className="border-white/20 text-white/70 hover:bg-white/10">
+              <Link href="/dashboard/admin/spend">
                 <TrendingUp className="w-4 h-4 mr-2" />
                 Spend Telemetry
-              </Button>
-            </Link>
+              </Link>
+            </Button>
           </div>
         </div>
       </header>

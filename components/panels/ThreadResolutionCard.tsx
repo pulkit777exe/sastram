@@ -15,6 +15,8 @@ import { useUserPreferences } from '@/hooks/use-user-preferences';
 
 interface ThreadResolutionCardProps {
   threadId: string;
+  revision: string;
+  canVerify: boolean;
   score: number | null | undefined;
   lastVerifiedAt: Date | string | null;
   verifiedAt?: Date | string | null;
@@ -70,6 +72,8 @@ function hasScore(value: number | null | undefined): value is number {
 
 export default function ThreadResolutionCard({
   threadId,
+  revision,
+  canVerify,
   score,
   lastVerifiedAt,
   verifiedAt,
@@ -260,9 +264,11 @@ export default function ThreadResolutionCard({
               {isVerified ? 'Last verified' : 'Last scored'} {provenanceDays !== null && provenanceDays > 90 ? `${Math.floor(provenanceDays / 30)} months` : `${provenanceDays} days`} ago
             </p>
           </div>
-          <VerifyNowButton threadId={threadId} />
+          {canVerify && <VerifyNowButton key={revision} threadId={threadId} revision={revision} />}
         </div>
       )}
+
+      {canVerify && !isVerified && !isStale && <VerifyNowButton key={revision} threadId={threadId} revision={revision} />}
 
       <div className="space-y-2 border-t border-line/60 pt-3">
         <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-ink-3">Why this trust signal</p>

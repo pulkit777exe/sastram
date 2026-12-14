@@ -5,7 +5,7 @@ export default function PublicLayout({ children }: { children: React.ReactNode }
   return (
     <div className="min-h-screen bg-background text-foreground flex flex-col">
       <SessionAwareNavbar />
-      <div className="flex-1">{children}</div>
+      <div id="main-content" tabIndex={-1} className="flex-1">{children}</div>
       <PublicFooter />
     </div>
   );

@@ -13,18 +13,44 @@ export type ActionErrorCode =
   | 'SERVICE_UNAVAILABLE'
   | 'INTERNAL_ERROR';
 
+/**
+ * Per-field validation messages keyed by dotted Zod issue path
+ * (e.g. "title", "address.city"). Issues with an empty path (root-level
+ * refinements) are grouped under "_root" so consumers always have a key.
+ */
+export type FieldErrors = Record<string, string[]>;
+
+export function fieldErrorsFromZodError(error: z.ZodError): FieldErrors {
+  const grouped: FieldErrors = {};
+  for (const issue of error.issues) {
+    const key = issue.path.length > 0 ? issue.path.map(String).join('.') : '_root';
+    const messages = grouped[key] ?? [];
+    messages.push(issue.message);
+    grouped[key] = messages;
+  }
+  return grouped;
+}
+
 export interface ActionEnvelope<T> {
   ok: boolean;
   data: T | null;
   error: string | null;
   errorCode: ActionErrorCode | null;
+  fieldErrors?: FieldErrors;
 }
 
 export function actionSuccess<T>(data: T): ActionEnvelope<T> {
   return { ok: true, data, error: null, errorCode: null };
 }
 
-export function actionFailure<T = null>(code: ActionErrorCode, message: string): ActionEnvelope<T> {
+export function actionFailure<T = null>(
+  code: ActionErrorCode,
+  message: string,
+  fieldErrors?: FieldErrors
+): ActionEnvelope<T> {
+  if (fieldErrors) {
+    return { ok: false, data: null, error: message, errorCode: code, fieldErrors };
+  }
   return { ok: false, data: null, error: message, errorCode: code };
 }
 
@@ -42,6 +68,8 @@ export interface ActionResult<T = unknown> {
   error: string | null;
   ok: boolean;
   errorCode: ActionErrorCode | null;
+  /** Present only on Zod validation failure; see {@link FieldErrors}. */
+  fieldErrors?: FieldErrors;
 }
 
 /** `In` is the schema's parsed output, `Raw` its accepted input (pre-defaults/coercion). */
@@ -103,8 +131,12 @@ export function createServerAction<In, Out = unknown, Raw = In>(
       const isZodError = error instanceof z.ZodError;
       if (!isZodError) {
         logger.error(`[${actionName}] validation`, error);
+        return actionFailure('VALIDATION_ERROR', 'Invalid input');
       }
-      return actionFailure('VALIDATION_ERROR', 'Invalid input');
+      // Keep `error` as the legacy generic string for existing consumers;
+      // per-field detail rides along additively in `fieldErrors`.
+      // `withValidation` delegates here, so it gets the same mapping.
+      return actionFailure('VALIDATION_ERROR', 'Invalid input', fieldErrorsFromZodError(error));
     }
 
     try {

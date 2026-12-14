@@ -283,6 +283,7 @@ export function NotificationList({ notifications: initial }: NotificationListPro
                         )}
                       </Button>
                       {canSave && (
+                        // eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions -- propagation guard only (stopPropagation so the row button does not activate); the real control inside is a native <button> with full keyboard support.
                         <div className="shrink-0 opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity" onClick={(e) => e.stopPropagation()}>
                           <CollectionSaveButton threadId={notification.threadId ?? undefined} messageId={notification.messageId ?? undefined} />
                         </div>

@@ -21,14 +21,16 @@ const PROVIDERS = [
 
 export function ConnectedAccountsCard({ linked }: { linked: LinkedAccount[] }) {
   const [unlinking, setUnlinking] = useState<string | null>(null);
+  const [unlinkError, setUnlinkError] = useState<string | null>(null);
   const linkedSet = new Set(linked.map((l) => l.provider));
 
   async function handleUnlink(provider: string) {
     setUnlinking(provider);
+    setUnlinkError(null);
     try {
       const result = await unlinkAccountAction({ provider });
       if (result.error) {
-        toast.error(result.error);
+        setUnlinkError(result.fieldErrors?.provider?.[0] ?? result.fieldErrors?._root?.[0] ?? result.error);
         return;
       }
       toast.success(`Unlinked ${provider}`);
@@ -46,6 +48,11 @@ export function ConnectedAccountsCard({ linked }: { linked: LinkedAccount[] }) {
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-3">
+        {unlinkError && (
+          <p id="unlink-account-error" role="alert" className="text-sm text-destructive">
+            {unlinkError}
+          </p>
+        )}
         {PROVIDERS.map((provider) => {
           const Icon = provider.icon;
           const account = linked.find((l) => l.provider === provider.id);

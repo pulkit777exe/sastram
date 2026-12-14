@@ -84,19 +84,27 @@ export function ActiveSessionsCard({ currentToken: _currentToken }: { currentTok
   const [sessions, setSessions] = useState<SessionItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [revoking, setRevoking] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [revokeError, setRevokeError] = useState<string | null>(null);
 
   useEffect(() => {
     let active = true;
-    void listSessionsAction({}).then((result) => {
-      if (!active) return;
-      setLoading(false);
-      if (result.error || !result.data) {
-        toast.error('Failed to load sessions');
-        return;
-      }
-      const items = result.data.sessions as SessionItem[];
-      setSessions(items);
-    });
+    void listSessionsAction({})
+      .then((result) => {
+        if (!active) return;
+        setLoading(false);
+        if (result.error || !result.data) {
+          setLoadError(result.error ?? 'Failed to load sessions');
+          return;
+        }
+        const items = result.data.sessions as SessionItem[];
+        setSessions(items);
+      })
+      .catch(() => {
+        if (!active) return;
+        setLoading(false);
+        setLoadError('Failed to load sessions');
+      });
     return () => {
       active = false;
     };
@@ -104,10 +112,11 @@ export function ActiveSessionsCard({ currentToken: _currentToken }: { currentTok
 
   async function handleRevoke(sessionId: string) {
     setRevoking(sessionId);
+    setRevokeError(null);
     try {
       const result = await revokeSessionAction({ sessionId });
       if (result.error) {
-        toast.error(result.error);
+        setRevokeError(result.fieldErrors?.sessionId?.[0] ?? result.fieldErrors?._root?.[0] ?? result.error);
         return;
       }
       setSessions((prev) => prev.filter((s) => s.id !== sessionId));
@@ -124,6 +133,11 @@ export function ActiveSessionsCard({ currentToken: _currentToken }: { currentTok
         <CardDescription>Devices and browsers currently signed in to your account.</CardDescription>
       </CardHeader>
       <CardContent className="space-y-3">
+        {revokeError && (
+          <p id="revoke-session-error" role="alert" className="text-sm text-destructive">
+            {revokeError}
+          </p>
+        )}
         {loading ? (
           <div className="space-y-3">
             <div className="flex items-center gap-2 text-xs text-muted-foreground mb-1">
@@ -143,6 +157,10 @@ export function ActiveSessionsCard({ currentToken: _currentToken }: { currentTok
               </div>
             ))}
           </div>
+        ) : loadError ? (
+          <p role="alert" className="text-sm text-destructive">
+            {loadError}
+          </p>
         ) : sessions.length === 0 ? (
           <div className="flex flex-col items-center justify-center py-10 text-center rounded-card border border-dashed border-line bg-muted/30">
             <div className="w-12 h-12 rounded-full bg-muted flex items-center justify-center mb-3">

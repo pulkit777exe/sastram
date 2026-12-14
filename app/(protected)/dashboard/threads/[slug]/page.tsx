@@ -154,6 +154,11 @@ async function ThreadSidebar({
   thread: ThreadWithFullContext;
   session: { user: SessionUser };
 }) {
+  const canManageThread = canManageView({
+    createdBy: thread.createdBy,
+    userId: session.user.id,
+    userRole: session.user.role,
+  });
   const MAX_VISIBLE_TOPICS = 4;
   const threadDna = parseThreadDna(thread.threadDna);
   const visibleTopics = threadDna ? threadDna.topics.slice(0, MAX_VISIBLE_TOPICS) : [];
@@ -167,6 +172,8 @@ async function ThreadSidebar({
       </div>
       <ThreadResolutionCard
         threadId={thread.id}
+        revision={thread.updatedAt.toISOString()}
+        canVerify={canManageThread && Boolean(thread.aiSummary?.trim())}
         score={thread.resolutionScore}
         lastVerifiedAt={thread.lastVerifiedAt}
         verifiedAt={(thread as unknown as { verifiedAt?: Date | null }).verifiedAt ?? null}

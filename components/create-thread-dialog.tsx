@@ -49,6 +49,17 @@ export function CreateThreadDialog() {
   const [similarThreads, setSimilarThreads] = useState<SimilarThread[]>([]);
   const [checkingSimilar, setCheckingSimilar] = useState(false);
   const [dismissed, setDismissed] = useState(false);
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string[]>>({});
+  const [formError, setFormError] = useState<string | null>(null);
+
+  const clearFieldError = (field: string) => {
+    setFieldErrors((prev) => {
+      if (!prev[field]) return prev;
+      const next = { ...prev };
+      delete next[field];
+      return next;
+    });
+  };
 
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const checksUsedRef = useRef(0);
@@ -109,6 +120,8 @@ export function CreateThreadDialog() {
       setDescription('');
       setSimilarThreads([]);
       setDismissed(false);
+      setFieldErrors({});
+      setFormError(null);
       checksUsedRef.current = 0;
       lastCheckedRef.current = null;
     }
@@ -116,9 +129,13 @@ export function CreateThreadDialog() {
 
   const handleSubmit = (formData: FormData) => {
     startTransition(async () => {
+      setFieldErrors({});
+      setFormError(null);
       const result = await createThreadAction(formData);
-      if (result && 'error' in result && result.error) {
-        toasts.error(result.error as string);
+      if (result?.error) {
+        const { _root, ...fieldLevel } = result.fieldErrors ?? {};
+        setFieldErrors(fieldLevel);
+        setFormError(_root?.[0] ?? (Object.keys(fieldLevel).length === 0 ? result.error : null));
       } else {
         const slug = (result as { data?: { slug?: string } })?.data?.slug;
         toasts.success('Thread created', 'Sai is analyzing topics and resolution — opening thread…');
@@ -134,6 +151,11 @@ export function CreateThreadDialog() {
   };
 
   const showSimilar = similarThreads.length > 0 && !dismissed && title.trim().length >= 10;
+  const titleError = fieldErrors.title?.[0];
+  const descriptionError = fieldErrors.description?.[0];
+  const pollQuestionError = fieldErrors.pollQuestion?.[0];
+  const pollOptionsError = fieldErrors.pollOptions?.[0];
+  const pollExpiresAtError = fieldErrors.pollExpiresAt?.[0];
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
@@ -151,6 +173,11 @@ export function CreateThreadDialog() {
           </DialogDescription>
         </DialogHeader>
         <form action={handleSubmit} className="space-y-4 mt-2">
+          {formError && (
+            <p id="thread-form-error" role="alert" className="text-sm text-destructive">
+              {formError}
+            </p>
+          )}
           <div className="space-y-2">
             <Label htmlFor="thread-title">Title</Label>
             <Input
@@ -159,8 +186,18 @@ export function CreateThreadDialog() {
               placeholder="What is this thread about?"
               required
               value={title}
-              onChange={(e) => setTitle(e.target.value)}
+              onChange={(e) => {
+                setTitle(e.target.value);
+                if (titleError) clearFieldError('title');
+              }}
+              aria-invalid={!!titleError}
+              aria-describedby={titleError ? 'thread-title-error' : undefined}
             />
+            {titleError && (
+              <p id="thread-title-error" role="alert" className="text-xs text-destructive">
+                {titleError}
+              </p>
+            )}
           </div>
           <div className="space-y-2">
             <Label htmlFor="thread-description">Description</Label>
@@ -169,8 +206,18 @@ export function CreateThreadDialog() {
               name="description"
               placeholder="Provide some context..."
               value={description}
-              onChange={(e) => setDescription(e.target.value)}
+              onChange={(e) => {
+                setDescription(e.target.value);
+                if (descriptionError) clearFieldError('description');
+              }}
+              aria-invalid={!!descriptionError}
+              aria-describedby={descriptionError ? 'thread-description-error' : undefined}
             />
+            {descriptionError && (
+              <p id="thread-description-error" role="alert" className="text-xs text-destructive">
+                {descriptionError}
+              </p>
+            )}
           </div>
 
           {checkingSimilar && (
@@ -225,10 +272,53 @@ export function CreateThreadDialog() {
 
           <div className="border rounded-control p-3 space-y-3 bg-muted/30">
             <Label className="text-sm font-medium">Poll (optional)</Label>
-            <Input name="pollQuestion" placeholder="Poll question" aria-label="Poll question" />
-            <Textarea name="pollOptions" placeholder="Option 1&#10;Option 2" className="font-mono text-sm" aria-label="Poll options, one per line" />
-            <p className="text-xs text-muted-foreground">One option per line, at least 2.</p>
-            <Input name="pollExpiresAt" type="datetime-local" aria-label="Poll expiration date and time" />
+            <div className="space-y-2">
+              <Input
+                name="pollQuestion"
+                placeholder="Poll question"
+                aria-label="Poll question"
+                onChange={() => pollQuestionError && clearFieldError('pollQuestion')}
+                aria-invalid={!!pollQuestionError}
+                aria-describedby={pollQuestionError ? 'poll-question-error' : undefined}
+              />
+              {pollQuestionError && (
+                <p id="poll-question-error" role="alert" className="text-xs text-destructive">
+                  {pollQuestionError}
+                </p>
+              )}
+            </div>
+            <div className="space-y-2">
+              <Textarea
+                name="pollOptions"
+                placeholder="Option 1&#10;Option 2"
+                className="font-mono text-sm"
+                aria-label="Poll options, one per line"
+                onChange={() => pollOptionsError && clearFieldError('pollOptions')}
+                aria-invalid={!!pollOptionsError}
+                aria-describedby={['poll-options-hint', pollOptionsError ? 'poll-options-error' : null].filter(Boolean).join(' ')}
+              />
+              <p id="poll-options-hint" className="text-xs text-muted-foreground">One option per line, at least 2.</p>
+              {pollOptionsError && (
+                <p id="poll-options-error" role="alert" className="text-xs text-destructive">
+                  {pollOptionsError}
+                </p>
+              )}
+            </div>
+            <div className="space-y-2">
+              <Input
+                name="pollExpiresAt"
+                type="datetime-local"
+                aria-label="Poll expiration date and time"
+                onChange={() => pollExpiresAtError && clearFieldError('pollExpiresAt')}
+                aria-invalid={!!pollExpiresAtError}
+                aria-describedby={pollExpiresAtError ? 'poll-expires-at-error' : undefined}
+              />
+              {pollExpiresAtError && (
+                <p id="poll-expires-at-error" role="alert" className="text-xs text-destructive">
+                  {pollExpiresAtError}
+                </p>
+              )}
+            </div>
           </div>
           <Button type="submit" className="w-full" disabled={isPending}>
             {isPending ? 'Creating...' : 'Publish thread'}

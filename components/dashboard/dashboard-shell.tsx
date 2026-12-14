@@ -81,9 +81,9 @@ export function DashboardShell({
         </div>
 
         {/* Mobile content */}
-        <div className="flex-1 overflow-y-auto bg-background">
+        <main id="main-content" tabIndex={-1} className="flex-1 overflow-y-auto bg-background">
           {children}
-        </div>
+        </main>
       </div>
     );
   }
@@ -94,7 +94,7 @@ export function DashboardShell({
         <Sidebar name={name} email={email} role={role} />
       </aside>
       <div className="flex flex-1 flex-col bg-surface rounded-card border border-line overflow-hidden">
-        <main id="main-content" className="flex-1 overflow-y-auto p-8 text-ink">
+        <main id="main-content" tabIndex={-1} className="flex-1 overflow-y-auto p-8 text-ink">
           {children}
         </main>
       </div>

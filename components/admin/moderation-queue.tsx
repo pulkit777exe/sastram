@@ -3,7 +3,6 @@
 import { useMemo, useState } from 'react';
 import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
 import {
   Select,
   SelectContent,
@@ -11,7 +10,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
-import { Flag, ChevronRight, Filter, Zap } from 'lucide-react';
+import { Flag, Filter, Zap } from 'lucide-react';
 import TimeAgo from '@/components/ui/TimeAgo';
 import { cn } from '@/lib/utils/cn';
 import { REPORT_CATEGORY_LABELS } from '@/lib/config/constants';
@@ -130,11 +129,19 @@ export function ModerationQueue({
             return (
               <Card
                 key={report.id}
+                role="button"
+                tabIndex={0}
                 className={cn(
-                  'bg-surface border-line cursor-pointer transition-all hover:border-brand/50',
+                  'bg-surface border-line cursor-pointer transition-all hover:border-brand/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/50',
                   selectedReportId === report.id && 'border-brand ring-1 ring-brand/20'
                 )}
                 onClick={() => onSelectReport(report.id)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    onSelectReport(report.id);
+                  }
+                }}
               >
                 <CardContent className="p-4">
                   <div className="flex items-start justify-between gap-4">
@@ -169,9 +176,6 @@ export function ModerationQueue({
                         </div>
                       </div>
                     </div>
-                    <Button type="button" variant="ghost" size="icon-sm" className="shrink-0">
-                      <ChevronRight className="w-4 h-4" />
-                    </Button>
                   </div>
                     {report.aiConfidence !== null && (
                     <div className="mt-3 pt-3 border-t border-line">

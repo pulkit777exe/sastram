@@ -22,12 +22,12 @@ export default async function ProfilePage() {
   return (
     <div className="mx-auto max-w-3xl space-y-6">
       <div className="flex items-center gap-4 mb-4">
-        <Link href="/dashboard/settings">
-          <Button type="button" variant="ghost" size="sm">
+        <Button asChild variant="ghost" size="sm">
+          <Link href="/dashboard/settings">
             <ArrowLeft size={16} className="mr-2" />
             Back to Settings
-          </Button>
-        </Link>
+          </Link>
+        </Button>
       </div>
 
       <Card className="rounded-card border border-line p-4 md:p-8 shadow-card">
@@ -50,18 +50,16 @@ export default async function ProfilePage() {
             </Badge>
           </div>
           <div className="flex flex-col gap-2">
-            <Link href="/dashboard/settings">
-              <Button type="button" variant="outline" size="sm">
+            <Button asChild variant="outline" size="sm">
+              <Link href="/dashboard/settings">
                 <Settings size={14} className="mr-2" />
                 Edit Settings
-              </Button>
-            </Link>
-            {isAdmin(user) && (
-              <Link href="/dashboard/admin">
-                <Button type="button" variant="outline" size="sm">
-                  Admin Tools
-                </Button>
               </Link>
+            </Button>
+            {isAdmin(user) && (
+              <Button asChild variant="outline" size="sm">
+                <Link href="/dashboard/admin">Admin Tools</Link>
+              </Button>
             )}
           </div>
         </CardContent>

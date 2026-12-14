@@ -91,11 +91,11 @@ export function CollectionsClient({ initial }: { initial: Collection[] }) {
             <div className="relative flex-1 sm:w-64">
               <Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-ink-3" />
               <Input aria-label="Filter collections" placeholder="Filter…" value={query} onChange={(e) => setQuery(e.target.value)} className="pl-8 h-9 text-sm bg-canvas" />
-              {query && <button aria-label="Clear filter" onClick={() => setQuery('')} className="absolute right-2 top-1/2 -translate-y-1/2 text-ink-3 hover:text-ink"><X size={14}/></button>}
+              {query && <button type="button" aria-label="Clear filter" onClick={() => setQuery('')} className="absolute right-2 top-1/2 -translate-y-1/2 text-ink-3 hover:text-ink"><X size={14}/></button>}
             </div>
             <div className="hidden sm:flex items-center rounded-control border border-line bg-canvas p-0.5">
-              <button onClick={() => setView('grid')} className={`px-2.5 py-1 rounded-sm text-xs font-medium transition-colors ${view==='grid' ? 'bg-surface shadow-sm text-ink' : 'text-ink-3 hover:text-ink'}`}>Grid</button>
-              <button onClick={() => setView('list')} className={`px-2.5 py-1 rounded-sm text-xs font-medium transition-colors ${view==='list' ? 'bg-surface shadow-sm text-ink' : 'text-ink-3 hover:text-ink'}`}>List</button>
+              <button type="button" onClick={() => setView('grid')} className={`px-2.5 py-1 rounded-sm text-xs font-medium transition-colors ${view==='grid' ? 'bg-surface shadow-sm text-ink' : 'text-ink-3 hover:text-ink'}`}>Grid</button>
+              <button type="button" onClick={() => setView('list')} className={`px-2.5 py-1 rounded-sm text-xs font-medium transition-colors ${view==='list' ? 'bg-surface shadow-sm text-ink' : 'text-ink-3 hover:text-ink'}`}>List</button>
             </div>
           </div>
         </div>

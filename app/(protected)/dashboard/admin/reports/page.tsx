@@ -1,5 +1,5 @@
 import { assertCanModerate, getSession } from '@/modules/auth';
-import { getPendingReportAppeals, getReports } from '@/modules/reports/actions';
+import { getPendingReportAppeals, getReports, getReportStats } from '@/modules/reports/actions';
 import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Flag, CheckCircle, Eye } from 'lucide-react';
@@ -11,19 +11,27 @@ import { Report } from '@/modules/reports';
 import { REPORT_CATEGORY_LABELS } from '@/lib/config/constants';
 import { cn } from '@/lib/utils/cn';
 
-export default async function ReportsPage() {
+const REPORT_PAGE_SIZE = 24;
+
+export default async function ReportsPage({ searchParams }: { searchParams: Promise<{ pendingPage?: string }> }) {
   const session = await getSession();
   if (!session) return null;
   assertCanModerate(session.user);
 
-  const [reportsResult, appealsResult] = await Promise.all([getReports(), getPendingReportAppeals()]);
-  const reports = reportsResult.data ?? [];
-  const pendingAppeals = appealsResult.data ?? [];
-
-  const pendingReports = reports.filter((r) => r.status === 'PENDING');
-  const resolvedReports = reports.filter(
-    (r) => r.status === 'RESOLVED' || r.status === 'DISMISSED'
-  );
+  const requested = Number((await searchParams).pendingPage ?? 1);
+  const page = Number.isSafeInteger(requested) && requested > 0 ? requested : 1;
+  const offset = (page - 1) * REPORT_PAGE_SIZE;
+  const [pending, reviewed, appeals, stats] = await Promise.all([
+    getReports({ status: 'PENDING', offset, limit: REPORT_PAGE_SIZE + 1 }),
+    getReports({ status: 'REVIEWED', limit: REPORT_PAGE_SIZE }),
+    getPendingReportAppeals(),
+    getReportStats(),
+  ]);
+  const pendingReports = (pending.data ?? []).slice(0, REPORT_PAGE_SIZE);
+  const hasNext = (pending.data?.length ?? 0) > REPORT_PAGE_SIZE;
+  const resolvedReports = reviewed.data ?? [];
+  const pendingAppeals = appeals.data ?? [];
+  const listUnavailable = !pending.ok || !reviewed.ok || !appeals.ok;
 
   return (
     <div className="space-y-8">
@@ -41,7 +49,7 @@ export default async function ReportsPage() {
             <div className="flex items-center justify-between">
               <div>
                 <p className="text-sm text-ink-3">Total Reports</p>
-                <p className="text-2xl font-bold text-ink mt-1">{reports.length}</p>
+                <p className="text-2xl font-bold text-ink mt-1">{stats.data?.total ?? '—'}</p>
               </div>
               <Flag className="h-8 w-8 text-ink-3" />
             </div>
@@ -52,7 +60,7 @@ export default async function ReportsPage() {
             <div className="flex items-center justify-between">
               <div>
                 <p className="text-sm text-ink-3">Pending</p>
-                <p className="text-2xl font-bold text-yellow-500 mt-1">{pendingReports.length}</p>
+                <p className="text-2xl font-bold text-yellow-500 mt-1">{stats.data?.pending ?? '—'}</p>
               </div>
               <Eye className="h-8 w-8 text-yellow-500/50" />
             </div>
@@ -63,7 +71,7 @@ export default async function ReportsPage() {
             <div className="flex items-center justify-between">
               <div>
                 <p className="text-sm text-ink-3">Resolved</p>
-                <p className="text-2xl font-bold text-green-500 mt-1">{resolvedReports.length}</p>
+                <p className="text-2xl font-bold text-green-500 mt-1">{stats.data ? stats.data.total - stats.data.pending : '—'}</p>
               </div>
               <CheckCircle className="h-8 w-8 text-green-500/50" />
             </div>
@@ -71,6 +79,11 @@ export default async function ReportsPage() {
         </Card>
       </div>
 
+      {listUnavailable && (
+        <p role="alert" className="rounded-control border border-line p-3 text-sm text-ink">
+          Some reports could not be loaded. Refresh the page to try again.
+        </p>
+      )}
       <section className="space-y-6">
         {pendingAppeals.length > 0 && (
           <div>
@@ -106,10 +119,10 @@ export default async function ReportsPage() {
 
         <div>
           <h2 className="text-xl font-semibold text-ink mb-4">Pending Reports</h2>
-          {pendingReports.length === 0 ? (
+          {pending.ok && pendingReports.length === 0 ? (
             <Card className="bg-surface border-line">
               <CardContent className="p-4 md:p-8 text-center">
-                <p className="text-ink-3">No pending reports</p>
+                <p className="text-ink-3">{page === 1 ? 'No pending reports' : 'No pending reports on this page'}</p>
               </CardContent>
             </Card>
           ) : (
@@ -119,11 +132,18 @@ export default async function ReportsPage() {
               ))}
           </div>
           )}
+          {pending.ok && (page > 1 || hasNext) && (
+            <nav aria-label="Pending reports pages" className="mt-4 flex flex-wrap items-center gap-4 text-sm">
+              {page > 1 && <Link className="underline" href={`?pendingPage=${page - 1}`}>Previous</Link>}
+              <span className="text-ink-3">Page {page}</span>
+              {hasNext && <Link className="underline" href={`?pendingPage=${page + 1}`}>Next</Link>}
+            </nav>
+          )}
       </div>
 
         {resolvedReports.length > 0 && (
           <div>
-            <h2 className="text-xl font-semibold text-ink mb-4">Resolved Reports</h2>
+            <h2 className="text-xl font-semibold text-ink mb-4">Recently Reviewed Reports</h2>
             <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
               {resolvedReports.map((report) => (
                 <ReportCard key={report.id} report={report} />

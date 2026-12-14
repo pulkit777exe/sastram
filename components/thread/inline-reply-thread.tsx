@@ -56,14 +56,14 @@ export const InlineReplyThread = React.memo(function InlineReplyThread({ replies
 
   return (
     <div className="mt-2 group/thread max-w-[min(100%,56rem)]">
-      {/* Collapsed summary bar - always visible */}
-      <div
-        role="button"
-        tabIndex={0}
-        onClick={() => onReplyClick?.()}
-        onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') onReplyClick?.(); }}
-        className="flex items-center gap-2.5 w-full min-h-8 text-left group/bar rounded-control border border-line/50 bg-muted/20 hover:bg-muted/20 dark:bg-muted/15 dark:hover:bg-muted/15 px-2.5 py-1.5 transition-colors duration-100 cursor-pointer"
-      >
+      {/* Collapsed summary bar - always visible. Non-interactive container:
+          the summary itself and the chevron are sibling buttons (no nesting). */}
+      <div className="flex items-center gap-2.5 w-full min-h-8 group/bar rounded-control border border-line/50 bg-muted/20 hover:bg-muted/20 dark:bg-muted/15 dark:hover:bg-muted/15 px-2.5 py-1.5 transition-colors duration-100">
+        <button
+          type="button"
+          onClick={() => onReplyClick?.()}
+          className="flex items-center gap-2.5 flex-1 min-w-0 text-left cursor-pointer rounded-control focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+        >
         <div className="flex -space-x-1.5 shrink-0">
           {uniqueSenders.map((sender) => (
             <Avatar
@@ -90,16 +90,16 @@ export const InlineReplyThread = React.memo(function InlineReplyThread({ replies
             {lastReply.content.slice(0, 60)}{lastReply.content.length > 60 ? '…' : ''}
           </span>
         )}
+        </button>
 
         <Button
+          type="button"
           variant="ghost"
           size="icon"
           aria-label={expanded ? 'Collapse replies' : 'Expand replies'}
+          aria-expanded={expanded}
           className="ml-auto size-6 shrink-0 text-ink-3 hover:bg-hover hover:text-brand"
-          onClick={(e) => {
-            e.stopPropagation();
-            setExpanded((p) => !p);
-          }}
+          onClick={() => setExpanded((p) => !p)}
           title={expanded ? 'Collapse replies' : 'Expand replies'}
         >
           {expanded ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
@@ -186,8 +186,9 @@ function ReplyItem({
   onReplyClick?: (messageId?: string) => void;
 }) {
   return (
-    <div
-      className="flex items-start gap-2 text-xs py-1 px-2 rounded-control hover:bg-hover/50 cursor-pointer group/reply transition-colors"
+    <button
+      type="button"
+      className="flex w-full items-start gap-2 text-left text-xs py-1 px-2 rounded-control hover:bg-hover/50 cursor-pointer group/reply transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
       onClick={() => onReplyClick?.(reply.id)}
     >
       <Avatar className="w-4 h-4 mt-0.5 shrink-0">
@@ -202,6 +203,6 @@ function ReplyItem({
         </span>
         <span className="text-ink-3">{reply.content}</span>
       </div>
-    </div>
+    </button>
   );
 }

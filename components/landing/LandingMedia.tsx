@@ -41,29 +41,20 @@ export function ThemeVideo({ className }: { className?: string }) {
     return () => observer.disconnect();
   }, []);
 
-  useEffect(() => {
-    const video = videoRef.current;
-    if (!video || !isVisible) return;
-
-    video.play().catch(() => {
-      // Autoplay blocked — user interaction needed
-    });
-  }, [isVisible]);
-
   return (
     <div className={className}>
       <div className="relative rounded-card border border-line bg-background overflow-hidden shadow-linear-xl">
         <video
           ref={videoRef}
-          loop
+          controls
           muted
           playsInline
-          preload={isVisible ? 'auto' : 'none'}
+          preload="none"
+          src={isVisible ? videoSrc : undefined}
           className="w-full h-auto"
           poster={posterSrc}
-        >
-          {isVisible && <source src={videoSrc} type="video/mp4" suppressHydrationWarning />}
-        </video>
+          aria-label="Sastram product demo"
+        />
       </div>
     </div>
   );

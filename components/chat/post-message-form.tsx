@@ -58,6 +58,7 @@ export function PostMessageForm({
   const [formatOpen, setFormatOpen] = useState(false);
   const formatMenuId = useId();
   const mentionListId = useId();
+  const composerErrorId = useId();
 
   const {
     content,
@@ -80,6 +81,7 @@ export function PostMessageForm({
     handleAtSai,
     handleSubmit,
     isSubmitting,
+    error,
     canSubmit,
     textareaRef,
     handleKeyDown,
@@ -171,6 +173,7 @@ export function PostMessageForm({
             <span className="font-semibold">@{replyTo.userName}</span>
           </div>
           <Button
+            type="button"
             variant="ghost"
             size="icon"
             onClick={onCancelReply}
@@ -188,6 +191,7 @@ export function PostMessageForm({
           <FileIcon className="h-3.5 w-3.5 text-muted-foreground" />
           <span className="truncate max-w-50 text-foreground font-medium">{selectedFile.name}</span>
           <Button
+            type="button"
             variant="ghost"
             size="icon"
             className="ml-1"
@@ -211,6 +215,8 @@ export function PostMessageForm({
             ref={textareaRef}
             name="content"
             aria-label={composerLabel}
+            aria-invalid={!!error}
+            aria-describedby={error ? composerErrorId : undefined}
             placeholder={placeholder}
             value={content}
             onChange={handleChange}
@@ -228,6 +234,12 @@ export function PostMessageForm({
             }
           />
         </div>
+
+        {error && (
+          <p id={composerErrorId} role="alert" className="px-4 pb-2 text-xs text-destructive">
+            {error}
+          </p>
+        )}
 
         {/* Bottom Tier: Toolbar — SAI field token, not generic muted */}
         <div className="flex items-center justify-between px-2 sm:px-3 py-2 bg-inset border-t border-line/60 select-none">

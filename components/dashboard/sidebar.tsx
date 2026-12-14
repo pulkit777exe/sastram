@@ -436,6 +436,7 @@ export function Sidebar({
           <div
             ref={menuListRef}
             role="menu"
+            tabIndex={-1}
             aria-label="Account menu"
             className={cn(
               't-dropdown absolute bottom-full mb-2 bg-popover border border-line rounded-control shadow-linear-lg overflow-hidden z-10',

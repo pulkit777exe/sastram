@@ -147,7 +147,6 @@ export function ThreadTagsManager({
               onChange={(e) => setQuery(e.target.value)}
               placeholder="Search tags…"
               aria-label="Search tags"
-              autoFocus
               className="w-full rounded-control border border-line bg-field px-2 py-1.5 text-xs focus:outline-none focus:border-line-strong mb-1.5"
             />
             <div className="max-h-48 overflow-y-auto space-y-0.5">
@@ -158,6 +157,7 @@ export function ThreadTagsManager({
               ) : suggestions.length > 0 ? (
                 suggestions.map((t) => (
                   <button
+                    type="button"
                     key={t.id}
                     onClick={() => void attach(t)}
                     disabled={busyId === t.id}

@@ -65,11 +65,9 @@ export function NewsletterManagement({ subscriptions }: NewsletterManagementProp
             You haven&apos;t subscribed to any thread newsletters yet. Subscribe to threads to
             receive digests.
           </p>
-          <Link href="/dashboard/threads">
-            <Button type="button" className="mt-4">
-              Browse Threads
-            </Button>
-          </Link>
+          <Button asChild className="mt-4">
+            <Link href="/dashboard/threads">Browse Threads</Link>
+          </Button>
         </div>
       </div>
     );

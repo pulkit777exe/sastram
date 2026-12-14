@@ -29,11 +29,18 @@ function parseTimestamp(value: Date | string | number): Date {
   return new Date(normalized);
 }
 
+// Fixed locale so the server render is deterministic.
+const ABSOLUTE_DATE_FORMAT = new Intl.DateTimeFormat('en-US', { dateStyle: 'medium' });
+
 export function TimeAgo({ date, className }: TimeAgoProps) {
   // Re-renders on the shared 30s tab clock — no per-instance timer.
   const now = useNow();
   const parsed = useMemo(() => parseTimestamp(date), [date]);
-  const label = formatDistance(parsed, now, { addSuffix: true });
+  // useNow's server snapshot is 0; formatting a distance from epoch would
+  // render "56 years ago" in SSR HTML. Show the absolute date instead —
+  // the client swaps in the relative label right after hydration.
+  const label =
+    now === 0 ? ABSOLUTE_DATE_FORMAT.format(parsed) : formatDistance(parsed, now, { addSuffix: true });
 
   return (
     <time

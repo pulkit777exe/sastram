@@ -187,20 +187,22 @@ export function TagManager({ tags: initialTags, total, totalPages, currentPage, 
           <CardContent className="pt-4">
             <div className="flex flex-wrap items-end gap-3">
               <div className="space-y-1">
-                <Label className="text-xs">Name</Label>
+                <Label htmlFor="new-tag-name" className="text-xs">Name</Label>
                 <Input
+                  id="new-tag-name"
                   value={newName}
                   onChange={(e) => setNewName(e.target.value)}
                   placeholder="e.g. artificial-intelligence"
                   className="h-9 text-sm w-56"
-                  autoFocus
                 />
               </div>
               <div className="space-y-1">
-                <Label className="text-xs">Color</Label>
+                <Label htmlFor="new-tag-color" className="text-xs">Color</Label>
                 <div className="flex items-center gap-2">
                   <input
+                    id="new-tag-color"
                     type="color"
+                    aria-label="Color"
                     value={newColor}
                     onChange={(e) => setNewColor(e.target.value)}
                     className="w-9 h-9 rounded-control border border-input bg-transparent cursor-pointer"
@@ -213,7 +215,7 @@ export function TagManager({ tags: initialTags, total, totalPages, currentPage, 
                   <Check className="w-3.5 h-3.5 mr-1" />
                   Create
                 </Button>
-                <Button type="button" onClick={() => setShowCreate(false)} variant="outline" size="icon-sm">
+                <Button type="button" onClick={() => setShowCreate(false)} variant="outline" size="icon-sm" aria-label="Cancel creating tag">
                   <X className="w-3.5 h-3.5" />
                 </Button>
               </div>
@@ -232,9 +234,9 @@ export function TagManager({ tags: initialTags, total, totalPages, currentPage, 
             </p>
             <div className="flex flex-wrap items-end gap-3">
               <div className="space-y-1">
-                <Label className="text-xs">Source tag</Label>
+                <Label htmlFor="merge-source-tag" className="text-xs">Source tag</Label>
                 <Select value={mergeSource} onValueChange={setMergeSource}>
-                  <SelectTrigger className="w-48 h-9">
+                  <SelectTrigger id="merge-source-tag" className="w-48 h-9">
                     <SelectValue placeholder="Select source..." />
                   </SelectTrigger>
                   <SelectContent>
@@ -247,9 +249,9 @@ export function TagManager({ tags: initialTags, total, totalPages, currentPage, 
                 </Select>
               </div>
               <div className="space-y-1">
-                <Label className="text-xs">Target tag</Label>
+                <Label htmlFor="merge-target-tag" className="text-xs">Target tag</Label>
                 <Select value={mergeTarget} onValueChange={setMergeTarget}>
-                  <SelectTrigger className="w-48 h-9">
+                  <SelectTrigger id="merge-target-tag" className="w-48 h-9">
                     <SelectValue placeholder="Select target..." />
                   </SelectTrigger>
                   <SelectContent>
@@ -318,6 +320,7 @@ export function TagManager({ tags: initialTags, total, totalPages, currentPage, 
                           <td className="px-4 py-2">
                             <input
                               type="color"
+                              aria-label={`Color for tag ${tag.name}`}
                               value={editColor}
                               onChange={(e) => setEditColor(e.target.value)}
                               className="w-8 h-8 rounded-control border border-input bg-transparent cursor-pointer"
@@ -325,9 +328,11 @@ export function TagManager({ tags: initialTags, total, totalPages, currentPage, 
                           </td>
                           <td className="px-4 py-2">
                             <Input
+                              aria-label={`Name for tag ${tag.name}`}
                               value={editName}
                               onChange={(e) => setEditName(e.target.value)}
                               className="h-8 text-sm w-44"
+                              // eslint-disable-next-line jsx-a11y/no-autofocus -- inline row edit replaces the Edit button that had focus; without this, keyboard focus is lost to <body> on edit activation.
                               autoFocus
                             />
                           </td>
@@ -342,12 +347,14 @@ export function TagManager({ tags: initialTags, total, totalPages, currentPage, 
                               <Button type="button" variant="ghost" size="icon-sm"
                                 onClick={handleUpdate}
                                 disabled={!editName.trim()}
+                                aria-label={`Save changes to tag ${tag.name}`}
                                 className="text-green-600 hover:text-green-700 hover:bg-green/10"
                               >
                                 <Check className="w-3.5 h-3.5" />
                               </Button>
                               <Button type="button" variant="ghost" size="icon-sm"
                                 onClick={() => setEditingId(null)}
+                                aria-label={`Cancel editing tag ${tag.name}`}
                               >
                                 <X className="w-3.5 h-3.5" />
                               </Button>
@@ -356,6 +363,7 @@ export function TagManager({ tags: initialTags, total, totalPages, currentPage, 
                         </>
                       ) : (
                         <>
+                          {/* eslint-disable-next-line jsx-a11y/control-has-associated-label -- false positive: aria-query treats row/cell as widget-descended; this cell holds only a decorative color swatch and the adjacent text cell names the tag. */}
                           <td className="px-4 py-2.5">
                             <span
                               className="inline-block w-6 h-6 rounded-control border border-line"
@@ -373,8 +381,9 @@ export function TagManager({ tags: initialTags, total, totalPages, currentPage, 
                             {tag.threadCount}
                           </td>
                           <td className="px-4 py-2.5 text-right">
-                            <div className="flex items-center justify-end gap-1 opacity-100 md:opacity-0 md:group-hover:opacity-100 transition-opacity">
+                            <div className="flex items-center justify-end gap-1 opacity-100 md:opacity-0 md:group-hover:opacity-100 focus-within:opacity-100 md:group-focus-within:opacity-100 transition-opacity">
                               <Button type="button" variant="ghost" size="icon-sm"
+                                aria-label={`Edit tag ${tag.name}`}
                                 onClick={() => {
                                   setEditingId(tag.id);
                                   setEditName(tag.name);
@@ -384,6 +393,7 @@ export function TagManager({ tags: initialTags, total, totalPages, currentPage, 
                                 <Pencil className="w-3.5 h-3.5" />
                               </Button>
                               <Button type="button" variant="ghost" size="icon-sm"
+                                aria-label={`Delete tag ${tag.name}`}
                                 onClick={() => setDeletingId(tag.id)}
                                 className="text-destructive hover:text-destructive hover:bg-destructive/10"
                               >

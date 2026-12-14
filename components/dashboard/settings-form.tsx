@@ -70,6 +70,24 @@ export function SettingsForm({ user }: SettingsFormProps) {
   const [uploadingAvatar, setUploadingAvatar] = useState(false);
   const [uploadingBanner, setUploadingBanner] = useState(false);
   const [profilePrivacy, setProfilePrivacy] = useState(user.profilePrivacy || 'PUBLIC');
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string[]>>({});
+  const [formError, setFormError] = useState<string | null>(null);
+  const nameError = fieldErrors.name?.[0];
+  const bioError = fieldErrors.bio?.[0];
+  const locationError = fieldErrors.location?.[0];
+  const websiteError = fieldErrors.website?.[0];
+  const twitterError = fieldErrors.twitter?.[0];
+  const githubError = fieldErrors.github?.[0];
+
+  const clearFieldError = (field: string) => {
+    setFieldErrors((prev) => {
+      if (!prev[field]) return prev;
+      const next = { ...prev };
+      delete next[field];
+      return next;
+    });
+  };
+
   const preferences = parseUserPreferences(user.preferences);
   const avatarInputRef = useRef<HTMLInputElement>(null);
   const bannerInputRef = useRef<HTMLInputElement>(null);
@@ -122,9 +140,13 @@ export function SettingsForm({ user }: SettingsFormProps) {
   }
 
   async function handleSubmit(formData: FormData) {
+    setFieldErrors({});
+    setFormError(null);
     const result = await updateUserProfile(formData);
     if (result?.error) {
-      toasts.serverError();
+      const { _root, ...fieldLevel } = result.fieldErrors ?? {};
+      setFieldErrors(fieldLevel);
+      setFormError(_root?.[0] ?? (Object.keys(fieldLevel).length === 0 ? result.error : null));
     } else {
       toasts.saved();
     }
@@ -186,9 +208,14 @@ export function SettingsForm({ user }: SettingsFormProps) {
         </div>
 
         <form action={handleSubmit} className="space-y-4">
+          {formError && (
+            <p id="profile-form-error" role="alert" className="text-sm text-destructive">
+              {formError}
+            </p>
+          )}
           {/* Avatar Upload */}
           <div className="grid gap-2">
-            <Label className="text-ink">Profile Picture</Label>
+            <Label htmlFor="avatar-upload" className="text-ink">Profile Picture</Label>
             <div className="flex items-center gap-4">
               <Avatar className="h-20 w-20 border-2 border-line">
                 <AvatarImage src={avatarUrl || undefined} />
@@ -204,6 +231,7 @@ export function SettingsForm({ user }: SettingsFormProps) {
                   onChange={handleAvatarUpload}
                   className="hidden"
                   id="avatar-upload"
+                  aria-label="Profile Picture"
                   disabled={uploadingAvatar}
                 />
                 <Button
@@ -228,7 +256,7 @@ export function SettingsForm({ user }: SettingsFormProps) {
 
           {/* Banner Upload */}
           <div className="grid gap-2">
-            <Label className="text-ink">Banner Image</Label>
+            <Label htmlFor="banner-upload" className="text-ink">Banner Image</Label>
             <div className="relative">
               {bannerUrl ? (
                 <div className="relative h-32 w-full rounded-card overflow-hidden border border-line">
@@ -265,6 +293,7 @@ export function SettingsForm({ user }: SettingsFormProps) {
                 onChange={handleBannerUpload}
                 className="hidden"
                 id="banner-upload"
+                aria-label="Banner Image"
                 disabled={uploadingBanner}
               />
               <Button
@@ -294,9 +323,19 @@ export function SettingsForm({ user }: SettingsFormProps) {
               id="name"
               name="name"
               value={name}
-              onChange={(e) => setName(e.target.value)}
+              onChange={(e) => {
+                setName(e.target.value);
+                if (nameError) clearFieldError('name');
+              }}
+              aria-invalid={!!nameError}
+              aria-describedby={nameError ? 'name-error' : undefined}
               className="h-11 rounded-card border-line bg-background text-ink focus-visible:ring-2 focus-visible:ring-brand/50 transition-all"
             />
+            {nameError && (
+              <p id="name-error" role="alert" className="text-xs text-destructive">
+                {nameError}
+              </p>
+            )}
           </div>
           <div className="grid gap-2">
             <Label htmlFor="bio" className="text-ink">
@@ -307,10 +346,20 @@ export function SettingsForm({ user }: SettingsFormProps) {
               name="bio"
               rows={3}
               value={bio}
-              onChange={(e) => setBio(e.target.value)}
+              onChange={(e) => {
+                setBio(e.target.value);
+                if (bioError) clearFieldError('bio');
+              }}
               placeholder="Tell us about yourself..."
+              aria-invalid={!!bioError}
+              aria-describedby={bioError ? 'bio-error' : undefined}
               className="resize-none"
             />
+            {bioError && (
+              <p id="bio-error" role="alert" className="text-xs text-destructive">
+                {bioError}
+              </p>
+            )}
           </div>
           <div className="grid gap-2">
             <Label htmlFor="location" className="text-ink">
@@ -320,10 +369,20 @@ export function SettingsForm({ user }: SettingsFormProps) {
               id="location"
               name="location"
               value={location}
-              onChange={(e) => setLocation(e.target.value)}
+              onChange={(e) => {
+                setLocation(e.target.value);
+                if (locationError) clearFieldError('location');
+              }}
               placeholder="City, Country"
+              aria-invalid={!!locationError}
+              aria-describedby={locationError ? 'location-error' : undefined}
               className="h-11 rounded-card border-line bg-background text-ink focus-visible:ring-2 focus-visible:ring-brand/50 transition-all"
             />
+            {locationError && (
+              <p id="location-error" role="alert" className="text-xs text-destructive">
+                {locationError}
+              </p>
+            )}
           </div>
           <div className="grid gap-2">
             <Label htmlFor="website" className="text-ink">
@@ -334,10 +393,20 @@ export function SettingsForm({ user }: SettingsFormProps) {
               name="website"
               type="url"
               value={website}
-              onChange={(e) => setWebsite(e.target.value)}
+              onChange={(e) => {
+                setWebsite(e.target.value);
+                if (websiteError) clearFieldError('website');
+              }}
               placeholder="https://example.com"
+              aria-invalid={!!websiteError}
+              aria-describedby={websiteError ? 'website-error' : undefined}
               className="h-11 rounded-card border-line bg-background text-ink focus-visible:ring-2 focus-visible:ring-brand/50 transition-all"
             />
+            {websiteError && (
+              <p id="website-error" role="alert" className="text-xs text-destructive">
+                {websiteError}
+              </p>
+            )}
           </div>
           <div className="grid gap-2">
             <Label htmlFor="twitter" className="text-ink">
@@ -347,10 +416,20 @@ export function SettingsForm({ user }: SettingsFormProps) {
               id="twitter"
               name="twitter"
               value={twitter}
-              onChange={(e) => setTwitter(e.target.value)}
+              onChange={(e) => {
+                setTwitter(e.target.value);
+                if (twitterError) clearFieldError('twitter');
+              }}
               placeholder="@username"
+              aria-invalid={!!twitterError}
+              aria-describedby={twitterError ? 'twitter-error' : undefined}
               className="h-11 rounded-card border-line bg-background text-ink focus-visible:ring-2 focus-visible:ring-brand/50 transition-all"
             />
+            {twitterError && (
+              <p id="twitter-error" role="alert" className="text-xs text-destructive">
+                {twitterError}
+              </p>
+            )}
           </div>
           <div className="grid gap-2">
             <Label htmlFor="github" className="text-ink">
@@ -360,10 +439,20 @@ export function SettingsForm({ user }: SettingsFormProps) {
               id="github"
               name="github"
               value={github}
-              onChange={(e) => setGithub(e.target.value)}
+              onChange={(e) => {
+                setGithub(e.target.value);
+                if (githubError) clearFieldError('github');
+              }}
               placeholder="username"
+              aria-invalid={!!githubError}
+              aria-describedby={githubError ? 'github-error' : undefined}
               className="h-11 rounded-card border-line bg-background text-ink focus-visible:ring-2 focus-visible:ring-brand/50 transition-all"
             />
+            {githubError && (
+              <p id="github-error" role="alert" className="text-xs text-destructive">
+                {githubError}
+              </p>
+            )}
           </div>
           <div className="grid gap-2">
             <Label htmlFor="email" className="text-ink">

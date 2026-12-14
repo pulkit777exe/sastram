@@ -14,9 +14,12 @@ interface OverflowMenuItem {
 export function OverflowMenu({
   items,
   className,
+  label = 'More actions',
 }: {
   items: OverflowMenuItem[];
   className?: string;
+  /** Accessible name for the icon-only trigger. */
+  label?: string;
 }) {
   const [open, setOpen] = useState(false);
   const [activeIndex, setActiveIndex] = useState(-1);
@@ -85,6 +88,11 @@ export function OverflowMenu({
         close();
         buttonRef.current?.focus();
         break;
+      case 'Tab':
+        // Let focus move naturally to the next tabbable element; the menu
+        // closed here is out of the tab order (items use tabIndex={-1}).
+        close();
+        break;
       case 'Enter':
       case ' ':
         e.preventDefault();
@@ -111,15 +119,17 @@ export function OverflowMenu({
         onClick={() => setOpen((o) => !o)}
         onKeyDown={handleKeyDown}
         className="h-8 w-8 flex items-center justify-center rounded-control text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"
+        aria-label={label}
         aria-haspopup="menu"
         aria-expanded={open}
       >
-        <MoreHorizontal size={16} />
+        <MoreHorizontal size={16} aria-hidden="true" />
       </button>
       {open && (
         <div
           ref={menuRef}
           role="menu"
+          tabIndex={-1}
           aria-orientation="vertical"
           className="absolute right-0 bottom-full z-30 mb-1 w-44 rounded-card border border-line bg-surface shadow-overlay p-1"
           onKeyDown={handleKeyDown}

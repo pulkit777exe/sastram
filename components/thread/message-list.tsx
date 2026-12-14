@@ -536,6 +536,7 @@ const MessageRow = React.memo(function MessageRow({
                 value={editContent}
                 onChange={(e) => setEditContent(e.target.value)}
                 className="min-h-20 max-h-64 resize-none text-sm"
+                // eslint-disable-next-line jsx-a11y/no-autofocus -- inline edit replaces the Edit button that had focus; without this, keyboard focus is lost to <body> on edit activation.
                 autoFocus
                 onKeyDown={(e) => {
                   if (e.key === 'Escape') {
@@ -779,9 +780,10 @@ const MessageRow = React.memo(function MessageRow({
                 ))}
               </select>
             </label>
-            <label className="block space-y-1">
+            <label htmlFor="report-details" className="block space-y-1">
               <span className="text-ink-3">Details (optional)</span>
               <Textarea
+                id="report-details"
                 value={reportDetails}
                 onChange={(e) => setReportDetails(e.target.value)}
                 className="min-h-16 text-xs"

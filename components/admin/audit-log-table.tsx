@@ -1,7 +1,6 @@
 'use client';
 
 import { Badge } from '@/components/ui/badge';
-import { MoreHorizontal } from 'lucide-react';
 import TimeAgo from '@/components/ui/TimeAgo';
 import { cn } from '@/lib/utils/cn';
 import {
@@ -12,7 +11,6 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
-import { Button } from '@/components/ui/button';
 
 interface AuditLogEntry {
   id: string;
@@ -56,7 +54,6 @@ export function AuditLogTable({ entries }: AuditLogTableProps) {
             <TableHead className="text-muted-foreground">Category</TableHead>
             <TableHead className="text-muted-foreground">Target</TableHead>
             <TableHead className="text-muted-foreground">Performed By</TableHead>
-            <TableHead className="text-right text-muted-foreground"></TableHead>
           </TableRow>
         </TableHeader>
         <TableBody>
@@ -78,11 +75,6 @@ export function AuditLogTable({ entries }: AuditLogTableProps) {
               <TableCell className="text-sm text-foreground">{entry.category}</TableCell>
               <TableCell className="text-sm text-foreground">{entry.target}</TableCell>
               <TableCell className="text-sm text-muted-foreground">{entry.performedBy}</TableCell>
-              <TableCell className="text-right">
-                <Button type="button" variant="ghost" size="icon-sm">
-                  <MoreHorizontal className="w-4 h-4" />
-                </Button>
-              </TableCell>
             </TableRow>
           ))}
         </TableBody>

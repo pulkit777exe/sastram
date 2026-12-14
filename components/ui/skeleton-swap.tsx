@@ -117,11 +117,11 @@ export function SkeletonSwap({
   }, []);
 
   return (
+    /* eslint-disable jsx-a11y/no-noninteractive-tabindex -- keyboard-scrollable region: tabIndex 0 is required for keyboard scrolling (scrollable-region-focusable); the region is named via aria-label. */
     <div
       ref={shell}
       aria-busy={!ready}
       aria-label={label}
-       
       tabIndex={scrollable ? 0 : undefined}
       style={{ height: box }}
       className={`relative grid overflow-y-auto overscroll-contain text-foreground ${className}`}
@@ -177,5 +177,6 @@ export function SkeletonSwap({
         </span>
       ) : null}
     </div>
+    /* eslint-enable jsx-a11y/no-noninteractive-tabindex */
   );
 }

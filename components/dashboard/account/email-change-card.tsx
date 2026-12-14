@@ -11,15 +11,22 @@ import { changeEmailAction } from '@/modules/users/account-actions';
 export function EmailChangeCard({ currentEmail }: { currentEmail: string }) {
   const [newEmail, setNewEmail] = useState('');
   const [saving, setSaving] = useState(false);
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string[]>>({});
+  const [formError, setFormError] = useState<string | null>(null);
+  const newEmailError = fieldErrors.newEmail?.[0];
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (!newEmail) return;
+    setFieldErrors({});
+    setFormError(null);
     setSaving(true);
     try {
       const result = await changeEmailAction({ newEmail });
       if (result.error) {
-        toast.error(result.error);
+        const { _root, ...fieldLevel } = result.fieldErrors ?? {};
+        setFieldErrors(fieldLevel);
+        setFormError(_root?.[0] ?? (Object.keys(fieldLevel).length === 0 ? result.error : null));
         return;
       }
       toast.success('Verification email sent to your new address');
@@ -39,17 +46,32 @@ export function EmailChangeCard({ currentEmail }: { currentEmail: string }) {
         </CardDescription>
       </CardHeader>
       <CardContent>
-        <form onSubmit={handleSubmit} className="space-y-4">
+        <form onSubmit={handleSubmit} className="space-y-4" noValidate>
+          {formError && (
+            <p id="email-form-error" role="alert" className="text-sm text-destructive">
+              {formError}
+            </p>
+          )}
           <div className="space-y-2">
             <Label htmlFor="new-email">New email</Label>
             <Input
               id="new-email"
               type="email"
               value={newEmail}
-              onChange={(e) => setNewEmail(e.target.value)}
+              onChange={(e) => {
+                setNewEmail(e.target.value);
+                if (newEmailError) setFieldErrors({});
+              }}
               placeholder="you@example.com"
               autoComplete="email"
+              aria-invalid={!!newEmailError}
+              aria-describedby={newEmailError ? 'new-email-error' : undefined}
             />
+            {newEmailError && (
+              <p id="new-email-error" role="alert" className="text-xs text-destructive">
+                {newEmailError}
+              </p>
+            )}
           </div>
           <Button type="submit" disabled={saving || !newEmail}>
             {saving ? 'Sending verification…' : 'Send verification email'}

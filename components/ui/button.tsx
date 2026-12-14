@@ -41,17 +41,23 @@ function Button({
   variant,
   size,
   asChild = false,
+  type,
   ...props
 }: React.ComponentProps<'button'> &
   VariantProps<typeof buttonVariants> & {
     asChild?: boolean;
   }) {
   const Comp = asChild ? Slot : 'button';
+  // Default to type="button" so a plain <Button> inside a <form> can't
+  // accidentally submit. Explicit type (e.g. "submit") always wins; with
+  // asChild the child (usually a link) receives no synthetic type.
+  const resolvedType = asChild ? type : (type ?? 'button');
 
   return (
     <Comp
       data-slot="button"
       className={cn(buttonVariants({ variant, size, className }))}
+      {...(resolvedType !== undefined ? { type: resolvedType } : {})}
       {...props}
     />
   );

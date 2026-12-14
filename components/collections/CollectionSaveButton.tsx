@@ -135,6 +135,7 @@ export const CollectionSaveButton = memo(function CollectionSaveButton({
               onChange={(e) => setNewTitle(e.target.value)}
               onKeyDown={(e) => e.key === 'Enter' && createAndAdd()}
               placeholder="New collection"
+              aria-label="New collection name"
               className="flex-1 rounded-control border border-line bg-field px-2 py-1.5 text-xs focus:outline-none focus:border-line-strong"
             />
             <Button size="sm" className="h-7 px-2" onClick={createAndAdd} disabled={saving || !newTitle.trim()}>
@@ -151,6 +152,7 @@ export const CollectionSaveButton = memo(function CollectionSaveButton({
                 const isSaved = savedIds.has(c.id);
                 return (
                   <button
+                    type="button"
                     key={c.id}
                     onClick={() => addTo(c.id)}
                     className={cn(

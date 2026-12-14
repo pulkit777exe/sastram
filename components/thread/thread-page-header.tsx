@@ -51,7 +51,7 @@ export function ThreadPageHeader({
         </Link>
         <div className="flex items-center gap-2 min-w-0">
           <span className="w-1.5 h-1.5 rounded-full bg-sai-green animate-pulse shrink-0" />
-          <span className="text-sm font-semibold text-ink tracking-tight truncate">{title}</span>
+          <h1 className="text-sm font-semibold text-ink tracking-tight truncate">{title}</h1>
           {canEdit && onEdited && (
             <EditThreadDialog
               threadId={threadId}

@@ -90,6 +90,7 @@ export const BulkSaveButton = memo(function BulkSaveButton({ items, label }: { i
               onChange={(e) => setNewTitle(e.target.value)}
               onKeyDown={(e) => e.key === 'Enter' && createAndBulkAdd()}
               placeholder="New collection"
+              aria-label="New collection name"
               className="flex-1 rounded-control border border-line bg-field px-2 py-1.5 text-xs focus:outline-none focus:border-line-strong"
             />
             <Button size="sm" className="h-7 px-2" onClick={createAndBulkAdd} disabled={saving || !newTitle.trim()}>
@@ -109,6 +110,7 @@ export const BulkSaveButton = memo(function BulkSaveButton({ items, label }: { i
             ) : (
               collections.map((c) => (
                 <button
+                  type="button"
                   key={c.id}
                   onClick={() => bulkAddTo(c.id)}
                   className="flex w-full items-center gap-2 rounded-control px-2 py-1.5 text-left text-xs hover:bg-hover"

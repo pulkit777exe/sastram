@@ -68,6 +68,7 @@ export const AttachmentItem = React.memo(function AttachmentItem({ file }: Attac
         download={file.name || 'attachment'}
         target="_blank"
         rel="noopener noreferrer"
+        aria-label={`Download ${file.name || 'file'}`}
         className="p-1.5 rounded-full transition-all duration-200 opacity-60 hover:opacity-100 hover:bg-field text-ink border border-transparent hover:border-line"
         title="Download file"
       >
@@ -103,15 +104,14 @@ function VideoPlayer({ file }: { file: Attachment }) {
   };
 
   return (
-    <div 
-      className="relative group animate-in fade-in duration-200 overflow-hidden rounded-control border border-line/50 bg-surface max-w-80 aspect-video cursor-pointer"
-      onClick={togglePlay}
-    >
+    <div className="relative group animate-in fade-in duration-200 overflow-hidden rounded-control border border-line/50 bg-surface max-w-80 aspect-video">
+      {/* eslint-disable-next-line jsx-a11y/media-has-caption -- user-uploaded attachment: no caption track exists for arbitrary uploads; playback/mute controls below are labelled buttons. */}
       <video
         ref={videoRef}
         src={file.url}
         preload="metadata"
         loop
+        aria-label={file.name || 'Video attachment'}
         className="w-full h-full object-cover"
         onPlay={() => setIsPlaying(true)}
         onPause={() => setIsPlaying(false)}
@@ -136,8 +136,10 @@ function VideoPlayer({ file }: { file: Attachment }) {
             {file.name || 'Video'}
           </span>
           <Button
+            type="button"
             size="icon"
             aria-label={isPlaying ? 'Pause video' : 'Play video'}
+            onClick={togglePlay}
             className="p-2 rounded-full bg-brand text-primary-foreground shadow-card hover:scale-105 transition-transform"
           >
             {isPlaying ? <Pause size={12} fill="currentColor" /> : <Play size={12} fill="currentColor" />}

@@ -26,6 +26,76 @@ describe('Server Action Framework (real implementation)', () => {
       const result = await action({ name: '' });
       expect(result.errorCode).to.equal('VALIDATION_ERROR');
       expect(result.data).to.be.null;
+      // Legacy generic message is preserved for existing consumers.
+      expect(result.error).to.equal('Invalid input');
+    });
+
+    it('should populate fieldErrors keyed by field on invalid input', async () => {
+      const action = createServerAction(
+        {
+          schema: z.object({ name: z.string().min(1), age: z.number().int().positive() }),
+          actionName: 'testAction',
+        },
+        async () => actionSuccess(null)
+      );
+
+      const result = await action({ name: '', age: -1 });
+      expect(result.errorCode).to.equal('VALIDATION_ERROR');
+      expect(result.error).to.equal('Invalid input');
+      expect(result.fieldErrors).to.have.keys(['name', 'age']);
+      expect(result.fieldErrors?.name).to.have.lengthOf(1);
+      expect(result.fieldErrors?.name?.[0]).to.be.a('string').and.not.empty;
+      expect(result.fieldErrors?.age).to.have.lengthOf(1);
+      expect(result.fieldErrors?.age?.[0]).to.be.a('string').and.not.empty;
+    });
+
+    it('should key nested fieldErrors by dotted path', async () => {
+      const action = createServerAction(
+        { schema: z.object({ address: z.object({ city: z.string().min(1) }) }), actionName: 'testAction' },
+        async () => actionSuccess(null)
+      );
+
+      const result = await action({ address: { city: '' } });
+      expect(result.errorCode).to.equal('VALIDATION_ERROR');
+      expect(result.fieldErrors).to.have.keys(['address.city']);
+      expect(result.fieldErrors?.['address.city']?.[0]).to.be.a('string').and.not.empty;
+    });
+
+    it('should group root-level issues under _root', async () => {
+      const action = createServerAction(
+        { schema: z.string().min(5), actionName: 'testAction' },
+        async () => actionSuccess(null)
+      );
+
+      const result = await action('ab');
+      expect(result.errorCode).to.equal('VALIDATION_ERROR');
+      expect(result.fieldErrors).to.have.keys(['_root']);
+      expect(result.fieldErrors?._root?.[0]).to.be.a('string').and.not.empty;
+    });
+
+    it('should leave fieldErrors unset on valid payload (unchanged shape)', async () => {
+      const action = createServerAction(
+        { schema: z.object({ name: z.string().min(1) }), actionName: 'testAction' },
+        async (args) => actionSuccess({ name: args.name })
+      );
+
+      const result = await action({ name: 'Alice' });
+      expect(result.ok).to.be.true;
+      expect(result.error).to.be.null;
+      expect(result.errorCode).to.be.null;
+      expect(result.fieldErrors).to.be.undefined;
+      expect(result.data).to.deep.equal({ name: 'Alice' });
+    });
+
+    it('should leave fieldErrors unset on handler failure', async () => {
+      const action = createServerAction(
+        { schema: z.object({ name: z.string() }), actionName: 'testAction' },
+        async () => { throw new Error('db failure'); }
+      );
+
+      const result = await action({ name: 'Alice' });
+      expect(result.errorCode).to.equal('INTERNAL_ERROR');
+      expect(result.fieldErrors).to.be.undefined;
     });
 
     it('should return INTERNAL_ERROR when handler throws', async () => {
@@ -74,6 +144,20 @@ describe('Server Action Framework (real implementation)', () => {
       const result = await action({ name: '' });
       expect(result.error).to.not.be.null;
       expect(result.data).to.be.null;
+    });
+
+    it('should populate fieldErrors on invalid input', async () => {
+      const action = withValidation(
+        z.object({ name: z.string().min(1) }),
+        'testAction',
+        async () => actionSuccess(null)
+      );
+
+      const result = await action({ name: '' });
+      expect(result.error).to.equal('Invalid input');
+      expect(result.errorCode).to.equal('VALIDATION_ERROR');
+      expect(result.fieldErrors).to.have.keys(['name']);
+      expect(result.fieldErrors?.name?.[0]).to.be.a('string').and.not.empty;
     });
 
     it('should catch handler errors and return error response', async () => {
