@@ -110,11 +110,34 @@ export function scrub(value: unknown, seen: WeakSet<object> = new WeakSet()): un
   }
   seen.add(value);
 
+  // Error name/message/stack (and cause) are non-enumerable, so the generic
+  // Object.entries traversal below would silently drop them to `{}`.
+  if (value instanceof Error) {
+    return scrubObject(errorRecord(value), seen);
+  }
+
   if (Array.isArray(value)) {
     return scrubArray(value, seen);
   }
 
   return scrubObject(value as Record<string, unknown>, seen);
+}
+
+// Raw (unscrubbed) record for an Error; callers run it through scrubObject /
+// scrub so message/stack get the same email/Bearer/JWT redaction as any string.
+function errorRecord(value: Error): Record<string, unknown> {
+  const record: Record<string, unknown> = { name: value.name, message: value.message };
+  if (typeof value.stack === 'string') {
+    record.stack = value.stack;
+  }
+  for (const [key, entry] of Object.entries(value)) {
+    if (key === 'name' || key === 'message' || key === 'stack') continue;
+    record[key] = entry;
+  }
+  if ('cause' in value && !Object.prototype.propertyIsEnumerable.call(value, 'cause')) {
+    record.cause = (value as Error & { cause?: unknown }).cause;
+  }
+  return record;
 }
 
 function scrubArray(items: unknown[], seen: WeakSet<object>): unknown[] {
@@ -148,6 +171,13 @@ export function safeContext(args: unknown[]): unknown {
   try {
     const merged: Record<string, unknown> = {};
     for (const arg of args) {
+      if (arg instanceof Error) {
+        // Bare Error arg (logger.error(msg, err)): for-in would skip its
+        // non-enumerable fields, so merge the serialized record instead.
+        // The final scrub(merged) below still redacts message/stack.
+        Object.assign(merged, errorRecord(arg));
+        continue;
+      }
       if (arg && typeof arg === 'object') {
         const record = arg as Record<string, unknown>;
         for (const key in record) {

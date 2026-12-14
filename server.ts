@@ -36,4 +36,7 @@ app.prepare().then(() => {
   server.listen(port, () => {
     logger.info(`Server ready on http://${hostname}:${port}`);
   });
+}).catch((error) => {
+  logger.error('Failed to prepare Next.js app:', error);
+  process.exit(1);
 });

@@ -111,6 +111,54 @@ describe('Logger', () => {
     });
   });
 
+  describe('scrub — Error instances', () => {
+    const makeError = () =>
+      new Error('boom for jane.doe@example.com Bearer abcdefgh12345678');
+
+    it('serializes a bare Error (name/message/stack), redacted', () => {
+      const out = scrub(makeError()) as Record<string, unknown>;
+      expect(out.name).to.equal('Error');
+      expect(out.message).to.equal('boom for j*******@example.com Bearer [REDACTED]');
+      expect(out.stack).to.be.a('string');
+      expect(out.stack as string).to.contain('boom for j*******@example.com Bearer [REDACTED]');
+      expect(out.stack as string).to.not.contain('jane.doe');
+      expect(out.stack as string).to.not.contain('abcdefgh12345678');
+    });
+
+    it('redacts a JWT-like Error message', () => {
+      const jwt = 'aaaaaaaaaaaaaaaaaaaaaaaa.bbbbbbbbbbbbbbbbbbbb.cccccccccccccccccccc';
+      const out = scrub(new Error(jwt)) as Record<string, unknown>;
+      expect(out.name).to.equal('Error');
+      expect(out.message).to.equal('[REDACTED]');
+    });
+
+    it('serializes an Error nested in an object', () => {
+      const out = scrub({ error: makeError(), ok: 1 }) as Record<string, unknown>;
+      const nested = out.error as Record<string, unknown>;
+      expect(nested.name).to.equal('Error');
+      expect(nested.message).to.equal('boom for j*******@example.com Bearer [REDACTED]');
+      expect(nested.stack as string).to.contain('Error: boom');
+      expect(out.ok).to.equal(1);
+    });
+
+    it('serializes a bare Error arg via safeContext', () => {
+      const out = safeContext([makeError()]) as Record<string, unknown>;
+      expect(out.name).to.equal('Error');
+      expect(out.message).to.equal('boom for j*******@example.com Bearer [REDACTED]');
+      expect(out.stack as string).to.contain('boom');
+    });
+
+    it('serializes an Error in an array arg via safeContext', () => {
+      const out = safeContext([[makeError()]]) as Record<string, unknown>;
+      const item = out['0'] as Record<string, unknown>;
+      expect(item.name).to.equal('Error');
+      expect(item.message).to.equal('boom for j*******@example.com Bearer [REDACTED]');
+      expect(item.stack as string).to.contain('boom');
+      const arrOut = scrub([makeError()]) as Record<string, unknown>[];
+      expect(arrOut[0]?.message).to.equal('boom for j*******@example.com Bearer [REDACTED]');
+    });
+  });
+
   describe('safeContext', () => {
     it('returns empty object when no args provided', () => {
       expect(safeContext([])).to.deep.equal({});

@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { config as loadDotenvConfig } from 'dotenv';
 import { validateEnv } from '@/lib/config/env';
 
@@ -79,6 +81,45 @@ function warning(name: string, ok: boolean, message: string) {
   checks.push({ name, ok, message, severity: 'warning' });
 }
 
+// Denylist for secrets committed in .env.test: guards the copy-.env.test-to-prod
+// footgun. The file is parsed as text only (never loaded into process.env, and
+// independent of LOAD_DOTENV above) and values are never printed — only whether
+// the live env value matches the committed test value.
+function readCommittedTestSecrets(): { values: Map<string, string>; present: boolean } {
+  let text: string;
+  try {
+    text = readFileSync(join(process.cwd(), '.env.test'), 'utf8');
+  } catch {
+    return { values: new Map(), present: false };
+  }
+  const values = new Map<string, string>();
+  for (const line of text.split(/\r?\n/)) {
+    const trimmed = line.trim();
+    if (!trimmed || trimmed.startsWith('#')) continue;
+    const match = trimmed.match(/^(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)=(.*)$/);
+    if (!match) continue;
+    const key = match[1];
+    if (key !== 'BETTER_AUTH_SECRET' && key !== 'CRON_SECRET') continue;
+    let value = match[2].trim();
+    const quoted =
+      (value.startsWith('"') && value.endsWith('"')) ||
+      (value.startsWith("'") && value.endsWith("'"));
+    if (quoted && value.length >= 2) value = value.slice(1, -1);
+    if (value) values.set(key, value);
+  }
+  return { values, present: true };
+}
+
+function notCommittedTestSecret(name: string, committed: Map<string, string>) {
+  const testValue = committed.get(name);
+  checks.push({
+    name: `${name}-not-test-secret`,
+    ok: testValue === undefined || env[name] !== testValue,
+    message: `${name} matches the committed .env.test value; set a distinct production secret`,
+    severity: 'error',
+  });
+}
+
 // Base verdict comes from the single env seam (lib/config/env.ts) — the
 // schema owns required keys, URL shapes, and length minimums. What stays here
 // is deployment knowledge the schema deliberately does not own: prod-only
@@ -100,6 +141,13 @@ if (!schemaResult.success) {
 // (schema leaves it optional), so this stays a deployment check.
 required('CRON_SECRET', 32);
 required('NEXT_PUBLIC_APP_URL');
+
+const testSecrets = readCommittedTestSecrets();
+if (!testSecrets.present) {
+  console.log('SKIP test-secret-denylist: .env.test not present, nothing to denylist');
+}
+notCommittedTestSecret('BETTER_AUTH_SECRET', testSecrets.values);
+notCommittedTestSecret('CRON_SECRET', testSecrets.values);
 
 requireHttps('BETTER_AUTH_URL');
 requireHttps('NEXT_PUBLIC_APP_URL');
@@ -125,6 +173,22 @@ checks.push({
   name: 'qstash-dev',
   ok: env.QSTASH_DEV !== 'true' && env.QSTASH_DEV !== '1',
   message: 'QSTASH_DEV must be disabled in production (set QSTASH_DEV=false)',
+  severity: 'error',
+});
+// Production must make an explicit QStash decision: either credentials are
+// configured (the pair/receiver checks above cover their completeness), or
+// ALLOW_INLINE_JOB_FALLBACK_IN_PRODUCTION is explicitly present ('true' or
+// 'false') recording whether the degraded inline fallback is allowed. The
+// env schema defaults the flag to false, so only the raw value proves the
+// operator chose; values are never printed.
+const inlineFallbackDecision =
+  env.ALLOW_INLINE_JOB_FALLBACK_IN_PRODUCTION === 'true' ||
+  env.ALLOW_INLINE_JOB_FALLBACK_IN_PRODUCTION === 'false';
+checks.push({
+  name: 'qstash-inline-fallback-decision',
+  ok: usesQstash || inlineFallbackDecision,
+  message:
+    'Configure QSTASH_URL/QSTASH_TOKEN (plus signing keys), or explicitly set ALLOW_INLINE_JOB_FALLBACK_IN_PRODUCTION=true|false to record the production inline-fallback decision',
   severity: 'error',
 });
 

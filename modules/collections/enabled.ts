@@ -1,27 +1,13 @@
-import { prisma } from '@/lib/infrastructure/prisma';
-import { parseUserPreferences } from '@/lib/schemas/user-preferences';
-
-const enabledCache = new Map<string, { v: boolean; ts: number }>();
-const TTL_MS = 60_000;
-
 /**
  * Collections is always enabled (Phase 7). Legacy stored `collectionsEnabled: false`
  * is ignored safely; parsing remains backward-compatible for old preference blobs.
- * Cached 60s per user to avoid Prisma round-trip on every hover Save.
+ * No env/config toggle exists for this — the former DB lookup discarded its
+ * parsed result and the 60s cache never evicted, so both were removed.
  */
-export async function isCollectionsEnabled(userId: string): Promise<boolean> {
-  const hit = enabledCache.get(userId);
-  if (hit && Date.now() - hit.ts < TTL_MS) return hit.v;
-  try {
-    const user = await prisma.user.findUnique({ where: { id: userId }, select: { preferences: true } });
-    parseUserPreferences((user?.preferences as unknown) ?? {});
-    enabledCache.set(userId, { v: true, ts: Date.now() });
-    return true;
-  } catch {
-    return true;
-  }
+export async function isCollectionsEnabled(_userId: string): Promise<boolean> {
+  return true;
 }
 
-export function invalidateCollectionsEnabledCache(userId: string) {
-  enabledCache.delete(userId);
-}
+// Kept as a no-op for existing callers (preference updates in
+// modules/users/actions.ts); there is no cache left to invalidate.
+export function invalidateCollectionsEnabledCache(_userId: string): void {}

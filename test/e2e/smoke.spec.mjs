@@ -1,5 +1,11 @@
 import { test, expect } from "@playwright/test";
+import AxeBuilder from "@axe-core/playwright";
 const BASE_URL = `http://localhost:${process.env.E2E_PORT || "3000"}`;
+
+// Axe gates structural WCAG 2.0/2.1 A+AA regressions on key pages. Known debt excluded:
+// - color-contrast: muted ink tokens pending a design-token contrast audit (palette decision, not a markup fix).
+const AXE_EXCLUDED_RULES = new Set(["color-contrast"]);
+const axeFailures = (violations) => violations.filter((v) => !AXE_EXCLUDED_RULES.has(v.id));
 test.describe("Authenticated smoke", () => {
   test("dashboard loads without page errors", async ({ page }) => {
     const errors = [];
@@ -20,6 +26,20 @@ test.describe("Authenticated smoke", () => {
       page.getByRole("heading", { level: 1 }).filter({ hasText: "Sai-Powered" })
     ).toHaveCount(0);
     expect(errors, errors.join("\n")).toHaveLength(0);
+  });
+  test("sai-search page has no axe WCAG 2.0/2.1 A+AA violations (excl. known color-contrast debt)", async ({ page }) => {
+    await page.goto("/dashboard/sai-search");
+    await expect(page.getByRole("heading", { name: "Search across Sastram" })).toBeVisible();
+    const results = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa"]).analyze();
+    const failures = axeFailures(results.violations);
+    expect(failures, JSON.stringify(failures, null, 2)).toEqual([]);
+  });
+  test("thread page has no axe WCAG 2.0/2.1 A+AA violations (excl. known color-contrast debt)", async ({ page }) => {
+    await page.goto("/thread/new-thread-9849b823-5fe6-4f1a-88e0-78178fd06a1d");
+    await expect(page.getByText("Seed message for smoke tests")).toBeVisible({ timeout: 15e3 });
+    const results = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa"]).analyze();
+    const failures = axeFailures(results.violations);
+    expect(failures, JSON.stringify(failures, null, 2)).toEqual([]);
   });
   test("forum-search never returns a silent fake success", async ({ request }) => {
     const res = await request.post("/api/ai/forum-search", {
