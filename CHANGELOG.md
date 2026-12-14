@@ -6,6 +6,37 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased] — Architecture Refactor (Rounds 1–4)
 
+### Added/Fixed (2026-12-14 phases 2–3)
+
+- **Search honesty:** thread totals from lex + vec − overlap COUNT queries (shared SQL fragments, visibility unchanged; `hasMore` from total); messages/users capped at 5000 candidates (`SEARCH_CANDIDATE_CAP`) with pre-slice totals. COUNT SQL not yet run against a live DB locally — needs a staging/disposable run with embeddings.
+- **`fieldErrors` envelope:** server actions can return per-field validation errors (`Record<string,string[]>`, dotted Zod paths, `_root` for root; legacy `error` preserved). Converted: create-thread dialog, settings profile form, account cards + danger zone, feedback widget. RHF pilot skipped with evidence (private server schema, imperative form action, controlled state). Remaining toast-only error surfaces inventoried in `docs/DOC-MISMATCHES.md`.
+- **Quota refund:** `refundDailyQuota` (floor-0 Lua, never throws) wired into `@sai` inline enqueue-failure paths; Redis loss between consume and refund remains a known best-effort gap.
+- **Prod inline flag:** `ALLOW_INLINE_JOB_FALLBACK_IN_PRODUCTION` (default `false`) — unconfigured-QStash production jobs are dropped loudly instead of running inline; `check:prod` now requires an explicit QStash decision (credentials or the flag present).
+- **OpenAI structured output:** strict `json_schema` for DNA/score/conflict/toxicity (image moderation stays on the fixed-shape Moderations API by design).
+- **Logger:** `Error` serialization (name/message/stack/cause, redacted) in `scrub`/`safeContext`; `server.ts` `prepare().catch`; collections-enabled simplified to always-true; email send site already returns the real Resend id.
+- **`check:prod` denylist:** fails when `BETTER_AUTH_SECRET`/`CRON_SECRET` match committed `.env.test` values (names only).
+- **Transactional outbox (thread creation only):** `OutboxEvent` + migration `20261214180000_add_outbox_events` (**not applied** — apply before deploying the thread-transaction code; see `docs/MIGRATION-RUNBOOK.md`); relay cron every 5 minutes (`/api/cron/relay-outbox`). Message `@sai` path deliberately not integrated pending an owner billing-point decision.
+- **A11y tooling:** `jsx-a11y` recommended enforced at error in ESLint (22 warnings of redesign debt remain); axe (wcag2a/aa, contrast excluded pending token audit) added to e2e specs — not yet executed, first CI e2e run is its real test. Vitest spike (temp only, not adopted): conditional-GO pilot recommendation gated on AGENTS amendment + CI runtime decision.
+
+### Fixed/Changed (2026-12-14 correctness & hardening wave)
+
+- **Moderation gate-then-write:** pipeline verdicts (BLOCK/REVIEW/FLAG) now gate before any persistence — blocked content is never written (no duplicate message/poll/counters on edit, no half-written post); blocked attempts are logged with reason/thread/author instead of creating a Report row (a Report needs a persisted message). Tradeoff: blocked attempts are auditable in logs only, not in the moderation queue.
+- **Atomicity/races:** thread message cursor schema fixed to the server `${createdAt}|${id}` format; poll votes/closes, reactions, and follows are transactional/idempotent (`createMany` + `skipDuplicates`, counter increments only by the inserting/removing transaction) so concurrent double-actions cannot double-count.
+- **Profile partial update:** omitted fields are left unchanged instead of being wiped to null.
+- **Attachments:** PDF uploads now map to the `PDF` attachment type instead of falling back to `IMAGE`.
+- **Write gates:** `guardAiRoute` gained an `access: 'write'` option (thread access before quota/spend) for thread-dna, resolution-score, thread-summary, challenge, and ai-reply/stream; fork and bounties routes require a session; newsletter subscribe/update and account actions require a session. ai-reply/stream replay of a completed reply no longer burns quota. AI guard order corrected in docs: auth → rate limit → thread access → precheck → quota → spend → gate.
+- **Local search:** offset capped at 1000; vector leg requires similarity ≥ 0.3 and the current `embeddingModel`; lexical ILIKE now matches all effective tokens; trgm floor 0.3; cache keys bumped to `srch:*:v3`.
+- **Embeddings:** model moved from shut-down `text-embedding-004` to `gemini-embedding-001` @768 with `taskType`; backfill re-embeds rows whose `embeddingModel` is stale (refilters on model id instead of only null embeddings).
+- **QStash:** stable business-key dedup ids on publish; daily publish counter fails closed when Redis is configured but unreachable; `/api/jobs` Zod-validates payloads; the no-credentials production inline fallback now logs a loud per-job error (later gated by `ALLOW_INLINE_JOB_FALLBACK_IN_PRODUCTION` — see phases 2–3 above).
+- **LangChain removed:** `lib/services/ai-langchain.ts` rewritten hand-rolled; filename and exports kept, no LangChain dependency.
+- **Gemini structured output:** `responseSchema` for DNA, resolution score, conflict detection, toxicity, and image moderation. Toxicity parse failure returns the 0.7 review-equivalent sentinel (including the NoOp provider) instead of treated-as-safe values.
+- **Dependencies:** direct `uuid`, `@testing-library/user-event`, and `@next/bundle-analyzer` removed; security `overrides` (incl. `tar`, `fast-uri`) kept. Better Auth uses Upstash `SecondaryStorage` + secondary-storage rate limiting when Redis is configured (DB session/verification rows still stored); the dash/sentinel infra plugins load only when `BETTER_AUTH_API_KEY` is set. OTP routes gained per-email rate limits in addition to per-IP limits.
+- **UI/a11y:** `Button` defaults to `type="button"`; theme-toggle, moderation-queue, and reply keyboard fixes; composer shows inline errors; thread page has a single `<h1>`; `TimeAgo` renders an absolute date during SSR instead of a relative string.
+- **Deleted components:** `components/deep-research/` subtree, `ModeDropdown`, `inline-poll-button`, `profile-tabs`, `access-management-modal`, `dashboard/stats-card`, dead audit-log button (deep-research API/job remain).
+- **Infra/schema:** Compose (incl. e2e) now `pgvector/pgvector:pg17` (CI services still PG16 — skew noted); schema indexes added (`expiresAt` ×3, `targetThreadId`, `PollVote.userId`, `Reaction.userId`, `ReportAppeal.reviewedBy`), 3 redundant singles dropped; new migration `20261214162356_fix_schema_drift_indexes_and_activity_check` (**not applied anywhere yet** — see `docs/MIGRATION-RUNBOOK.md`); `prisma.config.ts`/`scripts/apply-extensions.ts` pooler-strip fixed (hostname-only `-pooler` removal).
+- **Env cleanup:** dead schema vars removed (`MAX_FILE_UPLOAD_MB`, `MAX_MESSAGES_PER_HOUR`, `MAX_MESSAGES_PER_MINUTE`, `GOOGLE_ADMIN_ID`, `GOOGLE_ADMIN_SECRET`, `RESEND_TEMPLATE_PASSWORD_RESET` — password reset mail uses the OTP template); `.env.example` now documents `ABUSE_CONTACT_EMAIL/URL`, `LOG_LEVEL`, `MODERATION_CONFIDENCE_THRESHOLD`, `AI_ANALYSIS_MESSAGE_LIMIT`, `HOSTNAME`, `PORT`.
+- **Docs:** canonical docs updated to the post-fix tree; superseded phase docs deleted (`docs/PHASE-5-PREREQUISITES.md`, `docs/plans/resolution-moat-v1.md`, `docs/plans/2026-11-11-phase-3-retrieval-foundation.md`); see `docs/DOC-MISMATCHES.md` (2026-12-14 section) for fixes, deferred items, and migration status. New migration NOT applied; `20261210123000_add_search_public_provenance` still unverified in any environment.
+
 ### Fixed (Phase 2: security and correctness hardening)
 
 - **Single scheduled global trigger:** removed the knowledge-promotion call from `update-threads`; the standalone daily `GET /api/cron/promote-knowledge` is the only scheduled global trigger, with route tests and a source guard. Targeted per-thread `reconcileKnowledgePageForThread` reconciliation still runs on claim/promotion-relevant changes.
@@ -122,7 +153,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
-## [Unreleased] — Earlier Rounds (1–4)
+### Earlier rounds (1–4) — consolidated under this single [Unreleased] heading
 
 ### Testing
 

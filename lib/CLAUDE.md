@@ -20,7 +20,7 @@ Environment variables, permissions, routes, constants.
 
 ### `lib/services/`
 Business logic services.
-- `ai-langchain.ts` - LangChain map-reduce summarization
+- `ai-langchain.ts` - Hand-rolled map-reduce summarization (filename/exports kept; LangChain itself removed — no LangChain dependency)
 - `ai-spend-cap.ts` - Dollar-based daily AI spend limit ($5.00 via Redis `INCRBYFLOAT`, `enforceAiSpendCap` checks AND increments)
 - `ai-usage-logger.ts` - Per-request token/cost logging (`AiUsageLog`)
 - `ai-cost-classification.ts` - Request cost tiering (CHEAP/EXPENSIVE)
@@ -33,7 +33,7 @@ Business logic services.
 - `image-moderation.ts` - Shared image NSFW moderation for upload routes (quota + spend cap + AI check)
 - `moderation-sla.ts` - SLA metrics only — pending report counts (24h/72h buckets) + average first-response time (`getSlaMetrics`)
 - `content-safety.ts` - HTML sanitization, file validation, SSRF `isSafePublicUrl`
-- `rate-limit.ts` - Redis rate limiting with in-memory fallback (buckets: auth, api, upload, message)
+- `rate-limit.ts` - Redis rate limiting with in-memory fallback (buckets: auth, api, upload, message, newsletter, report)
 - `queue.ts` - QStash job enqueueing (`CRITICAL_JOBS = email` → 3 retries, default 1)
 - `job-dedup.ts` - Job deduplication
 - `idempotency.ts` - Idempotency keys
@@ -100,7 +100,7 @@ Background job definitions and handlers (AI job types in `config.ts` plus the `e
 ### `lib/middleware/`
 - `moderation.ts` - `requireModerator()`, `requireAdmin()`
 - `cron-auth.ts` - Cron Bearer token verification (`verifyCronAuth`, timing-safe)
-- `ai-guard-route.ts` - `guardAiRoute` (session→rate→guards→thread, SSE-aware)
+- `ai-guard-route.ts` - `guardAiRoute` (session→rate→thread access read/write→precheck→guards, SSE-aware; access runs before quota/spend)
 
 ### `lib/db/`
 - `pagination.ts` - Cursor-based pagination (uses denormalized `thread.messageCount`, not `COUNT(*)`)

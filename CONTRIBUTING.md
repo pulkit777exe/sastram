@@ -46,7 +46,7 @@ changes architecture without agreement first.
 - `BETTER_AUTH_SECRET` — Auth signing secret (min 32 chars)
 - `BETTER_AUTH_URL` — Auth base URL
 - `NEXT_PUBLIC_APP_URL` — Public app URL
-- `RESEND_API_KEY` + `RESEND_FROM` + template IDs (`RESEND_TEMPLATE_OTP`, `RESEND_TEMPLATE_INVITATION`, `RESEND_TEMPLATE_THREAD_SUMMARY`, `RESEND_TEMPLATE_PASSWORD_RESET`, `RESEND_TEMPLATE_WELCOME`) — Email delivery
+- `RESEND_API_KEY` + `RESEND_FROM` + template IDs (`RESEND_TEMPLATE_OTP`, `RESEND_TEMPLATE_INVITATION`, `RESEND_TEMPLATE_THREAD_SUMMARY`, `RESEND_TEMPLATE_WELCOME`) — Email delivery. Password-reset mail uses the OTP template; there is no separate password-reset template variable.
 
 ### Optional but Recommended
 

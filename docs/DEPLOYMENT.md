@@ -11,6 +11,10 @@ Server-only values are read at runtime. `NEXT_PUBLIC_*` values are embedded in
 the client bundle during `next build`, so they must be correct **before** the
 image is built.
 
+Vercel uses the same frozen Bun install as CI and Docker. The install skips
+dependency lifecycle scripts, including the local QStash emulator download.
+The build script runs `prisma generate` before `next build`.
+
 Docker builds accept these build args (defaults are non-secret placeholders):
 
 ```bash
@@ -56,7 +60,14 @@ See `.env.example`. The important production-only rules:
 - `QSTASH_DEV` must be `false` in production (enforced at runtime by `lib/config/env.ts`).
   `QSTASH_URL` and `QSTASH_TOKEN` must be set together, and QStash signing keys
   must also be present, or boot fails instead of accepting jobs that can never
-  be verified.
+  be verified. With **no** QStash credentials configured at all, boot succeeds
+  but production jobs are **dropped** by default (loud `logger.error` per job,
+  `{ status: 'dropped' }` in `lib/services/queue.ts`) unless
+  `ALLOW_INLINE_JOB_FALLBACK_IN_PRODUCTION=true` explicitly restores the
+  degraded inline run. `bun run check:prod` requires an explicit decision:
+  QStash credentials configured, or the flag present as `true`/`false`. Treat
+  repeated dropped/inline-fallback error logs in production as a
+  missing-configuration incident, not normal operation.
 - OAuth client IDs and secrets must be present in pairs.
 - `RESEND_*` template IDs are required.
 - Sentry runtime monitoring uses `SENTRY_DSN`/`NEXT_PUBLIC_SENTRY_DSN`. Source-map
@@ -89,9 +100,13 @@ bun run db:extensions    # idempotent pg_trgm GIN indexes
 
 On Vercel, run these from CI/a release job with `DATABASE_URL_UNPOOLED` set.
 Prisma migrations are forward-only; never edit a migration that has already
-run in production.
+run in production. In particular, apply `20261214180000_add_outbox_events`
+**before** deploying code containing the thread-creation outbox transaction
+(`modules/threads/write.ts`) or thread creation breaks — see
+`docs/MIGRATION-RUNBOOK.md` for the full order of the three unapplied
+migrations.
 
-**Local/self-hosted PostgreSQL prerequisite:** migrations (including retrieval/vector foundation) require PostgreSQL extensions to be available, notably **`pgvector`** (`vector` type/HNSW indexes) and `pg_trgm`. A stock `postgres` image may not include `pgvector`; use a pgvector-capable image/build for local/test databases that run `prisma migrate deploy`, and ensure the DB role can `CREATE EXTENSION`.
+**Local/self-hosted PostgreSQL prerequisite:** migrations (including retrieval/vector foundation) require PostgreSQL extensions to be available, notably **`pgvector`** (`vector` type/HNSW indexes) and `pg_trgm`. A stock `postgres` image may not include `pgvector`; use a pgvector-capable image/build for local/test databases that run `prisma migrate deploy`, and ensure the DB role can `CREATE EXTENSION`. Both Compose files (`docker-compose.yml`, `docker-compose.e2e.yml`) use `pgvector/pgvector:pg17`. **Version skew:** CI services still run `pgvector/pgvector:pg16` — migrations must stay compatible with PG16 unless CI is bumped deliberately.
 
 Docker Compose encodes the same order: the `migrate` service must complete
 successfully before `app` starts.
@@ -197,7 +212,7 @@ load balancer must never act on a cached healthy result.
 
 ## 4. Scheduled jobs
 
-Vercel schedules four cron paths from `vercel.json`:
+Vercel schedules five cron paths from `vercel.json`:
 
 | Job | UTC | Purpose |
 | --- | --- | --- |
@@ -205,9 +220,13 @@ Vercel schedules four cron paths from `vercel.json`:
 | `cleanup-blobs` | 04:00 | Delete orphaned uploads |
 | `promote-knowledge` | 05:00 | Promote verified high-confidence public threads |
 | `daily-digest` | 09:00 | Newsletter/digest delivery, paged with per-subscription checkpoints |
+| `relay-outbox` | every 5 minutes (`*/5 * * * *`) | Publish pending transactional-outbox rows to QStash (thread-creation DNA/score jobs; see `lib/services/outbox.ts`). Returns 500 harmlessly-but-noisily until migration `20261214180000_add_outbox_events` is applied |
 
-> **Plan constraint:** Vercel Hobby allows only one run per cron path per day.
-> All schedules in `vercel.json` are daily. `daily-digest` processes what fits in
+> **Plan constraint:** the four daily jobs above are daily, which suits
+> Vercel Hobby's one-run-per-path-per-day limit. `relay-outbox` is the
+> exception: `*/5 * * * *` needs a plan/scheduler that supports sub-daily
+> crons — on a daily-only plan, drive it from your own scheduler (below) or
+> accept delayed job publication. `daily-digest` processes what fits in
 > its 45-second budget and checkpoints each subscription; remaining pages resume
 > on the next day's run. A second run on the same day skips subscriptions already
 > attempted today.
@@ -217,7 +236,7 @@ Vercel sends this automatically when `CRON_SECRET` is configured. For another
 scheduler, make the same request yourself.
 
 `update-threads` also runs bounded retention before AI fan-out: expired Better
-Auth sessions/verifications, expired AI-search cache/history, old invitations,
+Auth sessions/verifications, expired shared AI-search cache, AI-search sessions deleted over 30 days ago, old invitations,
 and read notifications older than 90 days. Soft-deleted users/threads are
 hard-purged after 30 days.
 
@@ -238,6 +257,7 @@ jobs from host cron (or your orchestrator) with the production secret:
 0 4 * * * curl -fsS -H "Authorization: Bearer $CRON_SECRET" https://sastram.example/api/cron/cleanup-blobs
 0 5 * * * curl -fsS -H "Authorization: Bearer $CRON_SECRET" https://sastram.example/api/cron/promote-knowledge
 0 9 * * * curl -fsS -H "Authorization: Bearer $CRON_SECRET" https://sastram.example/api/cron/daily-digest
+*/5 * * * * curl -fsS -H "Authorization: Bearer $CRON_SECRET" https://sastram.example/api/cron/relay-outbox
 ```
 
 QStash delivers `/api/jobs` with an Upstash signature. `QSTASH_CURRENT_SIGNING_KEY`
@@ -274,7 +294,7 @@ without them. Rotate the signing keys together with the publish credentials.
   code.
 - Soft-deleted users and threads are purged after 30 days by the
   `update-threads` cron. The same job removes expired sessions/verifications,
-  expired AI-search cache/history, old invitations, and read notifications
+  expired shared AI-search cache, AI-search sessions deleted over 30 days ago, old invitations, and read notifications
   older than 90 days.
 - Attachment rows use `ON DELETE SET NULL`, so hard-purging a thread leaves the
   blob cleanup record intact; `cleanup-blobs` then deletes the object.

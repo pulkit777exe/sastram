@@ -14,6 +14,23 @@ Migrations included in this runbook (not a complete per-environment ledger; use 
 
 All are forward-only and idempotent (`IF NOT EXISTS`/guarded where applicable). **Never edit applied migrations.**
 
+The additive `20261210123000_add_search_public_provenance` migration must be applied before deploying the code that reads the provenance column. Existing results default to private discussion eligibility. Application of this migration has not been verified in any environment.
+
+**2026-12-14 — `20261214162356_fix_schema_drift_indexes_and_activity_check`: NOT APPLIED anywhere.** Hand-written schema-drift fix (cross-checked against an offline schema-to-schema diff): adds 7 indexes (`sessions[expiresAt]`, `verifications[expiresAt]`, `thread_invitations[expiresAt]`, `thread_relations[targetThreadId]`, `poll_votes[userId]`, `reactions[userId]`, `report_appeals[reviewedBy]`), drops 3 redundant leftmost-prefix singles (`threads[visibility]`, `claims[messageId]`, `claim_votes[claimId]`), and expands the DB-only `user_activities_type_check` CHECK to 15 values (adds `CLAIM_SET_REMATERIALIZED`; legacy values retained). Apply with `bun run db:deploy` against the intended environment only (direct/unpooled endpoint; see Pre-flight). Backward-compatible: adding indexes and widening a CHECK are safe with old or new code, and the dropped singles are covered by surviving composites/uniques with the same leading column, so this migration may land before or after the app code that pairs with it. It deliberately does not repeat the `publicSourceOnly` column owned by `20261210123000`.
+
+**2026-12-14 — `20261214180000_add_outbox_events`: NOT APPLIED anywhere.** Creates the additive `outbox_events` table (`@@map "outbox_events"`; `publishedAt IS NULL` = pending) backing the transactional outbox in `lib/services/outbox.ts` (thread-creation DNA/score jobs; relayed by `/api/cron/relay-outbox`). **Deploy-order warning: apply this migration BEFORE deploying any commit containing the thread-creation transaction in `modules/threads/write.ts`** — that code writes outbox rows inside the create transaction, so deploying it against a DB without the table breaks thread creation. Conversely, applying the migration first is safe with old code (additive table; old code never touches it). Until the migration is applied, the every-5-minutes relay cron returns 500 — harmless but noisy. Forward-only/idempotent (`CREATE TABLE/INDEX IF NOT EXISTS`).
+
+**Apply order for the three unapplied migrations:** `20261210123000_add_search_public_provenance` → `20261214162356_fix_schema_drift_indexes_and_activity_check` → `20261214180000_add_outbox_events` (all via `bun run db:deploy`; `20261210123000` before any code reading `publicSourceOnly`, `20261214180000` before any code containing the `write.ts` transaction).
+
+## Known DB-only objects (naive `migrate diff` will always flag these)
+
+These objects exist in migrated databases but are not expressible (or not fully expressible) in `prisma/schema.prisma`. A diff-based drift check must expect them; do not generate a "fix" migration that tries to remove them:
+
+- **HNSW vector indexes** (migration `20261111000000_phase3_retrieval_foundation`): `threads_embedding_hnsw_idx`, `knowledge_pages_embedding_hnsw_idx` (`USING hnsw ... vector_cosine_ops`).
+- **Partial indexes** (migration `20260712000200_phase_1_3_4_hardening_baseline`): `threads_deletedAt_idx`, `communities_deletedAt_idx` (`WHERE "deletedAt" IS NOT NULL`).
+- **pg_trgm GIN indexes** (`prisma/extensions/pg-trgm.sql`, applied by `bun run db:extensions` outside Prisma migration history; Prisma cannot express GIN opclasses): `threads_name/description/aiSummary_trgm_idx`, `messages_content_trgm_idx`, `users_name/bio_trgm_idx`.
+- **CHECK constraints** (DB-only in Prisma 7 schema): `moderation_rules_action/severity/category_check` (`20260712000200`), and `user_activities_type_check` — 14 values after `20261119000000_expand_user_activity_types`, **15 values** (`AI_SEARCH`, `APPEAL_JURY_ASSIGNED`, `APPEAL_RESOLVED`, `APPEAL_SUBMITTED`, `APPEAL_VOTE_CAST`, `CLAIM_SET_REMATERIALIZED`, `MESSAGE_DELETED`, `MESSAGE_POSTED`, `MESSAGE_UPDATED`, `REACTION_ADDED`, `REACTION_REMOVED`, `REPORT_CREATED`, `REPORT_RESOLVED`, `REPORT_STATUS_UPDATED`, `THREAD_JOINED`) once `20261214162356` is applied.
+
 ## Pre-flight
 
 - [x] Configured Neon dev DB applied (2026-12-04). Remaining envs still need apply.
@@ -44,7 +61,7 @@ If `bun run db:deploy` / `bun run db:extensions` are unavailable, run `bunx pris
 - [ ] Resolve report with outcome category; reporter sees templated outcome
 - [ ] Submit report appeal as reporter; moderator approves/reopens
 - [ ] Knowledge promotion diagnostic loads for admin
-- [ ] Public `/q/<slug>`, `/k/<slug>`, render (use seeded slugs); `/q`, `/k` roots are not pages. Public sitemap generated segments render at `/sitemap/<id>.xml`; smoke `/sitemap/static.xml`, `/sitemap/threads-0.xml`, `/sitemap/knowledge-0.xml`; `/sitemap.xml` root is not generated. Search renders for an authenticated session at `/dashboard/search` and `/dashboard/sai-search`.
+- [ ] Public `/q/<slug>`, `/k/<slug>`, render (use seeded slugs); `/q`, `/k` roots are not pages. Public sitemap generated segments render at `/sitemap/<id>.xml`; smoke `/sitemap/static.xml`, `/sitemap/threads-0.xml`, `/sitemap/knowledge-0.xml`; `/robots.txt` advertises `/sitemap-index.xml`, which lists the generated segments. Search renders for an authenticated session at `/dashboard/search` and `/dashboard/sai-search`.
 
 ## Rollback strategy
 

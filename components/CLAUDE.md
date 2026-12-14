@@ -26,7 +26,7 @@ Authentication components:
 ### `components/dashboard/`
 Dashboard-specific components:
 - Sidebar, DashboardShell
-- StatsCard, TopicCard, TopicGrid
+- TopicCard, TopicGrid
 - SettingsForm, SettingsTabs, PreferencesForm
 - NewsletterManagement
 - Account settings, AccountDangerZone
@@ -38,11 +38,10 @@ Thread-specific components:
 - CommentTree, MessageList
 - ThreadLiveWrapper (+ `thread-context.tsx`; sync hook is `hooks/thread/use-thread-sync.ts`), ThreadDetailsPanel, ThreadPageHeader
 - ThreadSummaryCard, ThreadTagsManager, TagChip
-- InlinePoll, InlinePollButton, InlineReplyBox, InlineReplyThread
+- InlinePoll, InlineReplyBox, InlineReplyThread
 - PollDisplay, PollPanel (incl. market resolve)
 - BookmarkButton, SubscribeButton, InviteFriendButton, BountyButton, ForkButton (+ `ForkRelationCard`)
 - AttachmentItem, MessageActions, EditHistory (`edit-history.tsx`), EditThreadDialog
-- AccessManagementModal
 - VerifyNowButton
 - CodeRunner (sandboxed-iframe JS/TS execution; Python placeholder-only because Pyodide cannot meet `connect-src 'none'`)
 - RenderContent, ExternalLinkPreview, ThreadListFilter
@@ -80,7 +79,7 @@ Feedback widget components
 
 ### `components/user/`
 User profile components:
-- ProfileHeader, ProfileTabs
+- ProfileHeader
 - UserStats
 - FollowButton
 
@@ -93,9 +92,11 @@ Layout components
 ### `components/ai-search/`
 AI search interface:
 - `SearchPage.tsx`, `sai-search-layout.tsx`, `SearchBox`, `SearchInputBar`, `search-composer`
-- `ChatMessageList`, `SynthesisCard`, `StreamingText`, `PhaseTracker`, `TaskSteps`, `LoadingState`
-- `ModeDropdown`, `RecommendationCard`, `ApiKeysModal`
-- `search-provider.tsx` + `use-search-conversation.ts` / `use-search-stream.ts`
+- `ChatMessageList`, `SynthesisCard`, `StreamingText`, `TaskSteps`
+- `ApiKeysModal`
+- `search-provider.tsx` + `use-search-conversation.ts`
+
+Note: the `components/deep-research/` subtree was deleted (the deep-research API route and QStash job remain; no component subtree).
 
 ### Top-level
 - `providers.tsx` - Client providers
@@ -109,4 +110,4 @@ Components use client-side rendering where needed. React hooks + `hooks/` (long 
 
 ## Testing Notes
 
-Component coverage exists in `test/` (Mocha + Testing Library): `components`, `thread-components`, `thread-details-panel`, `chat-message-list`, `overflow-menu`, `search-input-bar`, `thread-sync`, `use-now`, `view-transition`. E2E coverage in `test/e2e/` (Playwright: `smoke`, `collections`, `thread-edit`, `ux-fixes`) — run in CI's `e2e` job.
+Component coverage exists in `test/` (Mocha + Testing Library): `components`, `thread-components`, `thread-details-panel`, `chat-message-list`, `overflow-menu`, `search-input-bar`, `thread-sync`, `use-now`, `view-transition`. E2E coverage in `test/e2e/` (Playwright `.mjs` specs: `smoke`, `collections`, `thread-edit`, `ux-fixes`, `public-launch`; `global-setup.mjs` seeds fixtures) — run in CI's `e2e` job.

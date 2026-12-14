@@ -81,6 +81,7 @@ CI also enforces gitleaks secrets scan, `bun run check:docs`, DB deploy+extensio
 - [UBIQUITOUS_LANGUAGE.md](./UBIQUITOUS_LANGUAGE.md) — domain vocabulary.
 - [docs/PROJECT-STATE.md](./docs/PROJECT-STATE.md) — current-state entry point for humans/agents.
 - [docs/DEPLOYMENT.md](./docs/DEPLOYMENT.md) — release order, probes, crons, backups, rollback.
+- [docs/MIGRATION-RUNBOOK.md](./docs/MIGRATION-RUNBOOK.md) — migration safety, apply status, and known DB-only objects.
 - [ROADMAP.md](./ROADMAP.md) — what is shipped, next, and gated.
 - [CONTRIBUTING.md](./CONTRIBUTING.md) — setup and good first issues.
 - [SECURITY.md](./SECURITY.md) — reporting and disclosure policy.

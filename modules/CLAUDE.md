@@ -13,6 +13,7 @@ Domain modules implementing business logic, organized by feature (one directory 
 - `modules/users/` - User CRUD, profiles, account actions (`actions.ts`, `account-actions.ts`)
 - `modules/threads/` - Thread CRUD, slug routing, relations, confidence decay (flat: `list.ts` queries, `read.ts` SQL read models, `write.ts` mutations, `relations.ts` relation graph, `mutations.ts` domain ops, `service.ts` DTOs)
 - `modules/messages/` - Messages with tree threading (post, edit, delete, mentions, AI inline, moderation processor; `side-effects.ts` / `infra-effects.ts` seams)
+- `modules/claims/` - Claim/ClaimVote/ClaimSet trust loop (`service.ts` builds claim rows from AI-search evidence, `status.ts` derives vote status, `actions.ts` voting/rematerialization)
 - `modules/search/` - Full-text thread/message/user search (visibility- and privacy-filtered)
 - `modules/ai-search/` - AI search: source registry (`source-registry.ts`, `adapters.ts`), reciprocal-rank fusion, cache, citations, query warming, LLM, synthesis, legacy search providers
 - `modules/ai-reply/` - @sai inline reply service

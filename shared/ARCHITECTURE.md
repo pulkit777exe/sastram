@@ -30,7 +30,7 @@ Core moat capabilities (deep research and challenge mode remain user-gated where
 | Auth | Better Auth (email + password, email OTP, Google/GitHub OAuth) |
 | Queue | Upstash QStash (webhook to `/api/jobs`) |
 | Cache / Rate Limit | Upstash Redis (REST) |
-| AI | Google Gemini (Flash + Pro), OpenAI GPT |
+| AI | Google Gemini (env-configured Flash/Pro/Lite/Search model names), OpenAI GPT |
 | AI Search | Sastram + Exa + Tavily + free public APIs (Hacker News, Stack Exchange, GitHub, arXiv, Wikipedia, Wikidata), behind `modules/ai-search/adapters.ts` |
 | File Storage | Vercel Blob |
 | Email | Resend |
@@ -60,7 +60,7 @@ Browser Client
 └── SSE → AI reply streaming (/api/threads/[threadId]/ai-reply/stream)
 ```
 
-Vercel runs the App Router serverless. `server.ts` is only for self-hosted/Docker standalone (`bun dev:server` / `bun start:server`). There is no WebSocket layer; real-time is SSE-only for AI streaming, and all other updates use client polling.
+Vercel runs the App Router serverless. The repo-root `server.ts` is a self-hosted custom server only (`bun dev:server` / `bun run start:server`); the Docker standalone image instead runs the generated `.next/standalone/server.js` (`node server.js` in the Dockerfile), not repo `server.ts`. There is no WebSocket layer; real-time is SSE-only for AI streaming, and all other updates use client polling.
 
 ---
 
@@ -157,8 +157,9 @@ sastram/
 │       └── cron/
 │           ├── update-threads/           # Daily AI metadata refresh
 │           ├── daily-digest/             # Email digest trigger
-│           └── cleanup-blobs/            # Blob cleanup
-│           └── promote-knowledge/        # KnowledgePage auto-promote
+│           ├── cleanup-blobs/            # Blob cleanup
+│           ├── promote-knowledge/        # KnowledgePage auto-promote
+│           └── relay-outbox/             # Publish pending outbox rows to QStash (every 5 min)
 │
  ├── modules/                              # Domain logic (flat modules)
 │   ├── auth/                             # Session management, OAuth
@@ -166,6 +167,7 @@ sastram/
 │   ├── threads/                          # Thread CRUD, slug routing, relations, confidence decay
 │   ├── messages/                         # Post, edit, pin, delete, mentions, AI inline
 │   ├── ai-search/                        # Exa + Tavily + Gemini pipeline, caching, query warming
+│   ├── claims/                           # Claim/ClaimVote/ClaimSet trust loop (evidence materialization, vote status)
 │   ├── collections/                     # Workspace collections (handler+policy+schemas+metadata)
 │   ├── bounties/                         # Thread bounties (amount, isClaimed)
 │   ├── moderation/                       # Regex rules, content filtering, AI inline moderation
@@ -222,12 +224,13 @@ sastram/
 │   │   ├── thread-dna.ts                 # ThreadDNA Zod schema
 │   │   └── user-preferences.ts           # User preference schema
 │   ├── services/
-│   │   ├── ai-langchain.ts               # LangChain map-reduce summarization
+│   │   ├── ai-langchain.ts               # Hand-rolled map-reduce summarization (filename/exports kept; LangChain removed)
 │   │   ├── ai-spend-cap.ts               # Dollar-based daily AI spend limit
 │   │   ├── ai-usage-logger.ts            # Per-request token/cost logging
 │   │   ├── ai-cost-classification.ts     # Request cost tiering (CHEAP/EXPENSIVE)
 │   │   ├── ai-sentinel.ts                # AI-not-configured guard
-│   │   ├── daily-quota.ts                # consumeQuota(kind) factory + QUOTAS table
+│   │   ├── daily-quota.ts                # consumeQuota(kind) factory + QUOTAS table + refundDailyQuota
+│   │   ├── outbox.ts                     # Transactional outbox: enqueueOutbox + relayPendingOutbox
 │   │   ├── auth.ts                       # Better Auth configuration
 │   │   ├── auth-client.ts                # Client-side auth helpers
 │   │   ├── email.ts                      # Resend email sending
@@ -247,7 +250,7 @@ sastram/
 │   ├── middleware/
 │   │   ├── moderation.ts                 # requireModerator(), requireAdmin()
 │   │   ├── cron-auth.ts                  # Cron Bearer token verification
-│   │   └── ai-guard-route.ts            # guardAiRoute (session→rate→guards→thread)
+│   │   └── ai-guard-route.ts            # guardAiRoute (session→rate→thread access→precheck→guards, SSE-aware)
 │   ├── types/
 │   │   └── index.ts                      # Shared client-side types
 │   ├── utils/
@@ -284,7 +287,7 @@ sastram/
 │   ├── thread/                           # comment-tree, message-list, poll-*, etc.
 │   │   └── code-runner.tsx               # Sandboxed-iframe JS runner (opaque origin, 3s timeout); Python placeholder
 │   ├── chat/                             # post-message-form, mention-suggest
-│   ├── dashboard/                        # sidebar, settings-form, stats-card, etc.
+│   ├── dashboard/                        # sidebar, settings-form, etc. (stats-card deleted)
 │   ├── panels/                           # ThreadResolutionCard (verified+decay+effectiveScore), RelatedThreadsCard, ParticipantsCard
 │   ├── notifications/                    # notification-list (icon+description+CTA empty state)
 │   ├── landing/                          # LandingPage
@@ -308,7 +311,7 @@ sastram/
 
 ## Data Model
 
-Prisma models are defined in `prisma/schema.prisma`. Minimal claim-level trust loop (no schema changes in this slice beyond existing Phase 3 models): `AiSearchResult.evidence` persists synthesis claim-source mappings, and `Claim`/`ClaimVote` rows attach verifiable claims to a verification thread's initial `Message` (status derived from votes). Owners can explicitly regenerate AI search answers (`forceRefresh` on forum search) bypassing read-through cache and appending a fresh result to the same owned session (latest read); forced session regenerations do not populate shared query cache, and regeneration does not edit/propagate to existing materialized claims while disputed/contested claims show derived “needs correction/review” signaling in thread claim UI. Topic-scoped credibility is derived/read-only and on-demand (request-cached per render context plus short in-process TTL cache) on dashboard tag pages from existing visible thread/claim signals (heuristic, not user expertise). Claim-driven promotion/public `/k` eligibility blocks disputed/contested claims on non-deleted messages, with read-time guards plus targeted best-effort per-thread reconciliation on claim-relevant changes and cron/global reconciliation. Public claim reads expose only safe source fields (internal Sastram sources redacted). Basic in-app new-account write limits fail closed when account-age checks are unavailable (best-effort hardening; not absolute security).
+Prisma models are defined in `prisma/schema.prisma`. Minimal claim-level trust loop (no schema changes in this slice beyond existing Phase 3 models): `AiSearchResult.evidence` persists synthesis claim-source mappings, and `Claim`/`ClaimVote` rows attach verifiable claims to a verification thread's initial `Message` (status derived from votes). Owners can explicitly regenerate AI search answers (`forceRefresh` on forum search) appending a fresh result and superseding the previous result in one transaction on the owned session; regeneration does not edit/propagate to existing materialized claims while disputed/contested claims show derived “needs correction/review” signaling in thread claim UI. Topic-scoped credibility is derived/read-only and on-demand (request-cached per render context plus short in-process TTL cache) on dashboard tag pages from existing visible thread/claim signals (heuristic, not user expertise). Claim-driven promotion/public `/k` eligibility blocks disputed/contested claims on non-deleted messages, with read-time guards plus targeted best-effort per-thread reconciliation on claim-relevant changes and cron/global reconciliation. Public claim reads expose only safe source fields (internal Sastram sources redacted). Basic in-app new-account write limits fail closed when account-age checks are unavailable (best-effort hardening; not absolute security).
 
 ### Core Content
 
@@ -319,7 +322,7 @@ Prisma models are defined in `prisma/schema.prisma`. Minimal claim-level trust l
 | Message | Thread messages | `parentId` (tree), `depth` (0-4), `isAiResponse`, `isEdited`, `isPinned`, `likeCount`, `replyCount`, nullable `senderId`, `factCheckStatus` (`FactCheckStatus` enum), `deletedAt` |
 | MessageEdit | Edit history | Content snapshot per edit |
 | MessageMention | @mentions | `messageId`, `userId` |
-| Attachment | File attachments | Typed (IMAGE/GIF/VIDEO/FILE) via `AttachmentType` enum |
+| Attachment | File attachments | Typed (IMAGE/GIF/VIDEO/FILE/PDF) via `AttachmentType` enum; PDF uploads map to `PDF` |
 | Reaction | Emoji reactions | Unique on `[messageId, userId, emoji]` |
 
 ### Access Control
@@ -337,7 +340,7 @@ Prisma models are defined in `prisma/schema.prisma`. Minimal claim-level trust l
 
 | Model | Purpose |
 |-------|---------|
-| Poll / PollVote | Thread polls with voting, `isMarket` prediction market, `resolvedOptionIndex` |
+| Poll / PollVote | Polls with voting, `isMarket` prediction market, `resolvedOptionIndex`. Message-level polls (`Poll.messageId` unique, set) exist alongside legacy thread-level polls (`messageId` null) |
 | Bounty | Thread bounties (`amount`, `isClaimed`) |
 | UserBookmark | Saved threads |
 | ReadReceipt | Per-thread read tracking |
@@ -364,6 +367,7 @@ Prisma models are defined in `prisma/schema.prisma`. Minimal claim-level trust l
 | ThreadRelation | Semantic similarity between threads (0.0–1.0 cosine), derived from embedding kNN where available |
 | KnowledgePage | One-to-one synthesized public page for an eligible verified thread (versioned content) |
 | Feedback | User feedback (BUG/SUGGESTION/OTHER) |
+| OutboxEvent | Transactional outbox rows (`outbox_events`); pending until relayed to QStash (`publishedAt` null = pending, `attempts`/`lastError` for retries) |
 
 `Thread` and `KnowledgePage` also carry nullable 768-dimension pgvector columns
 (`embedding`) plus the model identifier (`embeddingModel`) for hybrid search and
@@ -378,7 +382,8 @@ Domain modules live under `modules/` (flat, one directory per feature). Each fol
 ```
 modules/{feature}/
 ├── actions.ts      — Server Actions (called from UI).
-│                     Always returns: { data, error, ok, errorCode }
+│                     Always returns: { data, error, ok, errorCode } (+ optional
+│                     fieldErrors: Record<string,string[]> for validation failures)
 │                     Never throws. Always wraps in try/catch.
 ├── repository.ts   — DB queries via Prisma. Typed returns, never `any`.
 ├── service.ts      — Business logic, AI calls, orchestration (optional)
@@ -387,6 +392,8 @@ modules/{feature}/
 ├── index.ts        — Public exports (optional)
 └── ...             — Module-specific files
 ```
+
+Validation failures additionally carry `fieldErrors` (`lib/utils/server-action.ts`): dotted Zod paths mapped to messages, root errors under `_root`; the legacy top-level `error` string is preserved. Converted forms (create-thread, settings profile, account cards/danger-zone, feedback) render these inline per-field; other forms still surface errors via toast (inventory in `docs/DOC-MISMATCHES.md`).
 
 ### Module Categories
 
@@ -420,7 +427,7 @@ modules/{feature}/
 
 **Visibility rule (private/restricted threads):** creator OR accepted `ThreadInvitation` OR global MODERATOR/ADMIN. Public threads are readable by anyone; writes still require a session.
 
-**Moderation/report role boundaries:** **My Reports** is reporter-owned. Report review queue, report context, and report resolution require **MODERATOR+ADMIN**. Moderation rules/config, admin health, and SLA require **ADMIN** only. The admin dashboard UI is currently **ADMIN** only unless moderator UI is added.
+**Moderation/report role boundaries:** **My Reports** is reporter-owned. Report review queue, report context, and report resolution require **MODERATOR+ADMIN**. Moderation rules/config writes, admin health, and SLA require **ADMIN** only (rules `GET` is moderator-readable; writes are admin). Moderator pages exist: the admin reports/moderation/appeals pages gate via `assertCanModerate` (MODERATOR+ADMIN); the admin dashboard home and tags pages gate via `assertAdmin` (ADMIN only).
 
 ```typescript
 // Correct pattern (every action/route):
@@ -459,7 +466,7 @@ await requireWriteOrThrow(threadId, session.user.id, session.user.role);
 - `/api/threads/[threadId]/fork` — Unified thread fork (kind, carry-over snapshot, visibility constraints, lineage) + fork list
 - `/api/threads/[threadId]/fork/tree` — Access-filtered fork lineage tree for graph view
 - `/api/messages` — Message CRUD
-- `/api/search` — Local full-text search (tokenized, typo-tolerant, ranked); user results are limited to self, PUBLIC profiles, and followed FOLLOWERS_ONLY profiles
+- `/api/search` — Local full-text search (tokenized, typo-tolerant, ranked); user results are limited to self, PUBLIC profiles, and followed FOLLOWERS_ONLY profiles. Thread totals come from lex + vec − overlap COUNT queries reusing the shared leg SQL (`hasMore` derived from the total; COUNT failure falls back to the window-union total); messages/users fetch up to a 5000-candidate cap (`SEARCH_CANDIDATE_CAP`) and report pre-slice totals. The COUNT SQL is not yet executed against a live DB locally (DB-gated tests skip).
 - `/api/bounties` — Bounty create/list
 - `/api/bounties/claim` — Claim unclaimed bounties (thread creator only)
 - `/api/polls/[pollId]/resolve` — Market poll resolve
@@ -485,6 +492,7 @@ await requireWriteOrThrow(threadId, session.user.id, session.user.role);
 - `/api/cron/daily-digest` — Email digest trigger
 - `/api/cron/cleanup-blobs` — Blob cleanup (paginated 50×20 batches)
 - `/api/cron/promote-knowledge` — KnowledgePage auto-promote/demote (claim-aware eligibility, cron-convergent)
+- `/api/cron/relay-outbox` — Relay pending transactional-outbox rows to QStash (every 5 minutes; `verifyCronAuth`, `maxDuration` 60)
 
 ### Admin / Moderation
 - `/api/admin/health` — Admin health check
@@ -513,12 +521,16 @@ await requireWriteOrThrow(threadId, session.user.id, session.user.role);
 | Method | Purpose | Provider |
 |--------|---------|----------|
 | `generateSummary()` | Quick content summary | Gemini Flash |
-| `generateThreadSummary()` | Thread-level summary (LangChain map-reduce) | Gemini Flash |
+| `generateThreadSummary()` | Thread-level summary (hand-rolled map-reduce in `lib/services/ai-langchain.ts`; LangChain itself removed, filename/exports kept) | Gemini Flash |
 | `generateThreadDNA()` | Metadata analysis (questionType, expertiseLevel, topics) | Gemini Flash |
 | `calculateResolutionScore()` | 0–100 resolution score (freshness/confidence decays separately) | Gemini Flash |
 | `detectConflicts()` | Contradiction detection | Gemini Flash |
 | `generateDailyDigest()` | HTML email digest | Gemini Pro |
 | `generateStreamingResponse()` | Real-time token streaming | Gemini Flash / OpenAI |
+| `classifyToxicity()` | Toxicity score for the moderation pipeline; unparseable/failed output returns the 0.7 review-equivalent sentinel (`TOXICITY_PARSE_FAILURE_SCORE`, incl. NoOp) | Gemini / OpenAI / NoOp |
+| `moderateImageContent()` | Image NSFW classification (SAFE/NSFW/UNKNOWN) for the upload path | Gemini / OpenAI / NoOp |
+
+Gemini structured-output calls (DNA, resolution score, conflicts, toxicity, image moderation) pass a `responseSchema` so responses arrive as constrained JSON. The OpenAI provider likewise uses strict `json_schema` structured output (`response_format`) for DNA, resolution score, conflict detection, and toxicity; OpenAI image moderation stays plain because the Moderations API has a fixed output shape, and summary/digest/streaming are plain text by design on both providers. AI-search pipeline stages use the Lite/Search models (`GEMINI_LITE_MODEL` for classify/cross-reference, `GEMINI_SEARCH_MODEL` for synthesis), not Flash/Pro.
 
 **Robustness patterns:**
 - `withRetry(fn, 3, 300)` — Exponential backoff on all external calls
@@ -529,12 +541,13 @@ await requireWriteOrThrow(threadId, session.user.id, session.user.role);
 
 ### AI Guard (`lib/ai/guard.ts` + `lib/middleware/ai-guard-route.ts`)
 
-Single guarded-execution seam for all AI routes, workers, and crons — fixed order:
+Single guarded-execution seam for all AI routes, workers, and crons — fixed order in the route adapter (`guardAiRoute`):
 1. Authentication (`requireSessionOrThrow`; route adapter also does per-scope rate limiting)
-2. Per-user daily quota (`consumeQuota(kind)`)
-3. Global spend cap (`enforceAiSpendCap`, routes consume; workers skip via `alreadyBilled`)
-4. Cost gate (`evaluateAiCostGate`)
-5. Thread access (optional, via `requireReadOrThrow`)
+2. Thread access (optional, via `requireReadOrThrow` by default, or `requireWriteOrThrow` when the route passes `access: 'write'`) — runs **before** quota/spend, so a missing/forbidden/banned thread costs no quota and its 404/403 survives the guard. `access: 'write'` is used by thread-dna, resolution-score, thread-summary, challenge, and ai-reply/stream (handlers that mutate thread/AI state)
+3. Optional route `precheck` eligibility/validation (also before quota/spend)
+4. Per-user daily quota (`consumeQuota(kind)`)
+5. Global spend cap (`enforceAiSpendCap`, routes consume; workers skip via `alreadyBilled`)
+6. Cost gate (`evaluateAiCostGate`)
 
 Guard failures preserve `AppError` statuses (404 stays 404, 403 stays 403, 400 stays 400) in both JSON and SSE variants; unexpected errors fail closed as 500. The forum-search SSE route adds its own ~25s deadline (`AI_SEARCH_DEADLINE_MS`) below the route's 30s `maxDuration`, aborting remaining paid phases on client disconnect too.
 
@@ -545,7 +558,7 @@ Pipeline stages (parallel where noted):
 ```
 User query → POST /api/ai/forum-search
 │
-├─ Classify (Gemini Flash)
+├─ Classify (Gemini Lite model)
 │  → type: factual | opinion | technical | comparison
 │  → suggested sources, search terms, controversy signal
 │
@@ -556,20 +569,32 @@ User query → POST /api/ai/forum-search
 │    (enabled per mode/query type)
 │  → canonical-URL dedupe + reciprocal-rank fusion (k=60)
 │
-├─ Cross-reference + conflict detection (Gemini Flash)
+├─ Cross-reference + conflict detection (Gemini Lite model)
 │  → tier/confidence/freshness, isOutdated flag, contradiction prompt
 │
-├─ Synthesis (Gemini Pro)
+├─ Synthesis (Gemini Search model)
 │  → numbered inline citations; confidence score; honest evidence gap
 │  → follow-up questions in Pro/Deep modes
 │
-└─ Cache (Redis, TTL by query type: technical/factual 6h, otherwise 1h)
+└─ Save an owned result before emitting its session and result IDs
+   → verification targets the displayed result ID
+   → if persistence fails, the answer remains visible with an unsaved status
 ```
 
 The source list is illustrative; `modules/ai-search/adapters.ts` is the current
 registry. Quick/Pro/Deep modes control which sources run and the synthesis
 budget. All fetched content is treated as hostile and kept behind
-prompt-boundary delimiters.
+prompt-boundary delimiters. Interactive search bypasses the legacy shared query
+cache. The background query store uses a versioned namespace scoped to the
+system account. Cache expiry applies only to that account's results. User-owned
+results remain with their history until the session is purged. Follow-ups shown in
+the active conversation remain ephemeral.
+
+Public Sai verification and discussions require a saved answer with server-recorded
+public provenance. Synthesis that used an internal Sastram source or conversation
+history can be copied to a private thread. Legacy results start without public
+provenance. Human verification uses the displayed Thread revision, and changes to
+the summary, score, or active ClaimSet require fresh approval.
 
 ### @sai Inline Response Flow
 
@@ -595,24 +620,29 @@ User posts "@sai How do I fix X?"
 
 ### QStash Jobs (`lib/queue/config.ts` + `lib/queue/registry.ts`)
 
-Handlers are registered in the `jobHandlers` map (`lib/queue/registry.ts`); `runJobInline` (`lib/services/queue.ts`) executes them inline when QStash is unconfigured or `QSTASH_DEV=true`. Jobs retry 1x (3x for `email`); the free-tier daily publish cap (450) drops non-critical jobs but never `email`.
+Handlers are registered in the `jobHandlers` map (`lib/queue/registry.ts`); `runJobInline` (`lib/services/queue.ts`) executes them inline when QStash is unconfigured or `QSTASH_DEV=true`. Jobs retry 1x (3x for `email`); the free-tier daily publish cap (450) drops non-critical jobs but never `email`. Publish calls carry a stable business-key dedup id (QStash 10-minute window; no stable id → no dedup id), the daily publish counter fails closed when Redis is configured but unreachable, and `/api/jobs` Zod-validates each job payload before dispatch. With no QStash credentials configured, production jobs are **dropped** (loud per-job error log, `{ status: 'dropped', ok: false }`) unless `ALLOW_INLINE_JOB_FALLBACK_IN_PRODUCTION=true` explicitly restores the degraded inline run (`lib/services/queue.ts`; default `false`; half-configured signing keys still fail boot in `lib/config/env.ts`).
 
 | Job Type | Trigger | Handler | Stores Result In |
 |----------|---------|---------|-----------------|
-| `generate-thread-summary` | 50+ messages or manual | `handleThreadSummaryJob` | `Thread.aiSummary` |
-| `generate-thread-dna` | 3rd message posted | `handleThreadDnaJob` | `Thread.threadDna` |
-| `calculate-resolution-score` | 5+ messages or daily cron | `handleResolutionScoreJob` | `Thread.resolutionScore` |
-| `detect-conflicts` | New message arrives / challenge route | `handleConflictDetectionJob` | `Thread.isOutdated` + Notification |
+| `generate-thread-summary` | Manual only (`POST /api/ai/thread-summary`, ≥20 messages eligibility precheck) | `handleThreadSummaryJob` | `Thread.aiSummary` |
+| `generate-thread-dna` | Thread creation (transactional outbox, relayed) + daily `update-threads` cron | `handleThreadDnaJob` | `Thread.threadDna` |
+| `calculate-resolution-score` | Thread creation (transactional outbox, relayed) + daily `update-threads` cron + challenge route | `handleResolutionScoreJob` | `Thread.resolutionScore` |
+| `detect-conflicts` | Challenge route + daily `update-threads` cron only (never on message post) | `handleConflictDetectionJob` | `Thread.isOutdated` + Notification |
 | `generate-deep-research` | User-initiated async research | `handleDeepResearchJob` | `Notification` (AI_INSIGHT) + DB persist |
 | `generate-daily-digest` | Daily cron | `handleDailyDigestJob` | Email via Resend |
 | `send-ai-insight-notifications` | Score change / conflict | `handleAIInsightNotificationsJob` | Notification table |
 | `generate-ai-inline` | @sai mention (fallback path) | `handleAIInlineJob` | Message (streamed via SSE) |
 | `staleness-check` | Daily cron | `handleStalenessCheckJob` | `Thread.isOutdated` flag |
+| `generate-embeddings-backfill` | Daily `update-threads` cron (bounded batches under the spend cap) | embeddings worker | `Thread`/`KnowledgePage` `embedding` + `embeddingModel` |
 | `email` | OTP / invitation / digest sends | `handleEmailJob` | Resend |
 
 **Common patterns in workers:**
 - `runGuardedWorker()` pre-checks spend+gate and returns `{ ok: false, skipped: true }` instead of throwing (prevents QStash retry amplification)
 - All job payloads validated at boundary (untrusted JSON from QStash)
+
+### Transactional Outbox (`lib/services/outbox.ts`)
+
+`enqueueOutbox(tx, jobType, payload)` writes an `OutboxEvent` row inside the caller's Prisma transaction; `relayPendingOutbox` (driven by `GET /api/cron/relay-outbox` every 5 minutes) publishes pending rows via `enqueueJob` and stamps `publishedAt`, tracking `attempts` (skipped at `maxAttempts=10`) and a truncated `lastError`. **Currently integrated only for thread creation**: `createThread` (`modules/threads/write.ts`) writes the DNA + resolution-score rows atomically with the thread (payloads identical to the former post-commit enqueues; `enqueueInitialAiJobs` is now a documented no-op). **The message `@sai` path is not integrated** — it still enqueues directly and consumes quota pre-enqueue in `modules/messages/ai-inline.ts` (moving it needs an owner decision on where quota/spend bill; see `docs/DOC-MISMATCHES.md`). The outbox table's migration (`20261214180000_add_outbox_events`) must be applied before deploying the thread-creation transaction code (see `docs/MIGRATION-RUNBOOK.md`).
 
 ### Vercel Cron Jobs
 
@@ -622,8 +652,11 @@ Handlers are registered in the `jobHandlers` map (`lib/queue/registry.ts`); `run
 | `/api/cron/daily-digest` | Daily 09:00 UTC | Process subscriptions by frequency, resolve current access from one bounded thread snapshot per page (exact per-recipient check), generate AI summaries, send via Resend. Checkpointed (`lastAttemptedAt`) and paged (100 subscriptions, 45s budget); remaining pages resume on the next day's run. Hobby-compatible single daily run. |
 | `/api/cron/cleanup-blobs` | Daily 04:00 UTC | Find attachments from soft-deleted messages, delete Vercel Blob, delete DB records |
 | `/api/cron/promote-knowledge` | Daily 05:00 UTC | Promote PUBLIC, verified, non-outdated `Thread.resolutionScore > 85` rows with a real `aiSummary` and no disputed/contested claims on non-deleted messages into `KnowledgePage`; demote/unpublish pages whose thread no longer qualifies (best-effort, never throws, cron-convergent) |
+| `/api/cron/relay-outbox` | Every 5 minutes (`*/5 * * * *`) | Publish pending transactional-outbox rows to QStash (oldest first, limit 25/run, `maxDuration` 60); rows that fail stay pending with incremented `attempts`/`lastError` |
 
 **Security:** All cron endpoints use `verifyCronAuth()` with timing-safe Bearer token comparison (`crypto.timingSafeEqual`).
+
+`vercel.json` also caps every `app/api/**/*.ts` function at `maxDuration` 60 (the relay route declares its own 60).
 
 ---
 
@@ -640,20 +673,20 @@ This is a serverless, forum-style platform. There are no persistent WebSocket co
 ## Security
 
 ### Authentication
-- Better Auth with email + password, email OTP, and OAuth (Google, GitHub)
-- Session cookie: `better-auth.session_token`
+- Better Auth with email + password, email OTP, and OAuth (Google, GitHub). When Upstash Redis is configured, sessions/verifications use it as Better Auth `SecondaryStorage` (DB rows still stored) and Better Auth rate limiting uses `secondary-storage`; the `@better-auth/infra` `dash`/`sentinel` plugins load only when `BETTER_AUTH_API_KEY` is set. App-owned OTP routes add per-email rate limits on top of the per-IP checks
+- Session cookie: `better-auth.session_token`, `__Secure-`-prefixed only when secure cookies are on — `useSecureCookies` follows the `NEXT_PUBLIC_APP_URL` scheme (HTTPS → `__Secure-` prefix; plain-HTTP localhost → no prefix, so local Compose login works)
 - CRON_SECRET: Bearer token with min 32 characters
 
 ### Input Validation
 - Zod validation at every boundary (env, API, actions, AI)
 - Content sanitization via `sanitize-html` (XSS prevention)
 - Prompt injection protection via `sanitizeSearchQuery()` and `prompt-boundary.ts`
-- File upload: size limits (`MAX_FILE_UPLOAD_MB`, default 10MB), MIME sniff + type whitelist, thread write-access check
+- File upload: hardcoded per-file limit (`FILE_LIMITS` in `lib/config/constants.ts` — 4.5MB, the Vercel Blob free-tier cap; 5MB total multipart cap), MIME sniff + type whitelist, thread write-access check
 
 ### Rate Limiting
 - Upstash Redis with sliding window
 - In-memory fallback when Redis unavailable
-- Buckets: auth(5/15min), api(100/min), upload(10/hr), message(20/min)
+- Buckets: auth(5/15min), api(100/min), upload(10/hr), message(20/min), newsletter(3/day), report(5/15min)
 
 ### Security Headers (`proxy.ts`)
 - `Content-Security-Policy` — per-request nonce-based; Report-Only in dev, **enforced in production** unless `CSP_REPORT_ONLY=true` (`proxy.ts`). Includes `frame-src 'self'` for the code-runner iframe.
@@ -668,7 +701,7 @@ This is a serverless, forum-style platform. There are no persistent WebSocket co
 - `AppError` with `code`, `statusCode`, user-facing `message`
 - `handleError()` sanitizes unexpected errors (never leaks DB strings to client)
 - `prismaErrorMessage()` converts Prisma codes to user-friendly messages
-- `scrub()` in logger masks emails, bearer tokens, secrets
+- `scrub()` in logger masks emails, bearer tokens, secrets, and serializes `Error` values (name/message/stack/cause, redacted — they are non-enumerable and would otherwise vanish); a Pino swap remains deferred for format stability
 
 ---
 
@@ -688,6 +721,8 @@ One Redis client (Upstash REST over HTTP, serverless-safe):
 
 **TTL strategy:** All daily quotas/spend caps use `getSecondsUntilUtcMidnight()` for TTL, resetting on UTC day boundary rather than 24h after first use.
 
+**Quota refunds:** `refundDailyQuota` (`lib/services/daily-quota.ts`) decrements a consumed daily counter floored at 0 (Lua `DECRBY` + floor correction, TTL-preserving) and never throws; error policies mirror `consumeQuota`. Wired into the `@sai` inline path (`modules/messages/ai-inline.ts`) on both enqueue-failure paths. Known loss: Redis dropping between consume and refund drops the refund (logged).
+
 ---
 
 ## Testing
@@ -702,27 +737,31 @@ One Redis client (Upstash REST over HTTP, serverless-safe):
 | Rate limiting / queue | `rate-limit`, `redis-upstash`, `queue-enqueue`, `jobs-route-retry`, `cron-spend-caps` |
 | Actions / search | `actions`, `bookmarks.action`, `search-fts`, `similarity-check-quota` |
 | Guards / seams | `guard`, `exactly-once`, `thread-access`, `collections-handler`, `collections-cache`, `collections-metadata`, `notifications-dispatcher`, `pagination-integration` |
-| Components / hooks | `components`, `thread-components`, `thread-details-panel`, `chat-message-list`, `overflow-menu`, `search-input-bar`, `thread-sync`, `use-now`, `view-transition`, `use-search-stream` |
+| Components / hooks | `components`, `thread-components`, `thread-details-panel`, `chat-message-list`, `overflow-menu`, `search-input-bar`, `thread-sync`, `use-now`, `view-transition`, `use-search-conversation` |
 | Utilities | `utils`, `errors`, `retry`, `slug`, `logger`, `api-response`, `proxy-csp` |
 | Other | `draft-autosave`, `email-template`, `appeals-jury`, `appeals-repository`, `reactions-toggle`, `thread-ai-inline-status`, `thread-merge-messages`, `thread-routes` |
 
 **Patterns:** Sinon stubs for Prisma/Redis/AI, injected fakes (`test/support/fake-prisma.ts`, `createFakeThreadAccessStore`, `setGuardDepsForTests`), `resetRateLimiters()` for isolation.
 
+**Lint-enforced a11y:** `eslint-plugin-jsx-a11y` recommended rules run at `error` (plus `anchor-ambiguous-text`, `control-has-associated-label`, `no-aria-hidden-on-focusable`, `lang`, `react/button-has-type`); `prefer-tag-over-role` (21) and `no-onchange` (1) remain warnings as redesign debt. A Vitest spike (temp dir only: 20/20 converted tests passed on Bun, v8 coverage works, jsdom pinned 29.x) concluded conditional-GO for a pilot gated on an owner AGENTS.md amendment + CI runtime decision — **Vitest is not adopted**; Mocha remains the runner (see `docs/DOC-MISMATCHES.md`).
+
 ### E2E Tests (Playwright, `test/e2e/`) — run in CI
-- `smoke.spec.ts` — Auth + thread creation + reply + AI search smoke
-- `collections.spec.ts` — Workspace collections flow
-- `thread-edit.spec.ts` — Thread/message edit, tags, reactions, AI status polling
-- `ux-fixes.spec.ts` — Regression coverage for UX fixes
-- `global-setup.ts` — Deterministic fixtures (pins `DATABASE_URL` to test DB, seeds the fixture thread + test user, signs in, warms the first routes)
+- `smoke.spec.mjs` — Auth + thread creation + reply + AI search smoke
+- `collections.spec.mjs` — Workspace collections flow
+- `thread-edit.spec.mjs` — Thread/message edit, tags, reactions, AI status polling
+- `ux-fixes.spec.mjs` — Regression coverage for UX fixes
+- `public-launch.spec.mjs` — Public launch surface coverage
+- `global-setup.mjs` — Deterministic fixtures (pins `DATABASE_URL` to test DB, seeds the fixture thread + test user, signs in, warms the first routes)
+- Axe checks (`@axe-core/playwright`, wcag2a/wcag2aa) are embedded in `smoke.spec.mjs` and `public-launch.spec.mjs`; `color-contrast` is explicitly excluded pending a design-token audit. **Not yet executed** — the first CI e2e run is their real test.
 
 ### CI (GitHub Actions)
-Five jobs: `secrets` (gitleaks), `audit` (`bun run audit:gate`), `check` (PostgreSQL 16 service): `bun install` → `bun run db:deploy` → `bun run db:extensions` → `typecheck` → `lint` → `build` → `bun run test` (Mocha), `docker` (image build), and `e2e` (PostgreSQL 16 service): `db:deploy` → `db:extensions` → Chromium → `bun run test:e2e` against a Playwright-managed `bun run dev:next` (`E2E_MANAGE_SERVER`, `E2E_SERVER_COMMAND`). `format:check` is not run in CI.
+Five jobs: `secrets` (gitleaks), `audit` (`bun run audit:gate`), `check` (PostgreSQL 16 service): `bun install` → `bun run db:deploy` → `bun run db:extensions` → `typecheck` → `lint` → `build` → `bun run test` (Mocha), `docker` (image build), and `e2e` (PostgreSQL 16 service): `db:deploy` → `db:extensions` → Chromium → `bun run test:e2e` against a Playwright-managed `bun run dev:next` (`E2E_MANAGE_SERVER`, `E2E_SERVER_COMMAND`). `format:check` is not run in CI. Note the version skew: CI services still run pgvector PG16 while Docker Compose runs `pgvector/pgvector:pg17` (see `docs/DEPLOYMENT.md`).
 
 ---
 
 ## Deployment
 
-- **Host:** Vercel (serverless) by default; Docker standalone via `server.ts` for self-hosting
+- **Host:** Vercel (serverless) by default; Docker standalone runs the generated `.next/standalone/server.js` (`node server.js`), while repo `server.ts` is the separate self-hosted custom server (`bun run start:server`)
 - **Database:** Neon PostgreSQL (serverless, connection pooling via `pgbouncer=true`). `lib/infrastructure/prisma.ts` selects `PrismaNeon` for `neon.tech`/`-pooler` hosts and `PrismaPg` otherwise, so local Docker Compose uses the standard `pg` adapter.
 - **Redis:** Upstash (serverless)
 - **Storage:** Vercel Blob
@@ -765,7 +804,7 @@ Validated by `lib/config/env.ts` (single seam) except `CSP_REPORT_ONLY`, which i
 | `NEXT_PUBLIC_APP_URL` | Public URL |
 | `RESEND_API_KEY` | Resend API key |
 | `RESEND_FROM` | From address (defaults to `Sastram <noreply@example.com>`) |
-| `RESEND_TEMPLATE_OTP` / `RESEND_TEMPLATE_INVITATION` / `RESEND_TEMPLATE_THREAD_SUMMARY` / `RESEND_TEMPLATE_PASSWORD_RESET` / `RESEND_TEMPLATE_WELCOME` | Resend template IDs (all required) |
+| `RESEND_TEMPLATE_OTP` / `RESEND_TEMPLATE_INVITATION` / `RESEND_TEMPLATE_THREAD_SUMMARY` / `RESEND_TEMPLATE_WELCOME` | Resend template IDs (all required; password reset mail uses the OTP template — there is no separate password-reset template var) |
 | `CRON_SECRET` | Bearer token for cron endpoints (32+ chars; required in production, optional locally) |
 
 ### Optional
@@ -773,8 +812,9 @@ Validated by `lib/config/env.ts` (single seam) except `CSP_REPORT_ONLY`, which i
 | Variable | Purpose |
 |----------|---------|
 | `UPSTASH_REDIS_REST_URL` / `UPSTASH_REDIS_REST_TOKEN` | Upstash REST Redis (rate limits, quotas, spend cap, idempotency; in-memory fallback without it). No TCP client — `REDIS_URL` has zero code readers |
-| `QSTASH_URL` / `QSTASH_TOKEN` / `QSTASH_CURRENT_SIGNING_KEY` / `QSTASH_NEXT_SIGNING_KEY` | Upstash QStash; without them jobs run inline |
+| `QSTASH_URL` / `QSTASH_TOKEN` / `QSTASH_CURRENT_SIGNING_KEY` / `QSTASH_NEXT_SIGNING_KEY` | Upstash QStash; with none configured, production jobs are dropped loudly by default (see next row; half-configured pairs/signing keys fail boot) |
 | `QSTASH_DEV` | `true` runs jobs inline locally (set by `bun dev`) |
+| `ALLOW_INLINE_JOB_FALLBACK_IN_PRODUCTION` | Default `false`: production jobs with QStash unconfigured are dropped (loud error) instead of running inline. Set `true` only to deliberately restore degraded inline execution. `check:prod` requires either QStash credentials or this variable explicitly present (`true`/`false`) |
 | `AI_PROVIDER` | "gemini" (default) or "openai" |
 | `GEMINI_API_KEY` / `OPENAI_API_KEY` | Provider key — AI features are disabled without one |
 | `BETTER_AUTH_API_KEY` | Enables the `@better-auth/infra` `dash()` + `sentinel()` server plugins |
@@ -788,4 +828,5 @@ Validated by `lib/config/env.ts` (single seam) except `CSP_REPORT_ONLY`, which i
 | `GITHUB_CLIENT_ID` / `GITHUB_CLIENT_SECRET`, `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | GitHub/Google OAuth |
 | `SENTRY_DSN` | Sentry error tracking |
 | `SASTRAM_EXA_KEY` / `SASTRAM_TAVILY_KEY` / `SASTRAM_GEMINI_KEY` | AI search fallback keys, read server-side (per-user keys win) |
-| `LOG_LEVEL`, `MAX_FILE_UPLOAD_MB`, `MAX_MESSAGES_PER_MINUTE/HOUR`, `AI_ANALYSIS_MESSAGE_LIMIT`, `MODERATION_CONFIDENCE_THRESHOLD`, `HOSTNAME`, `PORT` | Limits, logging, server tuning |
+| `LOG_LEVEL`, `AI_ANALYSIS_MESSAGE_LIMIT`, `MODERATION_CONFIDENCE_THRESHOLD`, `HOSTNAME`, `PORT` | Logging, AI-analysis message cap, moderation threshold, `server.ts` tuning (upload size is the hardcoded `FILE_LIMITS` cap in `lib/config/constants.ts`, not an env var) |
+| `ABUSE_CONTACT_EMAIL` / `ABUSE_CONTACT_URL` | Optional abuse/legal intake contact shown on `/dmca` when set (no SLA/guarantee) |

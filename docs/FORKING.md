@@ -14,7 +14,7 @@ schema, API, and UI shipped in the Phase 5 implementation (see `CHANGELOG.md`).
 - Preserve access control, privacy, and safety guarantees from Phases 1–4 (visibility never widens implicitly; fetched/imported content treated as untrusted; no scraping).
 
 ### Non-goals (Phase 5 planning/implementation scope)
-- Payments, subscriptions, or plan upgrades (Phase 6, explicit approval + `docs/PAYMENTS-PLAN.md` required).
+- Payments, subscriptions, or plan upgrades (Phase 6, explicit approval + a reviewed payments plan required — `docs/PAYMENTS-PLAN.md` is to be created; no such doc exists yet).
 - Scraping Reddit/X/LinkedIn/Quora or mirroring third-party content; **only user-provided external URLs** are allowed for `EXTERNAL`.
 - A separate lineage table/service, background AI re-synthesis infrastructure beyond existing free-tier AI paths, or new paid dependencies.
 - Bulk fork operations/notifications.

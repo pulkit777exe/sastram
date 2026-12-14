@@ -18,6 +18,7 @@ Sastram is a community-verified AI answer engine (Next.js 16, React 19, TypeScri
 - `ROADMAP.md` — shipped/next/gated work
 - `shared/ARCHITECTURE.md` — architecture, data model, routes, jobs
 - `UBIQUITOUS_LANGUAGE.md` — domain vocabulary
+- `docs/PROJECT-STATE.md` — current-state entry point for humans/agents
 - `docs/DOC-MISMATCHES.md` — doc-vs-code mismatch log (do not hide mismatches)
 - `docs/MIGRATION-RUNBOOK.md` — migration safety/apply status
 - `docs/DEPLOYMENT.md` — release/probes/crons/rollback
@@ -55,7 +56,7 @@ Local convenience only (not CI-equivalent): `bun run verify:fast` (check:docs+ty
 - `modules/` — domain modules/actions/services
 - `lib/` — shared services/config/utils
 - `prisma/` — schema, migrations, seed
-- `test/` — Mocha tests; `e2e/` — Playwright
+- `test/` — Mocha tests; `test/e2e/` — Playwright
 - `scripts/` — operational/dev scripts
 
 ## Change discipline

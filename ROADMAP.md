@@ -21,10 +21,25 @@ more public surfaces or adding new product mechanics.
 | Claim-level trust loop (minimal) | **In progress** | Persisted AI-search `evidence`, `Claim`/`ClaimVote` schema, structured verification threads from owned search sessions, confirm/dispute voting with status thresholds, dashboard/public `/q` claim rendering, and read-only resolution trust signals (dashboard + public `/q`/`/k`). Added minimal correction/regeneration: owner-triggered AI search regeneration (`forceRefresh`) bypasses cache read and appends fresh results to the same owned session (forced session regenerations do not populate shared query cache), with derived “needs correction/review” on disputed/contested claims (no propagation, no schema/migrations). Added minimal topic-scoped credibility: derived, read-only, on-demand/request-cached per-tag credibility on dashboard tag pages from existing visible thread/claim signals (heuristic, no schema/migrations, no user expertise). Added minimal claim-driven promotion: knowledge promotion/demotion and public `/k` eligibility block threads with disputed/contested claims on non-deleted messages, with read-time guards plus targeted best-effort per-thread reconciliation on claim-relevant changes and cron/global reconciliation, with claim-aware trust surfacing on `/k`/dashboard (no schema/migrations). 2026-12-02 decisions implemented: additive claim-set versioning/lineage (`ClaimSet`), ACTIVE claim-set read filtering, explicit authorized auditable rematerialization (owner/mod/admin) creating fresh claim sets with preserved history; admin-only “why not promoted” diagnostic UI; no automatic claim rewrites. Decision research/options: `docs/DECISION-RESEARCH.md`. |
 | First-run experience and seeded content | **In progress** | Ask-first landing CTA/copy, Sai-search verify guidance and structured-verify prominence, idempotent base seed, and curated verification-starter seed script (`bun run db:seed:starters`). Still planned: richer onboarding, broader curated corpus, and deeper guided flows. |
 | Cost control and fairness | **Planned** | BYOK path, per-user slice of the global AI cap, graceful degradation, conditional polling, backups. |
-| UX polish | **Planned** | Command palette, mobile bottom sheet, composer slash commands, naming cleanup, notifications, WCAG AA, i18n-ready strings. |
-| Observability and quality | **Planned** | Privacy-friendly analytics, AI quality dashboard, Playwright coverage for the core loop. |
-| Money | **Gated** | Do not start without explicit approval and a reviewed `docs/PAYMENTS-PLAN.md`. Payments are not allowed on the Vercel Hobby plan. |
+| UX polish | **In progress** | Notifications UI shipped (in-app notifications page, `modules/notifications/` dispatcher). Per-field inline validation shipped for the main forms (`fieldErrors` envelope; remaining toast-only forms inventoried in `docs/DOC-MISMATCHES.md`). Still planned: command palette, mobile bottom sheet, composer slash commands, naming cleanup, full WCAG AA (axe structural checks added; color-contrast pending a design-token audit), i18n-ready strings. |
+| Observability and quality | **In progress** | Vercel Analytics is mounted in the root layout (`app/layout.tsx`). Playwright core-loop specs exist in `test/e2e/` (`smoke`, `collections`, `thread-edit`, `ux-fixes`, `public-launch`, run in CI's e2e job); `jsx-a11y` ESLint rules are enforced at error and axe (wcag2a/aa) checks are embedded in `smoke`/`public-launch` — first CI e2e run still pending. Vitest was spiked (temp only, conditional-GO pilot recommendation) and is **not adopted**. Still planned: AI quality dashboard, broader analytics. |
+| Money | **Gated** | Do not start without explicit approval and a reviewed payments plan (`docs/PAYMENTS-PLAN.md`, to be created — no such doc exists yet). Payments are not allowed on the Vercel Hobby plan. |
 | Simplify | **Ongoing** | Propose cuts/merges; wait for approval before deleting behavior or data. |
+
+## Operator next steps & open decisions (2026-12-14)
+
+Next steps (operator-owned, in order):
+
+1. Apply the three unapplied migrations in order — `20261210123000_add_search_public_provenance` → `20261214162356_fix_schema_drift_indexes_and_activity_check` → `20261214180000_add_outbox_events` — **before** deploying code that reads `publicSourceOnly` or contains the thread-creation outbox transaction (see `docs/MIGRATION-RUNBOOK.md`).
+2. Let the embedding backfill run in each target environment (model changed to `gemini-embedding-001`), and verify the new search COUNT totals on a staging/disposable DB with embeddings.
+3. Run the first CI e2e job so the new axe checks actually execute; triage failures (color-contrast is excluded pending the token audit).
+
+Open decisions:
+
+- **Message `@sai` outbox billing point** — if enqueue moves into the outbox transaction, where do quota/spend bill? (Thread creation is already outbox-integrated; the message path is not.)
+- **Vitest pilot** — gated on an owner AGENTS.md amendment and a CI runtime decision (spike verdict in `docs/DOC-MISMATCHES.md`).
+- **Toast-forms sweep** — convert the remaining toast-only error forms to inline/`fieldErrors` errors (inventory in `docs/DOC-MISMATCHES.md`); RHF only after a shared-schema extraction.
+- **Color-contrast audit** — design-token palette decision before axe `color-contrast` can be enforced.
 
 ## Constraints
 
