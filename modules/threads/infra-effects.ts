@@ -1,6 +1,4 @@
 import { revalidatePath } from 'next/cache';
-import { AIJobType } from '@/lib/queue/config';
-import { enqueueJob } from '@/lib/services/queue';
 import { logger } from '@/lib/infrastructure/logger';
 import { prisma } from '@/lib/infrastructure/prisma';
 import { recordActivity } from '@/modules/activity/repository';
@@ -9,18 +7,11 @@ import { ROUTES } from '@/lib/config/routes';
 import type { ThreadSideEffectsPort } from './side-effects';
 
 export const infraThreadSideEffects: ThreadSideEffectsPort = {
-  async enqueueInitialAiJobs({ threadId, message }) {
-    const messages = [message];
-    try {
-      await Promise.allSettled([
-        enqueueJob(AIJobType.GENERATE_THREAD_DNA, { threadId, messages }),
-        enqueueJob(AIJobType.CALCULATE_RESOLUTION_SCORE, { threadId, messages }),
-      ]);
-    } catch (error) {
-      // Non-critical — the thread exists; AI enrichment can be retried later.
-      logger.error('Failed to enqueue thread AI jobs:', error);
-    }
-  },
+  // DNA/score jobs are now written to the transactional outbox inside
+  // createThread's $transaction (modules/threads/write.ts) and relayed by
+  // /api/cron/relay-outbox; this port member is retained as a no-op so
+  // existing ThreadSideEffectsPort consumers stay source-compatible.
+  async enqueueInitialAiJobs() {},
 
   revalidateThreadPage(slug) {
     if (slug) revalidatePath(ROUTES.THREAD(slug));

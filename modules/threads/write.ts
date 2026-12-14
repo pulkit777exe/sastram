@@ -2,6 +2,8 @@ import { prisma } from '@/lib/infrastructure/prisma';
 import type { ThreadRecord } from '@/modules/threads/types';
 import type { ThreadVisibility } from '@prisma/client';
 import { threadDnaSchema } from '@/lib/schemas/thread-dna';
+import { AIJobType } from '@/lib/queue/config';
+import { enqueueOutbox } from '@/lib/services/outbox';
 
 export interface CreateThreadResult {
   thread: ThreadRecord;
@@ -18,39 +20,59 @@ export async function createThread(payload: {
   visibility?: ThreadVisibility;
 }): Promise<CreateThreadResult> {
   const hasInitialMessage = Boolean(payload.initialMessage);
-  const thread = await prisma.thread.create({
-    data: {
-      name: payload.name,
-      description: payload.description,
-      slug: payload.slug,
-      createdBy: payload.createdBy,
-      visibility: payload.visibility ?? 'PUBLIC',
-      messageCount: hasInitialMessage ? 1 : 0,
-      messages: hasInitialMessage
-        ? { create: { content: payload.initialMessage!, senderId: payload.createdBy } }
-        : undefined,
-    },
-    include: {
-      messages: true,
-    },
-  });
+  // Outbox rows commit atomically with the thread: a committed thread can
+  // never lose its DNA/score jobs to a crash between commit and publish.
+  return prisma.$transaction(async (tx) => {
+    const thread = await tx.thread.create({
+      data: {
+        name: payload.name,
+        description: payload.description,
+        slug: payload.slug,
+        createdBy: payload.createdBy,
+        visibility: payload.visibility ?? 'PUBLIC',
+        messageCount: hasInitialMessage ? 1 : 0,
+        messages: hasInitialMessage
+          ? { create: { content: payload.initialMessage!, senderId: payload.createdBy } }
+          : undefined,
+      },
+      include: {
+        messages: true,
+      },
+    });
 
-  const record = thread as ThreadRecord;
+    const record = thread as ThreadRecord;
 
-  let initialMessage: CreateThreadResult['initialMessage'] = undefined;
-  if (payload.initialMessage && thread.messages[0]) {
-    initialMessage = {
-      id: thread.messages[0].id,
-      content: payload.initialMessage,
-      createdAt: thread.messages[0].createdAt,
+    let initialMessage: CreateThreadResult['initialMessage'] = undefined;
+    if (payload.initialMessage && thread.messages[0]) {
+      initialMessage = {
+        id: thread.messages[0].id,
+        content: payload.initialMessage,
+        createdAt: thread.messages[0].createdAt,
+      };
+      // Same payload the post-commit enqueue carried (see actions.ts history):
+      // partial message with sender stub { id, name: null, image: null }.
+      const outboxPayload = {
+        threadId: thread.id,
+        messages: [
+          {
+            id: thread.messages[0].id,
+            content: payload.initialMessage,
+            senderId: payload.createdBy,
+            sender: { id: payload.createdBy, name: null, image: null },
+            createdAt: thread.messages[0].createdAt,
+          },
+        ],
+      };
+      await enqueueOutbox(tx, AIJobType.GENERATE_THREAD_DNA, outboxPayload);
+      await enqueueOutbox(tx, AIJobType.CALCULATE_RESOLUTION_SCORE, outboxPayload);
+    }
+
+    return {
+      thread: record,
+      messageCount: thread.messageCount,
+      initialMessage,
     };
-  }
-
-  return {
-    thread: record,
-    messageCount: thread.messageCount,
-    initialMessage,
-  };
+  });
 }
 
 // Soft-delete only. The purge cron (app/api/cron/update-threads) hard-removes the
@@ -75,11 +97,12 @@ export async function updateThreadDNA(
 // Human verification clears staleness and stamps verifiedAt/verifiedBy.
 // lastVerifiedAt is deliberately NOT touched: it is reserved for AI score
 // computations, and the trust gate prefers verifiedAt when both exist.
-export async function updateThreadVerified(threadId: string, userId: string): Promise<void> {
-  await prisma.thread.update({
-    where: { id: threadId },
+export async function updateThreadVerified(threadId: string, userId: string, revision: Date): Promise<boolean> {
+  const result = await prisma.thread.updateMany({
+    where: { id: threadId, deletedAt: null, updatedAt: revision, resolutionScore: { not: null } },
     data: { verifiedAt: new Date(), verifiedBy: userId, isOutdated: false },
   });
+  return result.count > 0;
 }
 
 /** Rename a thread / edit its description. Slug is intentionally untouched. Returns the stable slug for revalidation. */
