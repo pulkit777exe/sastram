@@ -20,6 +20,7 @@ export type KnowledgePromotionResult = {
   unchanged: number;
   demoted: number;
   skipped: number;
+  failed: number;
 };
 
 const EMPTY_RESULT: KnowledgePromotionResult = {
@@ -29,6 +30,7 @@ const EMPTY_RESULT: KnowledgePromotionResult = {
   unchanged: 0,
   demoted: 0,
   skipped: 0,
+  failed: 0,
 };
 
 export const BLOCKING_CLAIM_STATUSES: Array<'DISPUTED' | 'CONTESTED'> = ['DISPUTED', 'CONTESTED'];
@@ -44,6 +46,15 @@ const HAS_BLOCKING_CLAIMS = {
       claims: { some: { status: { in: BLOCKING_CLAIM_STATUSES }, ...ACTIVE_CLAIM_WHERE } },
     },
   },
+};
+
+export const knowledgeEligibleThreadWhere = {
+  resolutionScore: { gt: KNOWLEDGE_PROMOTION_THRESHOLD },
+  verifiedAt: { not: null },
+  isOutdated: false,
+  visibility: 'PUBLIC' as const,
+  deletedAt: null,
+  NOT: HAS_BLOCKING_CLAIMS,
 };
 
 const INELIGIBLE_PAGE_THREAD = {
@@ -62,7 +73,7 @@ const INELIGIBLE_PAGE_THREAD = {
  * Soft-demote pages whose thread is no longer a public, verified, current answer.
  * Keeps history/audit trail instead of deleting rows.
  */
-async function demoteIneligiblePages(): Promise<number> {
+async function demoteIneligiblePages(): Promise<Pick<KnowledgePromotionResult, 'demoted' | 'failed'>> {
   const demotedAt = new Date();
   const demotedReason = 'Thread no longer meets knowledge promotion criteria';
 
@@ -92,9 +103,10 @@ async function demoteIneligiblePages(): Promise<number> {
     }
   } catch (error) {
     logger.error('[knowledge-promotion] failed to demote blank-summary pages', error);
+    return { demoted: result.count, failed: 1 };
   }
 
-  return result.count + blankSummaryCount;
+  return { demoted: result.count + blankSummaryCount, failed: 0 };
 }
 
 /**
@@ -170,113 +182,49 @@ export async function reconcileKnowledgePageForThread(threadId: string): Promise
 }
 
 export async function promoteThreadsToKnowledgePages(): Promise<KnowledgePromotionResult> {
-  // Best-effort: outer catch ensures never throws unhandled (KISS).
+  const result = { ...EMPTY_RESULT };
   try {
-    let demoted = 0;
-    try {
-      demoted = await demoteIneligiblePages();
-      if (demoted > 0) {
-        logger.info('[knowledge-promotion] demoted ineligible pages', { demoted });
-      }
-    } catch (error) {
-      // Demotion is best-effort too; promotion can still run.
-      logger.error('[knowledge-promotion] failed to demote ineligible pages', error);
-    }
+    const demotion = await demoteIneligiblePages();
+    result.demoted = demotion.demoted;
+    result.failed = demotion.failed;
+  } catch (error) {
+    logger.error('[knowledge-promotion] failed to demote ineligible pages', error);
+    result.failed++;
+  }
 
-    let threads: Array<{ id: string; aiSummary: string | null }>;
-    try {
-      const batchSize = 100;
-      threads = [];
-      let cursor: string | undefined;
-      while (true) {
-        const batch = await prisma.thread.findMany({
-          where: {
-            resolutionScore: { gt: KNOWLEDGE_PROMOTION_THRESHOLD },
-            verifiedAt: { not: null },
-            isOutdated: false,
-            visibility: 'PUBLIC',
-            deletedAt: null,
-            NOT: HAS_BLOCKING_CLAIMS,
-            ...(cursor ? { id: { gt: cursor } } : {}),
-          },
-          select: {
-            id: true,
-            aiSummary: true,
-          },
-          orderBy: { id: 'asc' },
-          take: batchSize,
-        });
-        threads.push(...batch);
-        if (batch.length < batchSize) break;
-        cursor = batch[batch.length - 1].id;
-      }
-    } catch (error) {
-      logger.error('[knowledge-promotion] failed to fetch candidates', error);
-      return { ...EMPTY_RESULT, demoted };
-    }
+  const batchSize = 100;
+  let cursor: string | undefined;
+  try {
+    while (true) {
+      const batch: Array<{ id: string; aiSummary: string | null }> = await prisma.thread.findMany({
+        where: { ...knowledgeEligibleThreadWhere, ...(cursor ? { id: { gt: cursor } } : {}) },
+        select: { id: true, aiSummary: true },
+        orderBy: { id: 'asc' },
+        take: batchSize,
+      });
 
-    if (threads.length === 0) {
-      logger.info('[knowledge-promotion] no candidates', { ...EMPTY_RESULT, demoted });
-      return { ...EMPTY_RESULT, demoted };
-    }
-
-    let created = 0;
-    let updated = 0;
-    let unchanged = 0;
-    let skipped = 0;
-
-    for (const thread of threads) {
-      try {
-        if (!thread || !thread.id) {
-          logger.warn('[knowledge-promotion] skipped thread with missing id', { thread });
-          skipped++;
-          continue;
-        }
-
-        // A real AI summary is required. Falling back to the thread name or
-        // description produced thin, low-value pages; skip instead.
-        const synthesizedContent = thread.aiSummary?.trim() ?? '';
+      result.candidates += batch.length;
+      for (const { id: threadId, aiSummary } of batch) {
+        const synthesizedContent = aiSummary?.trim();
         if (!synthesizedContent) {
-          logger.info('[knowledge-promotion] skipped thread without aiSummary', {
-            threadId: thread.id,
-          });
-          skipped++;
+          result.skipped++;
           continue;
         }
 
-        // Read the current page so version only advances on a real content change.
-        let existing: { id: string; synthesizedContent: string; version: number; status: string } | null = null;
         try {
-          existing = await prisma.knowledgePage.findUnique({
-            where: { threadId: thread.id },
+          const existing = await prisma.knowledgePage.findUnique({
+            where: { threadId },
             select: { id: true, synthesizedContent: true, version: true, status: true },
           });
-        } catch (error) {
-          logger.error('[knowledge-promotion] failed to check existing page', error, {
-            threadId: thread.id,
-          });
-          skipped++;
-          continue;
-        }
+          const contentChanged = existing?.synthesizedContent !== synthesizedContent;
+          if (!contentChanged && existing?.status === 'ACTIVE') {
+            result.unchanged++;
+            continue;
+          }
 
-        const contentChanged = !existing || existing.synthesizedContent !== synthesizedContent;
-        const statusChanged = existing?.status !== 'ACTIVE';
-        if (!contentChanged && !statusChanged) {
-          unchanged++;
-          continue;
-        }
-
-        try {
           await prisma.knowledgePage.upsert({
-            where: { threadId: thread.id },
-            create: {
-              threadId: thread.id,
-              synthesizedContent,
-              version: 1,
-              status: 'ACTIVE',
-              demotedAt: null,
-              demotedReason: null,
-            },
+            where: { threadId },
+            create: { threadId, synthesizedContent, version: 1, status: 'ACTIVE', demotedAt: null, demotedReason: null },
             update: {
               synthesizedContent,
               status: 'ACTIVE',
@@ -285,44 +233,25 @@ export async function promoteThreadsToKnowledgePages(): Promise<KnowledgePromoti
               ...(contentChanged ? { version: { increment: 1 } } : {}),
             },
           });
+
+          if (existing) result.updated++;
+          else result.created++;
         } catch (error) {
-          logger.error('[knowledge-promotion] upsert failed for thread', error, {
-            threadId: thread.id,
-          });
-          skipped++;
-          continue;
+          result.failed++;
+          logger.error('[knowledge-promotion] failed to reconcile page', error, { threadId });
         }
-
-        if (existing) {
-          updated++;
-        } else {
-          created++;
-        }
-      } catch (error) {
-        // Catch-all per thread so one failed thread never blocks others
-        logger.error('[knowledge-promotion] unexpected error for thread', error, {
-          threadId: (thread as unknown as { id?: string })?.id ?? 'unknown',
-        });
-        skipped++;
-        continue;
       }
-    }
 
-    const result = {
-      candidates: threads.length,
-      created,
-      updated,
-      unchanged,
-      demoted,
-      skipped,
-    };
-    logger.info('[knowledge-promotion]', result);
-    return result;
+      if (batch.length < batchSize) break;
+      cursor = batch.at(-1)?.id;
+    }
   } catch (error) {
-    // Absolute safety net — never throws unhandled
-    logger.error('[knowledge-promotion] unexpected fatal error', error);
-    return { ...EMPTY_RESULT };
+    result.failed++;
+    logger.error('[knowledge-promotion] failed to fetch candidates', error);
   }
+
+  logger.info('[knowledge-promotion]', result);
+  return result;
 }
 
 export type KnowledgePromotionDiagnostic = {

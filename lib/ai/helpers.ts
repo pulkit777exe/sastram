@@ -154,11 +154,16 @@ function clampScore(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value));
 }
 
+// Unparseable toxicity output is NOT evidence of safety. 0.7 is the default
+// REVIEW threshold in moderation.ts (MLClassifier: >=0.5 FLAG, >=threshold
+// REVIEW, >=0.9 BLOCK), so a parse failure lands in review instead of ALLOW.
+export const TOXICITY_PARSE_FAILURE_SCORE = 0.7;
+
 export function parseToxicity(responseText: string): number {
-  const toxicityMatch = responseText.match(/"toxicity"\s*:\s*([0-9.]+)/i);
-  if (toxicityMatch === null || toxicityMatch[1] === undefined) return 0;
+  const toxicityMatch = responseText.match(/"toxicity"\s*:\s*(-?[0-9.]+)/i);
+  if (toxicityMatch === null || toxicityMatch[1] === undefined) return TOXICITY_PARSE_FAILURE_SCORE;
   const parsedScore = parseFloat(toxicityMatch[1]);
-  if (isNaN(parsedScore)) return 0;
+  if (isNaN(parsedScore)) return TOXICITY_PARSE_FAILURE_SCORE;
   return clampScore(parsedScore, MIN_TOXICITY_SCORE, MAX_TOXICITY_SCORE);
 }
 

@@ -99,7 +99,7 @@ function getDailyCounterKey(): string {
 export async function getDailyQstashCount(): Promise<number> {
   const redis = getUpstashRedis();
   if (!redis) {
-    // No Redis — treat as zero count (fail open for quota).
+    // Redis not configured (local dev) — there is no counter to read.
     return 0;
   }
   try {
@@ -109,61 +109,129 @@ export async function getDailyQstashCount(): Promise<number> {
       return count;
     }
     return 0;
-  } catch {
-    return 0;
+  } catch (error) {
+    // Redis IS configured but failing: the count is unknown, not zero.
+    // Throw so callers fail closed instead of silently disabling the cap.
+    logger.error('[queue] Failed to read daily QStash counter (Redis configured but failing)', error);
+    throw error;
   }
 }
 
-export async function incrementDailyQstashCount(): Promise<number> {
+// Null = Redis configured but the increment failed (count unknown). Zero is
+// reserved for "Redis not configured", preserving local dev mode.
+async function incrementDailyCount(): Promise<number | null> {
   const redis = getUpstashRedis();
   if (!redis) return 0;
   try {
     const ttl = getSecondsUntilUtcMidnight();
     return (await withRedisTimeout(redis.eval(ATOMIC_INCR_EXPIRE_LUA, [getDailyCounterKey()], [ttl]) as Promise<number>, 4000)) as number;
   } catch (error) {
-    logger.error('[queue] Failed to increment daily QStash counter', error);
-    return 0;
+    logger.error('[queue] Failed to increment daily QStash counter (Redis configured but failing)', error);
+    return null;
   }
+}
+
+export async function incrementDailyQstashCount(): Promise<number> {
+  const count = await incrementDailyCount();
+  if (count === null) {
+    throw new Error('Daily QStash counter unavailable (Redis configured but failing)');
+  }
+  return count;
+}
+
+// Stable business key for QStash's 10-minute dedup window: the most specific
+// id the payload carries. No stable id -> no dedup id at all (a random id
+// dedupes nothing and only pretends to).
+function getDeduplicationId(jobType: string, payload: object): string | undefined {
+  const record = payload as Record<string, unknown>;
+  for (const field of ['messageId', 'threadId', 'sessionId'] as const) {
+    const value = record[field];
+    if (typeof value === 'string' && value.length > 0) {
+      return `${jobType}:${value}`;
+    }
+  }
+  return undefined;
 }
 
 export async function enqueueJob<T extends object>(jobType: string, payload: T): Promise<EnqueueJobResult> {
   // Early return: run inline when QStash isn't configured.
   if (shouldRunInline()) {
-    logger.info(`[queue] QStash not configured, running job inline: ${jobType}`);
+    // In production, inline execution runs synchronously in-request and is
+    // timeout-prone. Unless the operator explicitly opts in via
+    // ALLOW_INLINE_JOB_FALLBACK_IN_PRODUCTION=true, drop the job instead.
+    if (env.NODE_ENV === 'production' && env.ALLOW_INLINE_JOB_FALLBACK_IN_PRODUCTION !== true) {
+      logger.error(
+        `[queue] DROPPED job — QStash not configured in production and ` +
+          `ALLOW_INLINE_JOB_FALLBACK_IN_PRODUCTION is not true, refusing inline fallback in request: ${jobType}. ` +
+          'Set QSTASH_URL/QSTASH_TOKEN (plus signing keys), or set ALLOW_INLINE_JOB_FALLBACK_IN_PRODUCTION=true to restore inline.'
+      );
+      return { status: 'dropped', ok: false };
+    }
+    if (env.NODE_ENV === 'production') {
+      logger.error(
+        `[queue] QStash not configured in production — running job inline in request: ${jobType}. ` +
+          'Set QSTASH_URL/QSTASH_TOKEN (plus signing keys); inline fallback is enabled via ALLOW_INLINE_JOB_FALLBACK_IN_PRODUCTION.'
+      );
+    } else {
+      logger.info(`[queue] QStash not configured, running job inline: ${jobType}`);
+    }
     const ran = await runJobInline(jobType, payload);
     return { status: ran ? 'inline' : 'dropped', ok: ran };
   }
 
-  const count = await incrementDailyQstashCount();
+  const count = await incrementDailyCount();
   const dailyCap = env.QSTASH_DAILY_CAP ?? 450;
+
+  // Redis configured but failing: the count is unknown, so non-critical jobs
+  // fail closed (dropped, like a reached cap) instead of publishing uncapped.
+  if (count === null && !CRITICAL_JOBS.has(jobType)) {
+    logger.error(
+      `[queue] DROPPED job — daily QStash counter unavailable (Redis failing), cannot verify cap: ${jobType}`
+    );
+    return { status: 'dropped', ok: false };
+  }
 
   // CRITICAL_JOBS (email — carries OTP sign-in codes) are never dropped by the
   // daily cap: failing to deliver a sign-in code is a user-facing outage, while
   // the cap only protects QStash's free allowance. They are still counted above
   // so the daily guard threshold sees them.
-  if (count > dailyCap && !CRITICAL_JOBS.has(jobType)) {
+  const effectiveCount = count ?? 0;
+  if (effectiveCount > dailyCap && !CRITICAL_JOBS.has(jobType)) {
     logger.error(
-      `[queue] DROPPED job — daily QStash cap (${dailyCap}) reached, skipping: ${jobType} (count=${count})`
+      `[queue] DROPPED job — daily QStash cap (${dailyCap}) reached, skipping: ${jobType} (count=${effectiveCount})`
     );
     return { status: 'dropped', ok: false };
   }
 
-  logger.info(`[queue] Enqueuing job: ${jobType} (daily count: ${count})`);
+  logger.info(`[queue] Enqueuing job: ${jobType} (daily count: ${count === null ? 'unknown' : count})`);
   try {
     const retries = getRetries(jobType);
     const url = `${env.NEXT_PUBLIC_APP_URL}/api/jobs`;
     const body = { jobType, payload };
     const qstashClient = getQstashClient();
+    const deduplicationId = getDeduplicationId(jobType, payload);
     const publish = qstashClient!.publishJSON({
       url,
       body,
       retries,
-      deduplicationId: `${jobType}:${Date.now()}:${Math.random().toString(36).slice(2, 8)}`,
+      ...(deduplicationId ? { deduplicationId } : {}),
     });
-    await Promise.race([
-      publish,
-      new Promise<never>((_, reject) => setTimeout(() => reject(new Error('QStash publish timeout')), 10000)),
-    ]);
+    // The SDK exposes no abort signal or publish timeout (ClientConfig has
+    // only retry/backoff; PublishRequest.timeout is the *destination* call
+    // timeout), so this race bounds only how long the caller waits — a
+    // timed-out publish may still land. The stable dedup id above makes a
+    // caller retry of the same business job safe within the 10-min window.
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      await Promise.race([
+        publish,
+        new Promise<never>((_, reject) => {
+          timer = setTimeout(() => reject(new Error('QStash publish timeout')), 10000);
+        }),
+      ]);
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
     return { status: 'published', ok: true };
   } catch (error) {
     logger.error(`[queue] QStash publish failed for ${jobType}`, error);

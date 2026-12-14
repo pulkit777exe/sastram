@@ -28,8 +28,6 @@ const serverEnvSchema = z.object({
   GITHUB_CLIENT_SECRET: z.string().optional(),
   GOOGLE_CLIENT_ID: z.string().optional(),
   GOOGLE_CLIENT_SECRET: z.string().optional(),
-  GOOGLE_ADMIN_ID: z.string().optional(),
-  GOOGLE_ADMIN_SECRET: z.string().optional(),
   BLOB_READ_WRITE_TOKEN: z.string().optional(),
   BLOB_URL: z.string().url('BLOB_URL must be a valid URL').optional(),
   RESEND_API_KEY: z.string().min(1, 'RESEND_API_KEY is required'),
@@ -37,12 +35,18 @@ const serverEnvSchema = z.object({
   RESEND_TEMPLATE_OTP: z.string().min(1, 'RESEND_TEMPLATE_OTP is required'),
   RESEND_TEMPLATE_INVITATION: z.string().min(1, 'RESEND_TEMPLATE_INVITATION is required'),
   RESEND_TEMPLATE_THREAD_SUMMARY: z.string().min(1, 'RESEND_TEMPLATE_THREAD_SUMMARY is required'),
-  RESEND_TEMPLATE_PASSWORD_RESET: z.string().min(1, 'RESEND_TEMPLATE_PASSWORD_RESET is required'),
   RESEND_TEMPLATE_WELCOME: z.string().min(1, 'RESEND_TEMPLATE_WELCOME is required'),
   GEMINI_API_KEY: z.string().optional(),
   AI_PROVIDER: z.enum(['gemini', 'openai']).default('gemini'),
   CRON_SECRET: z.string().min(32, 'CRON_SECRET must be at least 32 characters').optional(),
   QSTASH_DEV: z.union([z.boolean(), z.enum(['true', 'false', '1', '0'])]).transform(toBool).default(false),
+  // Production inline fallback when QStash is unconfigured. Default false:
+  // jobs are dropped (loudly) instead of running synchronously in-request.
+  // Set true only to deliberately restore the degraded inline behaviour.
+  ALLOW_INLINE_JOB_FALLBACK_IN_PRODUCTION: z
+    .union([z.boolean(), z.enum(['true', 'false', '1', '0'])])
+    .transform(toBool)
+    .default(false),
   QSTASH_URL: z.string().url('QSTASH_URL must be a valid URL').optional(),
   QSTASH_TOKEN: z.string().optional(),
   QSTASH_CURRENT_SIGNING_KEY: z.string().optional(),
@@ -68,10 +72,7 @@ const serverEnvSchema = z.object({
   ABUSE_CONTACT_URL: z.string().url().optional(),
   SENTRY_AUTH_TOKEN: z.string().optional(),
   LOG_LEVEL: z.enum(['debug', 'info', 'warn', 'error']).default('info'),
-  MAX_FILE_UPLOAD_MB: z.coerce.number().int().positive().default(10),
   MODERATION_CONFIDENCE_THRESHOLD: z.coerce.number().min(0).max(1).default(0.7),
-  MAX_MESSAGES_PER_MINUTE: z.coerce.number().int().positive().default(20),
-  MAX_MESSAGES_PER_HOUR: z.coerce.number().int().positive().default(200),
   AI_ANALYSIS_MESSAGE_LIMIT: z.coerce.number().int().positive().default(200),
   GEMINI_FLASH_MODEL: z.string().default('gemini-3.6-flash'),
   GEMINI_PRO_MODEL: z.string().default('gemini-2.5-flash'),

@@ -15,6 +15,7 @@ import {
   parseConflict,
   parseToxicity,
   parseResolutionScore,
+  TOXICITY_PARSE_FAILURE_SCORE,
 } from './helpers';
 import { THREAD_DNA_SYSTEM_PROMPT, CONFLICT_SYSTEM_PROMPT } from './prompts';
 import { getLangChainService } from '@/lib/services/ai-langchain';
@@ -46,6 +47,74 @@ function clampConfidence(value: number): number {
   return Math.min(1, Math.max(0, value));
 }
 
+// Hand-mapped from the Gemini responseSchema consts in gemini.ts (phase 1) to
+// OpenAI strict structured-output rules: every object sets
+// additionalProperties:false and lists ALL properties in `required`. Fields
+// that are optional on the Gemini side (conflict tuple/reason) become
+// nullable unions, which strict mode requires instead of omission. The
+// zod/manual parsers in helpers.ts still run on the returned text afterwards
+// as belt-and-suspenders. Free-text callsites (summary, daily digest,
+// streaming) and the Moderations-API image call below take no schema.
+interface StructuredOutputFormat {
+  name: string;
+  schema: Record<string, unknown>;
+}
+
+const THREAD_DNA_RESPONSE_FORMAT: StructuredOutputFormat = {
+  name: 'thread_dna',
+  schema: {
+    type: 'object',
+    required: ['questionType', 'expertiseLevel', 'topics', 'readTimeMinutes'],
+    additionalProperties: false,
+    properties: {
+      questionType: { type: 'string', enum: ['factual', 'opinion', 'technical', 'comparison', 'other'] },
+      expertiseLevel: { type: 'string', enum: ['beginner', 'intermediate', 'advanced', 'expert'] },
+      topics: { type: 'array', items: { type: 'string' }, minItems: 1, maxItems: 5 },
+      readTimeMinutes: { type: 'integer', minimum: 1 },
+    },
+  },
+};
+
+const RESOLUTION_SCORE_RESPONSE_FORMAT: StructuredOutputFormat = {
+  name: 'resolution_score',
+  schema: {
+    type: 'object',
+    required: ['score'],
+    additionalProperties: false,
+    properties: {
+      score: { type: 'integer', minimum: 0, maximum: 100 },
+    },
+  },
+};
+
+const CONFLICT_RESPONSE_FORMAT: StructuredOutputFormat = {
+  name: 'conflict_detection',
+  schema: {
+    type: 'object',
+    required: ['hasConflict', 'conflictingMessages', 'reason'],
+    additionalProperties: false,
+    properties: {
+      hasConflict: { type: 'boolean' },
+      // Nullable union: when there is no conflict the model emits null.
+      // parseConflict still validates a non-null value as a 2-tuple.
+      conflictingMessages: { type: ['array', 'null'], items: { type: 'integer' } },
+      reason: { type: ['string', 'null'] },
+    },
+  },
+};
+
+const TOXICITY_RESPONSE_FORMAT: StructuredOutputFormat = {
+  name: 'toxicity_classification',
+  schema: {
+    type: 'object',
+    required: ['toxicity'],
+    additionalProperties: false,
+    properties: {
+      toxicity: { type: 'number', minimum: 0, maximum: 1 },
+    },
+  },
+};
+
 export class OpenAIService implements AIService {
   private readonly baseUrl = 'https://api.openai.com/v1/chat/completions';
   private readonly moderationUrl = 'https://api.openai.com/v1/moderations';
@@ -65,7 +134,8 @@ export class OpenAIService implements AIService {
     userContent: string,
     maxTokens: number,
     operation: string = 'openai-call',
-    signal?: AbortSignal
+    signal?: AbortSignal,
+    structured?: StructuredOutputFormat
   ): Promise<string> {
     const start = Date.now();
     // No external timer here: withRetry owns the per-attempt timeout. The
@@ -83,6 +153,14 @@ export class OpenAIService implements AIService {
             ],
             max_tokens: maxTokens,
             temperature: 0.4,
+            ...(structured
+              ? {
+                  response_format: {
+                    type: 'json_schema',
+                    json_schema: { name: structured.name, strict: true, schema: structured.schema },
+                  },
+                }
+              : {}),
           }),
           signal: retrySignal,
         });
@@ -219,10 +297,10 @@ export class OpenAIService implements AIService {
 
   async generateThreadSummary(messages: MessageInput[], signal?: AbortSignal): Promise<string> {
     try {
-      const langchainService = getLangChainService();
-      return await langchainService.generateThreadSummary(messages);
+      const summarizerService = getLangChainService();
+      return await summarizerService.generateThreadSummary(messages);
     } catch (error) {
-      logger.warn('[OpenAIService.generateThreadSummary] LangChain failed, falling back to basic', {
+      logger.warn('[OpenAIService.generateThreadSummary] thread summarizer failed, falling back to basic', {
         error,
       });
       return this.generateSummary(buildMessageContent(messages), signal);
@@ -236,7 +314,8 @@ export class OpenAIService implements AIService {
         `Messages:\n${buildMessageContent(messages)}`,
         200,
         'thread-dna',
-        signal
+        signal,
+        THREAD_DNA_RESPONSE_FORMAT
       );
       return parseThreadDNA(text);
     } catch (error) {
@@ -250,11 +329,12 @@ export class OpenAIService implements AIService {
       const text = await this.callOpenAI(
         'Calculate a resolution score 0-100 for a discussion thread. ' +
           'Consider: clear answer present, response depth, consensus, comprehensiveness. ' +
-          'Return ONLY a single integer.',
+          'Return ONLY a JSON object {"score": <integer 0-100>}.',
         `Messages:\n${buildMessageContent(messages)}`,
         10,
         'resolution-score',
-        signal
+        signal,
+        RESOLUTION_SCORE_RESPONSE_FORMAT
       );
       return parseResolutionScore(text);
     } catch (error) {
@@ -270,7 +350,8 @@ export class OpenAIService implements AIService {
         `Messages:\n${buildIndexedContent(messages)}`,
         200,
         'detect-conflicts',
-        signal
+        signal,
+        CONFLICT_RESPONSE_FORMAT
       );
       return parseConflict(text);
     } catch (error) {
@@ -309,16 +390,22 @@ export class OpenAIService implements AIService {
         `Text to analyze:\n${wrapUserContent(content.substring(0, MAX_CONTENT_CHARS))}`,
         50,
         'classify-toxicity',
-        signal
+        signal,
+        TOXICITY_RESPONSE_FORMAT
       );
       return parseToxicity(text);
     } catch (error) {
-      logger.warn('[OpenAIService.classifyToxicity] AI failed, returning safe score', { error });
-      return 0;
+      // A failed classifier call is unknown risk, not safety — return the
+      // same review-equivalent sentinel as an unparseable response.
+      logger.warn('[OpenAIService.classifyToxicity] AI failed, returning review-equivalent score', { error });
+      return TOXICITY_PARSE_FAILURE_SCORE;
     }
   }
 
   async moderateImageContent(imageUrl: string, signal?: AbortSignal): Promise<ImageModerationResult> {
+    // No structured-output schema here: this calls the dedicated Moderations
+    // API (omni-moderation-latest), whose fixed output accepts no
+    // response_format — unlike the Gemini chat path. Deliberately plain.
     try {
       const data = await withRetry(
         async (retrySignal) => {

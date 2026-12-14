@@ -112,7 +112,10 @@ async function generateThreadSummary(threadId: string, messages: JobMessageData[
   );
   if (!result.ok) return { summary: null, skipped: true };
   const { sanitized: summary } = sanitizeUserContent(result.value);
-  await prisma.thread.update({ where: { id: threadId }, data: { aiSummary: summary } });
+  await prisma.thread.updateMany({
+    where: { id: threadId, deletedAt: null, OR: [{ aiSummary: null }, { aiSummary: { not: summary } }] },
+    data: { aiSummary: summary, verifiedAt: null, verifiedBy: null },
+  });
   void reconcileKnowledgePageForThread(threadId).catch(() => undefined);
   return { summary };
 }
@@ -147,7 +150,7 @@ export async function handleThreadDnaJob(data: ThreadDnaJobData) {
 // resolution-score
 // ------------------------------------------------------------------
 
-async function calculateResolutionScore(threadId: string, messages: JobMessageData[], alreadyBilled?: string) {
+async function calculateResolutionScore(threadId: string, messages: JobMessageData[], previous: { resolutionScore: number | null; lastVerifiedAt: Date | null }, alreadyBilled?: string) {
   logger.info(`Calculating resolution score for thread: ${threadId}`);
   const forkedExtra = await getForkedContext(threadId);
   const allMessages = [...forkedExtra, ...messages];
@@ -160,10 +163,15 @@ async function calculateResolutionScore(threadId: string, messages: JobMessageDa
     logger.warn(`Resolution score unavailable (malformed AI response) for ${threadId}, skipping DB write`);
     return null;
   }
-  await prisma.thread.update({
-    where: { id: threadId },
-    data: { resolutionScore: score, lastVerifiedAt: new Date() },
+  const updated = await prisma.thread.updateMany({
+    where: { id: threadId, deletedAt: null, lastVerifiedAt: previous.lastVerifiedAt },
+    data: {
+      resolutionScore: score,
+      lastVerifiedAt: new Date(),
+      ...(previous.resolutionScore !== score ? { verifiedAt: null, verifiedBy: null } : {}),
+    },
   });
+  if (updated.count === 0) return null;
   void reconcileKnowledgePageForThread(threadId).catch(() => undefined);
   return score;
 }
@@ -174,10 +182,11 @@ export async function handleResolutionScoreJob(data: ResolutionScoreJobData) {
   const { threadId, messages, subscriberIds, threadName, isOutdated, cronJob } = data;
   const currentThread = await prisma.thread.findUnique({
     where: { id: threadId },
-    select: { resolutionScore: true },
+    select: { resolutionScore: true, lastVerifiedAt: true },
   });
-  const oldScore = currentThread?.resolutionScore ?? data.oldScore ?? null;
-  const resolutionScore = await calculateResolutionScore(threadId, messages, readAlreadyBilled(data));
+  if (!currentThread) return { resolutionScore: null };
+  const oldScore = currentThread.resolutionScore ?? data.oldScore ?? null;
+  const resolutionScore = await calculateResolutionScore(threadId, messages, currentThread, readAlreadyBilled(data));
 
   if (
     resolutionScore !== null &&

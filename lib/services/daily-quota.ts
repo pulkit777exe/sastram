@@ -41,6 +41,36 @@ function consumeInMemoryQuota(key: string, limit: number): QuotaResult {
   return { allowed: true, remaining };
 }
 
+function refundInMemoryQuota(key: string, amount: number): void {
+  const existing = inMemoryQuota.get(key);
+  if (existing === undefined) return;
+  if (existing.expiresAt <= Date.now()) {
+    inMemoryQuota.delete(key);
+    return;
+  }
+  // Preserve the original expiry (the in-memory TTL) — only the count moves.
+  existing.count = Math.max(0, existing.count - amount);
+  inMemoryQuota.set(key, existing);
+}
+
+// Inverse of CHECK_AND_INCR_EXPIRE_LUA (redis-upstash.ts): DECRBY preserves
+// the key's TTL, and if the decrement would go below zero we INCRBY back to
+// exactly 0 (also TTL-preserving) rather than SETting, which would drop TTL
+// without KEEPTTL. A missing/already-zero key is left untouched (no key is
+// created by a refund at zero).
+const REFUND_DECR_FLOOR_LUA = [
+  "local current = tonumber(redis.call('GET', KEYS[1]) or '0')",
+  'if current <= 0 then',
+  '  return 0',
+  'end',
+  "local count = redis.call('DECRBY', KEYS[1], tonumber(ARGV[1]))",
+  'if count < 0 then',
+  "  redis.call('INCRBY', KEYS[1], -count)",
+  '  return 0',
+  'end',
+  'return count',
+].join('\n');
+
 function getTodayDateString(): string {
   return new Date().toISOString().slice(0, 10);
 }
@@ -138,7 +168,7 @@ const QUOTAS: Record<QuotaKind, QuotaSpec> = {
   },
 };
 
-export async function consumeQuota(kind: QuotaKind, params: QuotaParams): Promise<QuotaResult> {
+function buildQuotaKey(kind: QuotaKind, params: QuotaParams): string {
   const spec = QUOTAS[kind];
   let paramsObj: Record<string, string>;
   if (typeof params === 'string') {
@@ -148,6 +178,56 @@ export async function consumeQuota(kind: QuotaKind, params: QuotaParams): Promis
   }
   const userId = paramsObj.userId ?? '';
   const threadId = paramsObj.threadId ?? '';
-  const key = spec.buildKey({ userId, threadId }, getTodayDateString());
+  return spec.buildKey({ userId, threadId }, getTodayDateString());
+}
+
+export async function consumeQuota(kind: QuotaKind, params: QuotaParams): Promise<QuotaResult> {
+  const spec = QUOTAS[kind];
+  const key = buildQuotaKey(kind, params);
   return checkQuota(key, spec.limit, spec.onRedisUnavailable, spec.onRedisError, spec.logPrefix);
+}
+
+/**
+ * Best-effort inverse of `consumeQuota`: decrement the daily counter,
+ * floored at 0, preserving the key's TTL (DECRBY/INCRBY keep TTL in Redis;
+ * the in-memory fallback keeps its original expiry). Call with the same
+ * kind + params used to consume — for `inline` that includes `threadId`,
+ * since the key is `ai_inline:<userId>:<threadId>:<date>`.
+ *
+ * Never throws to the caller. Error philosophy mirrors `consumeQuota`
+ * inversely: where consume falls back to the in-memory limiter (image
+ * quotas), refund decrements that same in-memory counter; where consume
+ * fails open (nothing was counted in Redis) or fails closed in production
+ * (nothing was counted — the request was denied), a Redis-unavailable
+ * refund is a logged no-op instead of inventing a counter. The known loss
+ * case is Redis going down between a successful consume and this refund:
+ * the refund is dropped (logged) so the caller never fails because of it.
+ */
+export async function refundDailyQuota(kind: QuotaKind, params: QuotaParams, amount = 1): Promise<void> {
+  const decrement = Math.floor(amount);
+  if (!Number.isFinite(decrement) || decrement <= 0) {
+    return;
+  }
+  const spec = QUOTAS[kind];
+  const key = buildQuotaKey(kind, params);
+  const r = getUpstashRedis();
+  if (!r) {
+    const policy = effectivePolicy(spec.onRedisUnavailable);
+    if (policy === 'inMemory') {
+      refundInMemoryQuota(key, decrement);
+    } else {
+      logger.error(`[${spec.logPrefix}] Redis unavailable, quota refund skipped (best-effort, "${policy}" policy)`);
+    }
+    return;
+  }
+  try {
+    await withRedisTimeout(r.eval(REFUND_DECR_FLOOR_LUA, [key], [decrement]) as Promise<number>, 4000);
+  } catch (error) {
+    const policy = effectivePolicy(spec.onRedisError);
+    if (policy === 'inMemory') {
+      refundInMemoryQuota(key, decrement);
+    } else {
+      logger.error(`[${spec.logPrefix}] Redis error, quota refund skipped (best-effort, "${policy}" policy)`, error);
+    }
+  }
 }

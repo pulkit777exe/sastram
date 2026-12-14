@@ -1,5 +1,6 @@
 import { expect } from 'chai';
 import sinon from 'sinon';
+import { TOXICITY_PARSE_FAILURE_SCORE } from '@/lib/ai/helpers';
 
 describe('AI Service — classifyToxicity', function () {
   this.timeout(10000);
@@ -55,15 +56,16 @@ describe('AI Service — classifyToxicity', function () {
       expect(score).to.equal(0);
     });
 
-    it('returns 0 when AI call fails', async function () {
+    // Failure/unparseable => REVIEW-equivalent sentinel (0.7), never silent ALLOW (0).
+    it('returns the failure sentinel when AI call fails', async function () {
       const { service, stub } = makeGeminiService();
       stub.rejects(new Error('API error'));
 
       const score = await service.classifyToxicity('Any content');
-      expect(score).to.equal(0);
+      expect(score).to.equal(TOXICITY_PARSE_FAILURE_SCORE);
     });
 
-    it('returns 0 when response has no toxicity field', async function () {
+    it('returns the failure sentinel when response has no toxicity field', async function () {
       const { service, stub } = makeGeminiService();
       stub.resolves({
         text: '{"result": "safe"}',
@@ -71,7 +73,7 @@ describe('AI Service — classifyToxicity', function () {
       });
 
       const score = await service.classifyToxicity('Content');
-      expect(score).to.equal(0);
+      expect(score).to.equal(TOXICITY_PARSE_FAILURE_SCORE);
     });
   });
 
@@ -109,22 +111,23 @@ describe('AI Service — classifyToxicity', function () {
       expect(score).to.equal(1);
     });
 
-    it('returns 0 when AI call fails', async function () {
+    // Failure/unparseable => REVIEW-equivalent sentinel (0.7), never silent ALLOW (0).
+    it('returns the failure sentinel when AI call fails', async function () {
       const { OpenAIService } = await import('@/lib/ai');
       const service = new OpenAIService('test-key');
       fetchStub.rejects(new Error('API timeout'));
 
       const score = await service.classifyToxicity('Any content');
-      expect(score).to.equal(0);
+      expect(score).to.equal(TOXICITY_PARSE_FAILURE_SCORE);
     });
 
-    it('returns 0 when response has no toxicity field', async function () {
+    it('returns the failure sentinel when response has no toxicity field', async function () {
       const { OpenAIService } = await import('@/lib/ai');
       const service = new OpenAIService('test-key');
       mockOpenAIResponse('{"error": "invalid"}');
 
       const score = await service.classifyToxicity('Content');
-      expect(score).to.equal(0);
+      expect(score).to.equal(TOXICITY_PARSE_FAILURE_SCORE);
     });
   });
 });

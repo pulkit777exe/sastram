@@ -21,11 +21,13 @@ export async function GET(req: NextRequest) {
     });
   }
 
-  // Knowledge promotion is best-effort and idempotent — never throws unhandled.
-  // promoteThreadsToKnowledgePages already handles per-thread try/catch and DB errors,
-  // but keep outer catch as safety net (KISS).
   try {
     const result = await promoteThreadsToKnowledgePages();
+    if (result.failed > 0) {
+      return NextResponse.json(fail('INTERNAL_ERROR', 'Knowledge promotion completed with failures'), {
+        status: HTTP_STATUS.INTERNAL,
+      });
+    }
     return NextResponse.json(ok(result));
   } catch (error) {
     logger.error('[cron/promote-knowledge] failed', error);

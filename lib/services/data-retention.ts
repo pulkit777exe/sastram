@@ -1,3 +1,4 @@
+import { SEARCH_CACHE_OWNER_EMAIL } from '@/modules/ai-search/types';
 import { prisma } from '@/lib/infrastructure/prisma';
 import { logger } from '@/lib/infrastructure/logger';
 
@@ -72,7 +73,7 @@ export async function purgeExpiredData(now = new Date()): Promise<RetentionResul
     'aiSearchResults',
     () =>
       prisma.aiSearchResult.findMany({
-        where: { expiresAt: { lt: now } },
+        where: { expiresAt: { lt: now }, session: { user: { email: SEARCH_CACHE_OWNER_EMAIL } } },
         select: { id: true },
         take: BATCH_SIZE,
       }),

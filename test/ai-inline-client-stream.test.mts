@@ -132,6 +132,92 @@ describe('@sai inline reply — client-streaming delivery', () => {
       sinon.assert.calledOnce(spendCapCheck);
     });
 
+    it('refunds consumed quota when the enqueue throws', async () => {
+      const { stub } = makeSideEffectsStub();
+      stub.enqueueAiInline = async () => {
+        throw new Error('enqueue exploded');
+      };
+      const quotaRefund = sinon.stub().resolves(undefined);
+
+      const result = await queueAiInlineIfRequested({
+        content: '@sai what changed?',
+        userId: 'refund-user-throw',
+        threadId: 'refund-thread-throw',
+        messageId: randomUUID(),
+        sideEffects: stub,
+        quotaCheck: async () => ({ allowed: true, used: 1 }),
+        quotaRefund,
+        spendCapCheck: async () => ({ allowed: true, remaining: 4, used: 1 }),
+      });
+
+      expect(result).to.deep.equal({ aiInlineQueued: false, aiInlineLimited: false, aiInlineStreaming: false });
+      sinon.assert.calledOnce(quotaRefund);
+      sinon.assert.calledWithExactly(quotaRefund, { userId: 'refund-user-throw', threadId: 'refund-thread-throw' });
+    });
+
+    it('refunds consumed quota when the enqueue reports dropped (ok:false)', async () => {
+      const { stub } = makeSideEffectsStub();
+      stub.enqueueAiInline = (async () => ({ ok: false })) as unknown as MessageSideEffectsPort['enqueueAiInline'];
+      const quotaRefund = sinon.stub().resolves(undefined);
+
+      const result = await queueAiInlineIfRequested({
+        content: '@sai what changed?',
+        userId: 'refund-user-dropped',
+        threadId: 'refund-thread-dropped',
+        messageId: randomUUID(),
+        sideEffects: stub,
+        quotaCheck: async () => ({ allowed: true, used: 1 }),
+        quotaRefund,
+        spendCapCheck: async () => ({ allowed: true, remaining: 4, used: 1 }),
+      });
+
+      expect(result).to.deep.equal({ aiInlineQueued: false, aiInlineLimited: false, aiInlineStreaming: false });
+      sinon.assert.calledOnce(quotaRefund);
+      sinon.assert.calledWithExactly(quotaRefund, { userId: 'refund-user-dropped', threadId: 'refund-thread-dropped' });
+    });
+
+    it('does not refund quota after a successful enqueue', async () => {
+      const { stub, calls } = makeSideEffectsStub();
+      const quotaRefund = sinon.stub().resolves(undefined);
+
+      const result = await queueAiInlineIfRequested({
+        content: '@sai what changed?',
+        userId: 'refund-user-success',
+        threadId: 'refund-thread-success',
+        messageId: randomUUID(),
+        sideEffects: stub,
+        quotaCheck: async () => ({ allowed: true, used: 1 }),
+        quotaRefund,
+        spendCapCheck: async () => ({ allowed: true, remaining: 4, used: 1 }),
+      });
+
+      expect(result.aiInlineQueued).to.equal(true);
+      expect(calls.enqueueAiInline).to.have.length(1);
+      sinon.assert.notCalled(quotaRefund);
+    });
+
+    it('a failing refund never masks the not-queued outcome', async () => {
+      const { stub } = makeSideEffectsStub();
+      stub.enqueueAiInline = async () => {
+        throw new Error('enqueue exploded');
+      };
+      const quotaRefund = sinon.stub().rejects(new Error('refund exploded'));
+
+      const result = await queueAiInlineIfRequested({
+        content: '@sai what changed?',
+        userId: 'refund-user-fails',
+        threadId: 'refund-thread-fails',
+        messageId: randomUUID(),
+        sideEffects: stub,
+        quotaCheck: async () => ({ allowed: true, used: 1 }),
+        quotaRefund,
+        spendCapCheck: async () => ({ allowed: true, remaining: 4, used: 1 }),
+      });
+
+      expect(result).to.deep.equal({ aiInlineQueued: false, aiInlineLimited: false, aiInlineStreaming: false });
+      sinon.assert.calledOnce(quotaRefund);
+    });
+
     it('enqueues the background job when clientStreams is not set', async () => {
       const { stub, calls } = makeSideEffectsStub();
       const result = await queueAiInlineIfRequested({

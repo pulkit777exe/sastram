@@ -1,4 +1,5 @@
-import { GoogleGenAI } from '@google/genai';
+import { GoogleGenAI, Type } from '@google/genai';
+import type { Schema } from '@google/genai';
 import { withRetry } from '@/lib/utils/retry';
 import { logger } from '@/lib/infrastructure/logger';
 import { getEnv } from '@/lib/config/env';
@@ -17,9 +18,77 @@ import {
   parseConflict,
   parseToxicity,
   parseResolutionScore,
+  TOXICITY_PARSE_FAILURE_SCORE,
 } from './helpers';
 import { THREAD_DNA_SYSTEM_PROMPT, CONFLICT_SYSTEM_PROMPT } from './prompts';
 import { getLangChainService } from '@/lib/services/ai-langchain';
+
+// Hand-mapped to the Gemini responseSchema subset (string enums, numeric
+// bounds, array sizes). The zod/manual parsers in helpers.ts still run on
+// the returned text afterwards as belt-and-suspenders.
+const THREAD_DNA_SCHEMA: Schema = {
+  type: Type.OBJECT,
+  required: ['questionType', 'expertiseLevel', 'topics', 'readTimeMinutes'],
+  properties: {
+    questionType: {
+      type: Type.STRING,
+      format: 'enum',
+      enum: ['factual', 'opinion', 'technical', 'comparison', 'other'],
+    },
+    expertiseLevel: {
+      type: Type.STRING,
+      format: 'enum',
+      enum: ['beginner', 'intermediate', 'advanced', 'expert'],
+    },
+    topics: { type: Type.ARRAY, items: { type: Type.STRING }, minItems: '1', maxItems: '5' },
+    readTimeMinutes: { type: Type.INTEGER, minimum: 1 },
+  },
+};
+
+const RESOLUTION_SCORE_SCHEMA: Schema = {
+  type: Type.OBJECT,
+  required: ['score'],
+  properties: {
+    score: { type: Type.INTEGER, minimum: 0, maximum: 100 },
+  },
+};
+
+const CONFLICT_SCHEMA: Schema = {
+  type: Type.OBJECT,
+  required: ['hasConflict'],
+  properties: {
+    hasConflict: { type: Type.BOOLEAN },
+    conflictingMessages: {
+      type: Type.ARRAY,
+      items: { type: Type.INTEGER },
+      minItems: '2',
+      maxItems: '2',
+    },
+    reason: { type: Type.STRING },
+  },
+};
+
+const TOXICITY_SCHEMA: Schema = {
+  type: Type.OBJECT,
+  required: ['toxicity'],
+  properties: {
+    toxicity: { type: Type.NUMBER, minimum: 0, maximum: 1 },
+  },
+};
+
+const IMAGE_MODERATION_SCHEMA: Schema = {
+  type: Type.OBJECT,
+  required: ['classification', 'confidence', 'reason'],
+  properties: {
+    classification: {
+      type: Type.STRING,
+      format: 'enum',
+      enum: ['SAFE', 'NSFW', 'UNKNOWN'],
+    },
+    confidence: { type: Type.NUMBER, minimum: 0, maximum: 1 },
+    reason: { type: Type.STRING },
+  },
+};
 
 export class GeminiService implements AIService {
   private ai: GoogleGenAI;
@@ -36,7 +105,12 @@ export class GeminiService implements AIService {
   private async generate(
     contents: Parameters<GoogleGenAI['models']['generateContent']>[0]['contents'],
     operation: string,
-    { model = this.flashModel, timeoutMs = 15_000, signal }: { model?: string; timeoutMs?: number; signal?: AbortSignal } = {}
+    {
+      model = this.flashModel,
+      timeoutMs = 15_000,
+      signal,
+      responseSchema,
+    }: { model?: string; timeoutMs?: number; signal?: AbortSignal; responseSchema?: Schema } = {}
   ): Promise<string> {
     const start = Date.now();
     // No external timer here: withRetry owns the per-attempt timeout. The
@@ -47,7 +121,10 @@ export class GeminiService implements AIService {
         this.ai.models.generateContent({
           model,
           contents,
-          config: { abortSignal: retrySignal },
+          config: {
+            abortSignal: retrySignal,
+            ...(responseSchema ? { responseMimeType: 'application/json', responseSchema } : {}),
+          },
         }),
       3,
       300,
@@ -126,10 +203,10 @@ export class GeminiService implements AIService {
 
   async generateThreadSummary(messages: MessageInput[], signal?: AbortSignal): Promise<string> {
     try {
-      const langchainService = getLangChainService();
-      return await langchainService.generateThreadSummary(messages);
+      const summarizerService = getLangChainService();
+      return await summarizerService.generateThreadSummary(messages);
     } catch (error) {
-      logger.warn('[GeminiService.generateThreadSummary] LangChain failed, falling back to basic', {
+      logger.warn('[GeminiService.generateThreadSummary] thread summarizer failed, falling back to basic', {
         error,
       });
       return this.generateSummary(buildMessageContent(messages), signal);
@@ -141,7 +218,7 @@ export class GeminiService implements AIService {
     const prompt = `${THREAD_DNA_SYSTEM_PROMPT}\n\nMessages:\n${content}\n\nJSON:`;
 
     try {
-      return parseThreadDNA(await this.generate(prompt, 'thread-dna', { signal }));
+      return parseThreadDNA(await this.generate(prompt, 'thread-dna', { signal, responseSchema: THREAD_DNA_SCHEMA }));
     } catch (error) {
       logger.error('[GeminiService.generateThreadDNA]', { error });
       throw error;
@@ -153,12 +230,14 @@ export class GeminiService implements AIService {
     const prompt =
       'Calculate a resolution score (0-100) for this thread. Consider: ' +
       'clear answer/solution present, depth of responses, consensus level, comprehensiveness. ' +
-      'Return ONLY a single integer 0-100.\n\nMessages:\n' +
+      'Return ONLY a JSON object {"score": <integer 0-100>}.\n\nMessages:\n' +
       content +
-      '\n\nScore:';
+      '\n\nJSON:';
 
     try {
-      return parseResolutionScore(await this.generate(prompt, 'resolution-score', { signal }));
+      return parseResolutionScore(
+        await this.generate(prompt, 'resolution-score', { signal, responseSchema: RESOLUTION_SCORE_SCHEMA })
+      );
     } catch (error) {
       logger.error('[GeminiService.calculateResolutionScore]', { error });
       throw error;
@@ -170,7 +249,7 @@ export class GeminiService implements AIService {
     const prompt = `${CONFLICT_SYSTEM_PROMPT}\n\nMessages:\n${content}\n\nJSON:`;
 
     try {
-      return parseConflict(await this.generate(prompt, 'detect-conflicts', { signal }));
+      return parseConflict(await this.generate(prompt, 'detect-conflicts', { signal, responseSchema: CONFLICT_SCHEMA }));
     } catch (error) {
       logger.error('[GeminiService.detectConflicts]', { error });
       throw error;
@@ -207,11 +286,17 @@ export class GeminiService implements AIService {
       `Text to analyze:\n${wrapUserContent(content.substring(0, MAX_CONTENT_CHARS))}\n\nJSON:`;
 
     try {
-      const text = await this.generate(prompt, 'classify-toxicity', { timeoutMs: 10_000, signal });
+      const text = await this.generate(prompt, 'classify-toxicity', {
+        timeoutMs: 10_000,
+        signal,
+        responseSchema: TOXICITY_SCHEMA,
+      });
       return parseToxicity(text);
     } catch (error) {
-      logger.warn('[GeminiService.classifyToxicity] AI failed, returning safe score', { error });
-      return 0;
+      // A failed classifier call is unknown risk, not safety — return the
+      // same review-equivalent sentinel as an unparseable response.
+      logger.warn('[GeminiService.classifyToxicity] AI failed, returning review-equivalent score', { error });
+      return TOXICITY_PARSE_FAILURE_SCORE;
     }
   }
 
@@ -230,7 +315,7 @@ export class GeminiService implements AIService {
           },
         ],
         'moderate-image',
-        { signal }
+        { signal, responseSchema: IMAGE_MODERATION_SCHEMA }
       );
 
       const parsedResponse = JSON.parse(cleanJsonText(responseText));

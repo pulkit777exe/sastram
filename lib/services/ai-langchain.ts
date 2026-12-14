@@ -1,42 +1,69 @@
-import { Document } from '@langchain/core/documents';
-import { RecursiveCharacterTextSplitter } from '@langchain/textsplitters';
-import { ChatGoogleGenerativeAI } from '@langchain/google-genai';
-import { ChatOpenAI } from '@langchain/openai';
-import type { LLMResult } from '@langchain/core/outputs';
+import { GoogleGenAI } from '@google/genai';
+import { withRetry } from '@/lib/utils/retry';
 import { logger } from '@/lib/infrastructure/logger';
 import { getEnv } from '@/lib/config/env';
 import { logAiUsage } from '@/lib/services/ai-usage-logger';
 import type { MessageInput } from '@/lib/ai';
 
+// Map-reduce thread summarizer over the direct provider calls (same shapes
+// as lib/ai/gemini.ts / openai.ts). The module/export names are retained for
+// existing importers; LangChain itself is no longer used — chunking is a
+// small hand-rolled splitter with the same size/overlap budget as before.
+
 const MAX_CHUNK_CHARS = 8000; // fits within Gemini 8k context window with headroom
 const CHUNK_OVERLAP_CHARS = 500; // preserves sentence continuity across boundaries
+const MAX_CHUNKS = 20;
 
-function buildMessageDocuments(messages: MessageInput[]): Document[] {
-  return messages.map((message, index) => {
-    let timestampPrefix = '';
-    if (message.createdAt !== undefined && message.createdAt !== null) {
-      timestampPrefix = `[${new Date(message.createdAt).toISOString()}] `;
-    }
-    let replyIndent = '';
-    if (message.depth !== undefined && message.depth !== null && message.depth > 0) {
-      replyIndent = '  (reply) ';
-    }
-    const senderName = message.sender?.name ?? 'Unknown';
-    const formattedContent = `${timestampPrefix}${replyIndent}${senderName}: ${message.content}`;
-    return new Document({
-      pageContent: formattedContent.substring(0, MAX_CHUNK_CHARS),
-      metadata: { messageId: index + 1 },
-    });
-  });
+function formatMessage(message: MessageInput): string {
+  let timestampPrefix = '';
+  if (message.createdAt !== undefined && message.createdAt !== null) {
+    timestampPrefix = `[${new Date(message.createdAt).toISOString()}] `;
+  }
+  let replyIndent = '';
+  if (message.depth !== undefined && message.depth !== null && message.depth > 0) {
+    replyIndent = '  (reply) ';
+  }
+  const senderName = message.sender?.name ?? 'Unknown';
+  const formattedContent = `${timestampPrefix}${replyIndent}${senderName}: ${message.content}`;
+  return formattedContent.substring(0, MAX_CHUNK_CHARS);
 }
 
-async function splitIntoChunks(documents: Document[]): Promise<Document[]> {
-  const textSplitter = new RecursiveCharacterTextSplitter({
-    chunkSize: MAX_CHUNK_CHARS,
-    chunkOverlap: CHUNK_OVERLAP_CHARS,
-    separators: ['\n\n', '\n', '. ', ' '],
-  });
-  return textSplitter.splitDocuments(documents);
+const SPLIT_SEPARATORS = ['\n\n', '\n', '. ', ' '] as const;
+
+function splitText(text: string): string[] {
+  if (text.length <= MAX_CHUNK_CHARS) return [text];
+  const chunks: string[] = [];
+  let start = 0;
+  while (start < text.length) {
+    const windowEnd = Math.min(start + MAX_CHUNK_CHARS, text.length);
+    if (windowEnd === text.length) {
+      chunks.push(text.slice(start));
+      break;
+    }
+    // Prefer a separator break in the second half of the window so chunks
+    // stay reasonably full; fall back to a hard cut mid-text.
+    const searchFrom = start + Math.floor(MAX_CHUNK_CHARS / 2);
+    let end = windowEnd;
+    for (const separator of SPLIT_SEPARATORS) {
+      const separatorIndex = text.lastIndexOf(separator, windowEnd);
+      if (separatorIndex >= searchFrom) {
+        end = separatorIndex + separator.length;
+        break;
+      }
+    }
+    chunks.push(text.slice(start, end));
+    // Slide back by the overlap for continuity, always making progress.
+    start = Math.max(end - CHUNK_OVERLAP_CHARS, start + 1);
+  }
+  return chunks;
+}
+
+function splitIntoChunks(messages: MessageInput[]): string[] {
+  const chunks: string[] = [];
+  for (const message of messages) {
+    chunks.push(...splitText(formatMessage(message)));
+  }
+  return chunks;
 }
 
 const MAP_PROMPT_PREFIX =
@@ -54,98 +81,114 @@ function buildReducePrompt(context: string): string {
   return REDUCE_PROMPT_PREFIX + context + REDUCE_PROMPT_SUFFIX;
 }
 
-async function invokeModel(
-  model: ChatGoogleGenerativeAI | ChatOpenAI,
-  prompt: string,
-  usageTracker: { handleLLMEnd(output: LLMResult): void }
-): Promise<string> {
-  const result = await model.invoke(prompt, { callbacks: [usageTracker] });
-  if (typeof result === 'string') return result;
-  const content = (result as unknown as { content: unknown }).content;
-  if (typeof content === 'string') return content;
-  if (Array.isArray(content)) {
-    const textParts: string[] = [];
-    for (const part of content) {
-      if (typeof part === 'string') {
-        textParts.push(part);
-      } else {
-        const textValue = (part as { text?: string }).text;
-        if (textValue !== undefined && textValue !== null) {
-          textParts.push(textValue);
-        } else {
-          textParts.push('');
+interface UsageTotals {
+  inputTokens: number;
+  outputTokens: number;
+}
+
+type InvokeModel = (prompt: string, usage: UsageTotals) => Promise<string>;
+
+function createGeminiInvoker(apiKey: string, model: string): InvokeModel {
+  const ai = new GoogleGenAI({ apiKey });
+  return async (prompt, usage) => {
+    const result = await withRetry(
+      (signal) =>
+        ai.models.generateContent({
+          model,
+          contents: prompt,
+          config: { abortSignal: signal, maxOutputTokens: 2048, temperature: 0.3 },
+        }),
+      3,
+      300,
+      15_000
+    );
+    usage.inputTokens += result.usageMetadata?.promptTokenCount ?? 0;
+    usage.outputTokens += result.usageMetadata?.candidatesTokenCount ?? 0;
+    return result.text ?? '';
+  };
+}
+
+function createOpenAiInvoker(apiKey: string, model: string): InvokeModel {
+  const headers = {
+    'Content-Type': 'application/json',
+    Authorization: `Bearer ${apiKey}`,
+  };
+  return async (prompt, usage) => {
+    const data = await withRetry(
+      async (signal) => {
+        const response = await fetch('https://api.openai.com/v1/chat/completions', {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({
+            model,
+            messages: [{ role: 'user', content: prompt }],
+            max_tokens: 2048,
+            temperature: 0.3,
+          }),
+          signal,
+        });
+        if (!response.ok) {
+          const errorText = await response.text().catch(() => response.statusText);
+          throw new Error(`OpenAI ${response.status}: ${errorText}`);
         }
-      }
-    }
-    return textParts.join('');
-  }
-  return String(content ?? '');
+        return response.json();
+      },
+      3,
+      300,
+      15_000
+    );
+    usage.inputTokens += data.usage?.prompt_tokens ?? 0;
+    usage.outputTokens += data.usage?.completion_tokens ?? 0;
+    return data.choices?.[0]?.message?.content ?? '';
+  };
 }
 
 export interface LangChainAIService {
   generateThreadSummary(messages: MessageInput[]): Promise<string>;
 }
 
-const MAX_CHUNKS = 20;
-
-function createLangChainService(
-  model: ChatGoogleGenerativeAI | ChatOpenAI,
+function createThreadSummaryService(
+  invoke: InvokeModel,
   usageProvider: string,
   usageModel: string
 ): LangChainAIService {
   return {
     async generateThreadSummary(messages: MessageInput[]): Promise<string> {
-      const messageDocuments = buildMessageDocuments(messages);
-      if (messageDocuments.length === 0) {
+      if (messages.length === 0) {
         return 'No messages to summarize.';
       }
 
-      const allChunks = await splitIntoChunks(messageDocuments);
-      const limitedChunks = allChunks.slice(0, MAX_CHUNKS);
+      const limitedChunks = splitIntoChunks(messages).slice(0, MAX_CHUNKS);
 
-      logger.info(`[LangChain] Summarizing ${messages.length} messages in ${limitedChunks.length} chunks`);
+      logger.info(`[thread-summarizer] Summarizing ${messages.length} messages in ${limitedChunks.length} chunks`);
 
-      let totalInputTokens = 0;
-      let totalOutputTokens = 0;
-
-      const usageTracker = {
-        handleLLMEnd(output: LLMResult) {
-          const usage = output.llmOutput?.usage as Record<string, number> | undefined;
-          if (usage) {
-            totalInputTokens += usage.prompt_tokens ?? usage.input_tokens ?? 0;
-            totalOutputTokens += usage.completion_tokens ?? usage.output_tokens ?? 0;
-          }
-        },
-      };
-
+      const usage: UsageTotals = { inputTokens: 0, outputTokens: 0 };
       const start = Date.now();
 
       const summaries = await Promise.all(
-        limitedChunks.map((chunkDocument: Document) =>
-          invokeModel(model, buildMapPrompt(chunkDocument.pageContent), usageTracker)
-        )
+        limitedChunks.map((chunk) => invoke(buildMapPrompt(chunk), usage))
       );
 
-      const combinedSummary = await invokeModel(model, buildReducePrompt(summaries.join('\n\n')), usageTracker);
+      const combinedSummary = await invoke(buildReducePrompt(summaries.join('\n\n')), usage);
 
       logAiUsage({
         operation: 'thread-summary',
         provider: usageProvider,
         model: usageModel,
-        inputTokens: totalInputTokens,
-        outputTokens: totalOutputTokens,
+        inputTokens: usage.inputTokens,
+        outputTokens: usage.outputTokens,
         latencyMs: Date.now() - start,
-      }).catch((loggingError) => logger.warn('[ai-langchain] usage log failed', { error: loggingError }));
+      }).catch((loggingError) => logger.warn('[thread-summarizer] usage log failed', { error: loggingError }));
 
       return combinedSummary;
     },
   };
 }
 
-let langchainService: LangChainAIService | null = null;
+let summarizerService: LangChainAIService | null = null;
 
 export function getLangChainService(): LangChainAIService {
-  if (langchainService !== null) return langchainService;
+  if (summarizerService !== null) return summarizerService;
 
   const envConfig = getEnv();
   const providerName = envConfig.AI_PROVIDER;
@@ -157,27 +200,17 @@ export function getLangChainService(): LangChainAIService {
   }
 
   if (apiKey === undefined || apiKey.length === 0) {
-    logger.warn('[LangChain] AI provider not configured');
+    logger.warn('[thread-summarizer] AI provider not configured');
     throw new Error('AI provider not configured');
   }
 
   if (providerName === 'gemini') {
-    const model = new ChatGoogleGenerativeAI({
-      apiKey,
-      model: getEnv().GEMINI_FLASH_MODEL,
-      maxOutputTokens: 2048,
-      temperature: 0.3,
-    });
-    langchainService = createLangChainService(model, 'gemini', 'gemini-flash');
+    const model = envConfig.GEMINI_FLASH_MODEL;
+    summarizerService = createThreadSummaryService(createGeminiInvoker(apiKey, model), 'gemini', model);
   } else {
-    const model = new ChatOpenAI({
-      apiKey,
-      model: getEnv().OPENAI_MODEL,
-      maxTokens: 2048,
-      temperature: 0.3,
-    });
-    langchainService = createLangChainService(model, 'openai', 'gpt-4o-mini');
+    const model = envConfig.OPENAI_MODEL;
+    summarizerService = createThreadSummaryService(createOpenAiInvoker(apiKey, model), 'openai', model);
   }
 
-  return langchainService;
+  return summarizerService;
 }

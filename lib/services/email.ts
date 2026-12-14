@@ -47,8 +47,12 @@ export async function sendEmail({
   }
   logger.info(`Queued email job (${type}) for ${recipients}`);
 
-  // The real provider id only exists once the job runs; this is a queue receipt.
-  return { id: `email-${Date.now()}` };
+  // The real provider id only exists once the job runs (sendEmailNow returns
+  // it from Resend); enqueueJob currently exposes no id. Prefer an id on the
+  // enqueue result when present, otherwise keep this queue receipt fallback.
+  const enqueuedId = (enqueued as { id?: unknown }).id;
+  const providerId = typeof enqueuedId === 'string' && enqueuedId ? enqueuedId : undefined;
+  return { id: providerId ?? `email-${Date.now()}` };
 }
 
 export async function sendEmailNow({
