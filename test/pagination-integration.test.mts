@@ -1,4 +1,4 @@
-import { expect } from 'chai';
+import { describe, it, beforeAll, afterAll, expect } from 'vitest';
 import { prisma } from '@/lib/infrastructure/prisma';
 
 async function dbAvailable(): Promise<boolean> {
@@ -10,18 +10,17 @@ async function dbAvailable(): Promise<boolean> {
   }
 }
 
-describe('Pagination — getThreadMessagesPaginated', function () {
-  this.timeout(15000);
+describe('Pagination — getThreadMessagesPaginated', { timeout: 15000 }, function () {
 
   let hasDb = false;
   let testUserId: string;
   let testThreadId: string;
 
-  before(async function () {
+  beforeAll(async function () {
     hasDb = await dbAvailable();
     if (!hasDb) {
       console.log('[FTS Search] Database unavailable — skipping integration tests');
-      this.skip();
+      return;
     }
 
     // Create test data: a user, a thread, and 120 messages
@@ -55,7 +54,7 @@ describe('Pagination — getThreadMessagesPaginated', function () {
     await prisma.message.createMany({ data: messages });
   });
 
-  after(async function () {
+  afterAll(async function () {
     if (!hasDb) return;
     // Clean up test data
     await prisma.message.deleteMany({ where: { threadId: testThreadId } });
@@ -63,14 +62,16 @@ describe('Pagination — getThreadMessagesPaginated', function () {
     await prisma.user.delete({ where: { id: testUserId } }).catch(() => {});
   });
 
-  it('returns correct totalCount', async function () {
+  it('returns correct totalCount', async (ctx) => {
+    if (!hasDb) ctx.skip();
     const { getThreadMessagesPaginated } = await import('@/modules/threads/read');
     const result = await getThreadMessagesPaginated(testThreadId, null, 50);
-    if (typeof result.totalCount !== 'number') this.skip();
+    if (typeof result.totalCount !== 'number') ctx.skip();
     expect(result.totalCount).to.equal(120);
   });
 
-  it('returns first page with hasMore=true when more messages exist', async function () {
+  it('returns first page with hasMore=true when more messages exist', async (ctx) => {
+    if (!hasDb) ctx.skip();
     const { getThreadMessagesPaginated } = await import('@/modules/threads/read');
     const result = await getThreadMessagesPaginated(testThreadId, null, 50);
     expect(result.hasMore).to.be.true;
@@ -78,7 +79,8 @@ describe('Pagination — getThreadMessagesPaginated', function () {
     expect(result.messages).to.have.lengthOf(50);
   });
 
-  it('returns second page with hasMore=true', async function () {
+  it('returns second page with hasMore=true', async (ctx) => {
+    if (!hasDb) ctx.skip();
     const { getThreadMessagesPaginated } = await import('@/modules/threads/read');
     const firstPage = await getThreadMessagesPaginated(testThreadId, null, 50);
     const secondPage = await getThreadMessagesPaginated(testThreadId, firstPage.nextCursor ?? undefined, 50);
@@ -94,7 +96,8 @@ describe('Pagination — getThreadMessagesPaginated', function () {
     }
   });
 
-  it('returns last page with hasMore=false', async function () {
+  it('returns last page with hasMore=false', async (ctx) => {
+    if (!hasDb) ctx.skip();
     const { getThreadMessagesPaginated } = await import('@/modules/threads/read');
     const firstPage = await getThreadMessagesPaginated(testThreadId, null, 50);
     const secondPage = await getThreadMessagesPaginated(testThreadId, firstPage.nextCursor ?? undefined, 50);
@@ -104,22 +107,25 @@ describe('Pagination — getThreadMessagesPaginated', function () {
     expect(lastPage.messages).to.have.lengthOf(20);
   });
 
-  it('caps limit at 100', async function () {
+  it('caps limit at 100', async (ctx) => {
+    if (!hasDb) ctx.skip();
     const { getThreadMessagesPaginated } = await import('@/modules/threads/read');
     const result = await getThreadMessagesPaginated(testThreadId, null, 500);
     expect(result.messages.length).to.be.at.most(100);
   });
 
-  it('returns empty array for non-existent thread', async function () {
+  it('returns empty array for non-existent thread', async (ctx) => {
+    if (!hasDb) ctx.skip();
     const { getThreadMessagesPaginated } = await import('@/modules/threads/read');
     const result = await getThreadMessagesPaginated('nonexistentThreadId123', null, 50);
     expect(result.messages).to.deep.equal([]);
     expect(result.hasMore).to.be.false;
-    if (typeof result.totalCount !== 'number') this.skip();
+    if (typeof result.totalCount !== 'number') ctx.skip();
     expect(result.totalCount).to.equal(0);
   });
 
-  it('returns messages in ascending order (oldest first)', async function () {
+  it('returns messages in ascending order (oldest first)', async (ctx) => {
+    if (!hasDb) ctx.skip();
     const { getThreadMessagesPaginated } = await import('@/modules/threads/read');
     const result = await getThreadMessagesPaginated(testThreadId, null, 10);
     for (let i = 1; i < result.messages.length; i++) {
@@ -129,7 +135,8 @@ describe('Pagination — getThreadMessagesPaginated', function () {
     }
   });
 
-  it('includes author info on messages', async function () {
+  it('includes author info on messages', async (ctx) => {
+    if (!hasDb) ctx.skip();
     const { getThreadMessagesPaginated } = await import('@/modules/threads/read');
     const result = await getThreadMessagesPaginated(testThreadId, null, 1);
     expect(result.messages[0].author).to.have.property('id', testUserId);

@@ -1,5 +1,4 @@
-import { describe, it, before, after } from 'mocha';
-import { expect } from 'chai';
+import { describe, it, beforeAll, afterAll, expect } from 'vitest';
 import { prisma } from '@/lib/infrastructure/prisma';
 import { searchThreads, searchMessages } from '@/modules/search/repository';
 
@@ -18,11 +17,10 @@ describe('FTS Search with GIN indexes', () => {
   let testThreadId: string;
   let testUserId: string;
 
-  before(async function () {
+  beforeAll(async function () {
     dbOk = await dbAvailable();
     if (!dbOk) {
       console.warn('[FTS Search] Database unavailable — skipping integration tests');
-      this.skip();
       return;
     }
 
@@ -59,8 +57,8 @@ describe('FTS Search with GIN indexes', () => {
     });
   });
 
-  it('should search threads using fts_vector column', async function () {
-    if (!dbOk) this.skip();
+  it('should search threads using fts_vector column', async (ctx) => {
+    if (!dbOk) ctx.skip();
     const result = await searchThreads('docker networking');
     expect(result.threads.length).to.be.greaterThan(0);
     const match = result.threads.find((t) => t.id === testThreadId);
@@ -68,8 +66,8 @@ describe('FTS Search with GIN indexes', () => {
     expect(match!.name).to.equal('Docker Networking Guide');
   });
 
-  it('should search messages using fts_vector column', async function () {
-    if (!dbOk) this.skip();
+  it('should search messages using fts_vector column', async (ctx) => {
+    if (!dbOk) ctx.skip();
     const result = await searchMessages('bridge networks');
     expect(result.messages.length).to.be.greaterThan(0);
     const match = result.messages.find((m) => m.id === `msg-${testId}`);
@@ -77,8 +75,8 @@ describe('FTS Search with GIN indexes', () => {
     expect(match!.content).to.include('bridge networks');
   });
 
-  it('should return empty for non-matching query', async function () {
-    if (!dbOk) this.skip();
+  it('should return empty for non-matching query', async (ctx) => {
+    if (!dbOk) ctx.skip();
     const [threadResult, messageResult] = await Promise.all([
       searchThreads('xyznonexistentzzz'),
       searchMessages('xyznonexistentzzz'),
@@ -87,7 +85,7 @@ describe('FTS Search with GIN indexes', () => {
     expect(messageResult.messages.length).to.equal(0);
   });
 
-  after(async () => {
+  afterAll(async () => {
     if (!dbOk) return;
     await prisma.$executeRaw`DELETE FROM "messages" WHERE "id" = ${`msg-${testId}`}`;
     await prisma.$executeRaw`DELETE FROM "threads" WHERE "id" = ${testThreadId}`;

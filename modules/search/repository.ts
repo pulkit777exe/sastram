@@ -17,9 +17,39 @@ const TRGM_MIN_SIMILARITY = 0.3;
 // relations). No eval set exists yet — 0.3 is a conservative floor and this
 // constant needs calibration against labelled queries.
 const VECTOR_MIN_SIMILARITY = 0.3;
-// Scoring/pagination happen in memory, so candidates must be fetched whole
-// to keep totals honest; corpus is small (free-tier), cap bounds the work.
+// Messages/users are scored in memory (tokenScore tiers plus matched/all-token
+// bonuses and like/follower/recency terms in scoreMessage/scoreUser), so
+// candidates are fetched by recency (messages) or followerCount (users),
+// scored, then sliced. Totals are NOT scored.length: they come from a COUNT
+// over the SAME Prisma where used for the candidate fetch (message.count /
+// user.count in searchMessages/searchUsers), so the total stays honest past
+// the candidate window. Every prefiltered candidate scores > 0 (a substring
+// token match is >= 0.7 in tokenScore), so that COUNT is the scored total the
+// window truncates.
+//
+// Residual truncation (honest limits of this design): ranking is computed
+// only over the fetched window — a match older (messages) or with fewer
+// followers (users) than the window cannot outrank window rows, and once
+// offset passes the window's scored rows a page can be short/empty even
+// though total (and hasMore) says more matches exist. The window grows with
+// offset (searchCandidateTake) up to SEARCH_CANDIDATE_CAP_MAX; the route and
+// action layers cap offset at 1000, so via those entry points the take is the
+// 5000 floor and pages (limit <= 100) always fill from the window.
+//
+// SQL-side scoring (ORDER BY word_similarity/similarity in SQL) was rejected:
+// it cannot replicate tokenScore's exact-word/substring/Levenshtein tiers
+// (Postgres levenshtein() needs fuzzystrmatch, which no migration or
+// extension enables), and widening the prefilter to fuzzy matches would
+// change the candidate universe — a behavior change, not just an honesty fix.
 const SEARCH_CANDIDATE_CAP = 5000;
+const SEARCH_CANDIDATE_CAP_MAX = 20000;
+
+/** Candidate window for in-memory scoring: at least the floor cap, enough to fill the requested page when possible, never above the max. */
+function searchCandidateTake(offset: number, limit: number): number {
+  if (!Number.isFinite(offset) || !Number.isFinite(limit)) return SEARCH_CANDIDATE_CAP;
+  const needed = Math.floor(offset) + Math.floor(limit) + 1;
+  return Math.min(SEARCH_CANDIDATE_CAP_MAX, Math.max(SEARCH_CANDIDATE_CAP, needed));
+}
 
 function normalizeQuery(query: string): string {
   return query.toLowerCase().trim().replace(/\s+/g, ' ');
@@ -440,7 +470,7 @@ export async function searchMessages(
     if (trimmed.length < 2) return { messages: [], total: 0, hasMore: false };
     const tokens = tokenize(trimmed);
     const norm = normalizeQuery(trimmed);
-    const cacheKey = `srch:messages:v3:${hashNormalizedQuery(norm)}:${viewerScopeKey(viewerUserId, viewerRole)}:${threadId ?? 'all'}:${limit}:${offset}`;
+    const cacheKey = `srch:messages:v4:${hashNormalizedQuery(norm)}:${viewerScopeKey(viewerUserId, viewerRole)}:${threadId ?? 'all'}:${limit}:${offset}`;
     const cached = await getSearchCache<{ messages: Awaited<ReturnType<typeof prisma.message.findMany>>; total: number; hasMore: boolean }>(cacheKey);
     if (cached) return cached;
 
@@ -452,7 +482,7 @@ export async function searchMessages(
         thread: { select: { id: true, name: true, slug: true } },
       },
       orderBy: { createdAt: 'desc' },
-      take: SEARCH_CANDIDATE_CAP,
+      take: searchCandidateTake(offset, limit),
     });
     const effectiveTokens = tokens.length ? tokens : [trimmed.toLowerCase()];
     const scored = candidates
@@ -460,8 +490,20 @@ export async function searchMessages(
       .filter((x) => x.score > 0)
       .sort((a, b) => b.score - a.score);
     const page = scored.slice(offset, offset + limit).map((x) => x.message);
-    const hasMore = offset + page.length < scored.length;
-    const result = { messages: page, total: scored.length, hasMore };
+    // Honest total: COUNT over the exact same where as the candidate fetch
+    // (content prefilter + thread visibility + optional thread scope), so
+    // the total is not truncated at the candidate window like scored.length
+    // was. Falls back to the window-scored length if the COUNT fails
+    // (same pattern as the threads-hybrid count below).
+    let total = scored.length;
+    try {
+      const count = await prisma.message.count({ where });
+      if (Number.isFinite(count)) total = Math.max(count, scored.length);
+    } catch (e) {
+      logger.warn('[searchMessages] count query failed, falling back to window total', { error: e });
+    }
+    const hasMore = offset + page.length < total;
+    const result = { messages: page, total, hasMore };
     await setSearchCache(cacheKey, result);
     return result;
   } catch (error) {
@@ -478,7 +520,7 @@ export async function searchUsers(query: string, limit: number = 20, offset: num
     if (trimmed.length < 2) return { users: [], total: 0, hasMore: false };
     const tokens = tokenize(trimmed);
     const norm = normalizeQuery(trimmed);
-    const cacheKey = `srch:users:v3:${hashNormalizedQuery(norm)}:${viewerId ? `u:${viewerId}` : 'anon'}:${limit}:${offset}`;
+    const cacheKey = `srch:users:v4:${hashNormalizedQuery(norm)}:${viewerId ? `u:${viewerId}` : 'anon'}:${limit}:${offset}`;
     const cached = await getSearchCache<{ users: Array<{ id: string; name: string | null; image: string | null; bio?: string | null; followerCount: number; followingCount: number }>; total: number; hasMore: boolean }>(cacheKey);
     if (cached) return cached;
 
@@ -518,7 +560,7 @@ export async function searchUsers(query: string, limit: number = 20, offset: num
         followingCount: true,
       },
       orderBy: [{ followerCount: 'desc' }],
-      take: SEARCH_CANDIDATE_CAP,
+      take: searchCandidateTake(offset, limit),
     });
     const effectiveTokens = tokens.length ? tokens : [trimmed.toLowerCase()];
     const scored = candidates
@@ -530,8 +572,21 @@ export async function searchUsers(query: string, limit: number = 20, offset: num
       const { bio: _bio, ...rest } = user;
       return rest;
     });
-    const hasMore = offset + page.length < scored.length;
-    const result = { users: page, total: scored.length, hasMore };
+    // Honest total: COUNT over the exact same where as the candidate fetch
+    // (name prefilter + ACTIVE/not-deleted + profile-privacy predicate), so
+    // the total is not truncated at the candidate window like scored.length
+    // was — and private profiles stay out of the count exactly as they stay
+    // out of candidates. Falls back to the window-scored length if the COUNT
+    // fails (same pattern as the threads-hybrid count above).
+    let total = scored.length;
+    try {
+      const count = await prisma.user.count({ where });
+      if (Number.isFinite(count)) total = Math.max(count, scored.length);
+    } catch (e) {
+      logger.warn('[searchUsers] count query failed, falling back to window total', { error: e });
+    }
+    const hasMore = offset + page.length < total;
+    const result = { users: page, total, hasMore };
     await setSearchCache(cacheKey, result);
     return result;
   } catch (error) {
