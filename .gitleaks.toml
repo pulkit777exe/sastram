@@ -3,7 +3,7 @@
 
 [allowlist]
   description = "Allowlisted files: templates and test fixtures only, never a real .env"
-  paths = ['''\.env\.sample$''', '''\.env\.example$''', '''\.env\.test$''']
+  paths = ['''\.env\.sample$''', '''\.env\.example$''', '''\.env\.test$''', '''e2e/\.env\.e2e$''', '''e2e/\.env\.e2e\.sample$''']
   # Obviously-fake Gemini fixtures can exceed the rule's length threshold
   # (real keys are random); allowlist the fixture fragments, not the pattern.
   # `.env.example` documents variables with inline `#` comments; the default
@@ -14,6 +14,10 @@
     '''(?i)^(?:NEXT_PUBLIC_)?BETTER_AUTH_[A-Z_]+$''',
     '''^#[^\n]*''',
     '''(?i)AIza(?:Sy)?[-_]?(?:valid|test|dummy)''',
+    # Local *_test database URLs in fixtures (localhost only — never a hosted DB).
+    '''postgresql://[^\s]*@(localhost|127\.0\.0\.1)[^\s]*_test''',
+    # Gemini-shaped UI placeholders made of repeated X characters (ApiKeysModal).
+    '''AIza[a-zA-Z0-9_-]*X{4,}''',
   ]
 
 [[rules]]
