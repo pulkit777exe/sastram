@@ -35,9 +35,12 @@ export interface Message {
 
   // Null once the author is soft-deleted; render as a deleted/anonymous user.
   sender: Sender | null;
-  thread: {
+  // Optional: server-mapped client messages no longer embed a per-message
+  // thread object (threadId + page-level title/slug carry the same data);
+  // locally constructed messages may still provide it.
+  thread?: {
     id: string;
-    name: string;
+    name?: string;
     slug: string;
   };
   attachments: Attachment[];

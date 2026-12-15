@@ -6,11 +6,11 @@ import { logger } from '@/lib/infrastructure/logger';
 import { AppError } from '@/lib/utils/errors';
 import { rateLimit } from '@/lib/services/rate-limit';
 import {
-  listThreadedSessions,
+  listThreadedSessionsLite,
   listUserSearchSessions,
   getSearchSession,
   softDeleteSearchSession,
-} from '@/modules/ai-search/repository';
+} from '@/modules/ai-search';
 
 export const maxDuration = 30;
 
@@ -91,7 +91,9 @@ export async function GET(request: NextRequest) {
 
     let result;
     if (threaded) {
-      result = await listThreadedSessions(session.user.id, { limit: safeLimit, cursor });
+      // Lite list for the history drawer: scalar fields + lite children only.
+      // Full detail is fetched on select via GET ?id= above (owner-scoped).
+      result = await listThreadedSessionsLite(session.user.id, { limit: safeLimit, cursor });
     } else {
       result = await listUserSearchSessions(session.user.id, { limit: safeLimit, cursor });
     }

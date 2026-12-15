@@ -3,7 +3,6 @@ import { requireSessionOrThrow } from '@/modules/auth';
 import { ok, fail, HTTP_STATUS } from '@/lib/utils/api-response';
 import { getUserBootstrapProfile } from '@/modules/users/repository';
 import { getUnreadCount } from '@/modules/notifications/repository';
-import { getUserActivity } from '@/modules/activity/repository';
 import { rateLimit } from '@/lib/services/rate-limit';
 import { logger } from '@/lib/infrastructure/logger';
 
@@ -23,10 +22,9 @@ export async function GET() {
   const userId = session.user.id;
 
   try {
-    const [user, unreadNotificationCount, activity] = await Promise.all([
+    const [user, unreadNotificationCount] = await Promise.all([
       getUserBootstrapProfile(userId),
       getUnreadCount(userId),
-      getUserActivity(userId, 5, 0),
     ]);
 
     if (!user) {
@@ -42,7 +40,6 @@ export async function GET() {
           role: user.role,
         },
         unreadNotificationCount,
-        recentActivity: activity.activities.slice(0, 5),
       })
     );
   } catch (error) {

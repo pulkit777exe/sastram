@@ -37,6 +37,18 @@ export interface HistoryItem {
   children?: HistoryItem[];
 }
 
+/** Drawer list shape (listThreadedSessionsLite): scalars + lite children only.
+ *  Full HistoryItem detail is fetched on select via GET ?id=. */
+export interface LiteHistoryItem {
+  id: string;
+  query: string;
+  title: string | null;
+  parentSessionId: string | null;
+  sourceCount?: number;
+  createdAt: string;
+  children?: LiteHistoryItem[];
+}
+
 interface SaiSearchLayoutProps {
   children: React.ReactNode;
   onSelectSession?: (item: HistoryItem) => void;
@@ -57,7 +69,9 @@ export function SaiSearchLayout({
   onOpenApiKeys,
 }: SaiSearchLayoutProps) {
   const [historyOpen, setHistoryOpen] = useState(false);
-  const [searches, setSearches] = useState<HistoryItem[]>([]);
+  const [searches, setSearches] = useState<LiteHistoryItem[]>([]);
+  const [selectingId, setSelectingId] = useState<string | null>(null);
+  const [selectError, setSelectError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const cursorRef = useRef<string | null>(null);
@@ -148,20 +162,16 @@ export function SaiSearchLayout({
         setError('Failed to load search history. Please try again.');
         return;
       }
-      const fetched: HistoryItem[] = (data.sessions ?? []).map((s: Record<string, unknown>) => {
-        const children = ((s.children as Record<string, unknown>[]) ?? []).map(
-          (c: Record<string, unknown>) =>
-            ({
-              ...c,
-              createdAt: c.createdAt ? String(c.createdAt) : new Date().toISOString(),
-            }) as HistoryItem
-        );
-        return {
-          ...s,
-          children,
-          createdAt: s.createdAt ? String(s.createdAt) : new Date().toISOString(),
-        } as HistoryItem;
+      const toLite = (raw: Record<string, unknown>): LiteHistoryItem => ({
+        id: String(raw.id ?? ''),
+        query: String(raw.query ?? ''),
+        title: typeof raw.title === 'string' ? raw.title : null,
+        parentSessionId: typeof raw.parentSessionId === 'string' ? raw.parentSessionId : null,
+        sourceCount: typeof raw.sourceCount === 'number' ? raw.sourceCount : undefined,
+        createdAt: raw.createdAt ? String(raw.createdAt) : new Date().toISOString(),
+        children: ((raw.children as Record<string, unknown>[]) ?? []).map(toLite),
       });
+      const fetched: LiteHistoryItem[] = (data.sessions ?? []).map((s: Record<string, unknown>) => toLite(s));
       setSearches((prev) => (reset ? fetched : [...prev, ...fetched]));
       const nextCursor = data.nextCursor ?? null;
       cursorRef.current = nextCursor;
@@ -225,11 +235,55 @@ export function SaiSearchLayout({
     [pendingDeleteId, armDelete, confirmDelete]
   );
 
+  // Fetch-on-select: the lite list carries no synthesis/sources/evidence;
+  // load the full owner-scoped session detail before handing it to the
+  // conversation (drawer stays open with a loading state until then).
+  const handleSelect = useCallback(
+    async (item: LiteHistoryItem) => {
+      if (selectingId) return;
+      setSelectingId(item.id);
+      setSelectError(null);
+      try {
+        const res = await fetch(`/api/ai/search-history?id=${encodeURIComponent(item.id)}`, {
+          headers: { 'Content-Type': 'application/json' },
+        });
+        if (!res.ok) throw new Error('detail fetch failed');
+        const body = await res.json();
+        const detail = body?.data as Record<string, unknown> | undefined;
+        if (!body?.success || !detail) throw new Error('detail fetch failed');
+        const full: HistoryItem = {
+          synthesis: '',
+          citations: [],
+          sourceCount: item.sourceCount ?? 0,
+          sources: [],
+          followUps: [],
+          evidence: [],
+          conflictData: { detected: false, description: '', sideA: '', sideB: '' },
+          queryType: null,
+          title: null,
+          query: item.query,
+          parentSessionId: item.parentSessionId,
+          ...(detail as Partial<HistoryItem>),
+          id: typeof detail.id === 'string' ? detail.id : item.id,
+          createdAt: detail.createdAt ? String(detail.createdAt) : item.createdAt,
+        };
+        onSelectSession?.(full);
+        setHistoryOpen(false);
+      } catch {
+        setSelectError('Failed to load that search. Please try again.');
+      } finally {
+        setSelectingId(null);
+      }
+    },
+    [onSelectSession, selectingId]
+  );
+
   const groupedSearches = groupByHistoryDate(searches);
 
-  const renderItem = (item: HistoryItem, depth: number) => {
+  const renderItem = (item: LiteHistoryItem, depth: number) => {
     const isSelected = item.id === currentSessionId;
     const isPendingDelete = pendingDeleteId === item.id;
+    const isSelecting = selectingId === item.id;
 
     // Tailwind: layout / color / interactivity grouped
     const historyItemBase = 'w-full justify-start pr-3 py-1.5 text-xs rounded-control truncate h-auto';
@@ -241,20 +295,19 @@ export function SaiSearchLayout({
       <div key={item.id} className="group relative">
         {isSelected && <span className="absolute left-0 top-1.5 bottom-1.5 w-0.5 rounded-full bg-sai-accent" />}
         <Button type="button"
-          onClick={() => {
-            onSelectSession?.(item);
-            setHistoryOpen(false);
-          }}
+          onClick={() => void handleSelect(item)}
+          disabled={selectingId !== null}
+          aria-busy={isSelecting || undefined}
           aria-current={isSelected ? 'true' : undefined}
           variant="ghost"
           className={historyItemClasses}
           style={{ paddingLeft: depth > 0 ? 22 : 12 }}
         >
           {depth > 0 && <CornerDownRight size={11} className="shrink-0 text-ink-3" />}
-          <span className="truncate block flex-1">{truncateHistoryLabel(item.title, item.query)}</span>
+          <span className="truncate block flex-1">{isSelecting ? 'Loading…' : truncateHistoryLabel(item.title, item.query)}</span>
         </Button>
         <span className="absolute right-2 top-1/2 -translate-y-1/2 flex items-center gap-1 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity">
-          {!isPendingDelete && <span className="text-xs text-ink-3 pointer-events-none">{item.sourceCount} src</span>}
+          {!isPendingDelete && typeof item.sourceCount === 'number' && <span className="text-xs text-ink-3 pointer-events-none">{item.sourceCount} src</span>}
           <span className="hidden group-hover:block group-focus-within:block">
             <CollectionSaveButton sessionId={item.id} />
           </span>
@@ -365,6 +418,9 @@ export function SaiSearchLayout({
                 }
               }}
             >
+              {selectError && (
+                <p role="alert" className="px-5 py-2 text-xs text-sai-red">{selectError}</p>
+              )}
               {error ? (
                 <div className="flex flex-col items-center justify-center px-5 py-8 text-center">
                   <AlertCircle size={20} className="text-sai-red mb-2" />

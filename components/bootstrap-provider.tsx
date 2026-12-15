@@ -3,7 +3,6 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { toast } from 'sonner';
-import type { UserActivity } from '@prisma/client';
 
 export type BootstrapUser = {
   id: string;
@@ -15,7 +14,6 @@ export type BootstrapUser = {
 export type BootstrapData = {
   user: BootstrapUser;
   unreadNotificationCount: number;
-  recentActivity: UserActivity[];
 };
 
 // Shell data excludes notification count — does NOT change on WS pushes.

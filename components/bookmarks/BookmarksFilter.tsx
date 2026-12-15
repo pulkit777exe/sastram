@@ -2,6 +2,7 @@
 
 import React from 'react';
 import Link from 'next/link';
+import { usePathname, useRouter } from 'next/navigation';
 import { Bookmark, Search, X, MessageSquare, Calendar } from 'lucide-react';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -12,15 +13,45 @@ import { CollectionSaveButton } from '@/components/collections/CollectionSaveBut
 
 type Thread = { id: string; slug: string; name: string; description: string | null; messageCount: number; createdAt: Date | string };
 
-export function BookmarksFilter({ bookmarks }: { bookmarks: Thread[] }) {
-  const [query, setQuery] = React.useState('');
-  const filtered = React.useMemo(() => {
-    const q = query.trim().toLowerCase();
-    if (!q) return bookmarks;
-    return bookmarks.filter((t) => `${t.name} ${t.description ?? ''}`.toLowerCase().includes(q));
-  }, [bookmarks, query]);
+export function BookmarksFilter({ bookmarks, filter: initialFilter = '', total }: { bookmarks: Thread[]; filter?: string; total?: number }) {
+  const router = useRouter();
+  const pathname = usePathname();
+  const [query, setQuery] = React.useState(initialFilter);
+  const pushedRef = React.useRef(initialFilter);
+  const prevInitialRef = React.useRef(initialFilter);
+  const queryRef = React.useRef(query);
 
-  if (bookmarks.length === 0) {
+  React.useEffect(() => {
+    queryRef.current = query;
+  }, [query]);
+
+  // Sync from the URL when it changes externally (back/forward, clear link)
+  // without clobbering keystrokes typed ahead of the debounced push.
+  React.useEffect(() => {
+    if (initialFilter === prevInitialRef.current) return;
+    prevInitialRef.current = initialFilter;
+    if (queryRef.current === pushedRef.current) {
+      pushedRef.current = initialFilter;
+      setQuery(initialFilter);
+    }
+  }, [initialFilter]);
+
+  // Debounced URL push (?filter=) — server filters via the repository.
+  React.useEffect(() => {
+    if (query === pushedRef.current) return;
+    const timer = setTimeout(() => {
+      pushedRef.current = query;
+      const params = new URLSearchParams();
+      if (query.trim()) params.set('filter', query.trim());
+      const qs = params.toString();
+      router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [query, pathname, router]);
+
+  const clearQuery = () => setQuery('');
+
+  if (bookmarks.length === 0 && !query && !initialFilter) {
     return (
       <Card className="p-8 md:p-12 text-center flex flex-col items-center border-dashed shadow-none">
         <div className="w-14 h-14 rounded-full bg-field flex items-center justify-center mb-4">
@@ -41,22 +72,22 @@ export function BookmarksFilter({ bookmarks }: { bookmarks: Thread[] }) {
         <div className="relative flex-1 max-w-sm">
           <Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-ink-3" />
           <Input aria-label="Filter bookmarks" placeholder="Filter bookmarks…" value={query} onChange={(e) => setQuery(e.target.value)} className="pl-8 h-8 text-sm" />
-          {query && <button type="button" aria-label="Clear filter" onClick={() => setQuery('')} className="absolute right-2 top-1/2 -translate-y-1/2 text-ink-3 hover:text-ink"><X size={14}/></button>}
+          {query && <button type="button" aria-label="Clear filter" onClick={clearQuery} className="absolute right-2 top-1/2 -translate-y-1/2 text-ink-3 hover:text-ink"><X size={14}/></button>}
         </div>
-        <span className="text-xs text-ink-3">{filtered.length} of {bookmarks.length}{query ? ` for “${query}”` : ''}</span>
+        <span className="text-xs text-ink-3">{bookmarks.length}{total !== undefined ? ` of ${total}` : ''}{query ? ` for “${query}”` : ''}</span>
       </div>
-      {filtered.length === 0 ? (
+      {bookmarks.length === 0 ? (
         <div className="flex flex-col items-center py-10 text-center rounded-card border border-dashed border-line bg-surface">
           <div className="w-9 h-9 rounded-full bg-field flex items-center justify-center mb-2">
             <Search size={16} className="text-ink-2" />
           </div>
           <p className="text-sm font-medium text-ink">No matches for “{query}”</p>
           <p className="text-xs text-ink-3 mt-1">Try a different keyword</p>
-          <Button variant="outline" size="sm" className="mt-3 h-7 text-xs rounded-full" onClick={() => setQuery('')}>Clear filter</Button>
+          <Button variant="outline" size="sm" className="mt-3 h-7 text-xs rounded-full" onClick={clearQuery}>Clear filter</Button>
         </div>
       ) : (
         <div className="grid gap-4">
-          {filtered.map((thread) => (
+          {bookmarks.map((thread) => (
             <div key={thread.id} className="group flex items-center gap-3 rounded-card border border-line bg-surface p-4 hover:bg-hover shadow-card transition-colors">
               <Link href={ROUTES.THREAD(thread.slug)} className="flex-1 min-w-0">
                 <h3 className="font-semibold text-ink group-hover:text-brand truncate">{thread.name}</h3>

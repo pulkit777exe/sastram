@@ -5,7 +5,7 @@ import { prisma } from '@/lib/infrastructure/prisma';
 import { requireSession } from '@/modules/auth';
 import { z } from 'zod';
 import { REPORT_STATUS, REPORT_CATEGORY_LABELS } from '@/lib/config/constants';
-import { createReportAppealSchema, createReportSchema, myReportsFiltersSchema, resolveReportAppealSchema, resolveReportSchema } from './schemas';
+import { createReportAppealSchema, myReportsFiltersSchema, resolveReportAppealSchema } from './schemas';
 import { dispatch } from '@/modules/notifications/dispatcher';
 import { requireModerationRole } from '@/modules/policy';
 import { recordActivity } from '@/modules/activity/repository';
@@ -13,9 +13,8 @@ import { revalidatePath } from 'next/cache';
 import { ROUTES } from '@/lib/config/routes';
 import type { Prisma, ReportCategory, ReportStatus, Role } from '@prisma/client';
 import { requireReadOrThrow } from '@/lib/thread-access';
-import { actionSuccess, actionFailure, withValidation } from '@/lib/utils/server-action';
+import { actionSuccess, actionFailure, createServerAction, toActionErrorCode } from '@/lib/utils/server-action';
 import { AppError } from '@/lib/utils/errors';
-import type { ActionErrorCode } from '@/lib/utils/server-action';
 import { resolveReport as resolveReportService } from './service';
 import { rateLimit } from '@/lib/services/rate-limit';
 import type { MyReportListItem } from './types';
@@ -31,23 +30,11 @@ const REPORT_SENDER_SELECT = {
   createdAt: true,
 } as const;
 
-const REPORT_THREAD_SELECT = {
-  id: true,
-  name: true,
-  slug: true,
-} as const;
-
 const REPORT_CONTEXT_THREAD_SELECT = {
   id: true,
   name: true,
   slug: true,
   messageCount: true,
-} as const;
-
-const REPORT_REPORTER_SELECT = {
-  id: true,
-  name: true,
-  email: true,
 } as const;
 
 const REPORT_REPORTER_WITH_DATE_SELECT = {
@@ -66,21 +53,6 @@ const MESSAGE_FOR_REPORT_SELECT = {
 } as const;
 
 // ── Error helpers ──────────────────────────────────────────────────────────
-function toActionErrorCode(code: string | undefined): ActionErrorCode {
-  switch (code) {
-    case 'AUTH_REQUIRED':
-    case 'FORBIDDEN':
-    case 'VALIDATION_ERROR':
-    case 'NOT_FOUND':
-    case 'RATE_LIMITED':
-    case 'CONFLICT':
-    case 'INTERNAL_ERROR':
-      return code;
-    default:
-      return 'INTERNAL_ERROR';
-  }
-}
-
 function isValidReportStatus(value: string): value is ReportStatus {
   return value === REPORT_STATUS.PENDING || value === REPORT_STATUS.RESOLVED || value === REPORT_STATUS.DISMISSED;
 }
@@ -128,6 +100,45 @@ const reportFiltersSchema = z.object({
 const reportIdSchema = z.object({
   reportId: z.string().cuid(),
 });
+
+const emptyActionSchema = z.object({});
+
+// Loose-refine variants of the strict domain schemas: input types stay
+// `string` so existing callers (message-list category state, dialog
+// duration state) keep compiling, while invalid values still fail Zod
+// validation (now with automatic `fieldErrors` from createServerAction).
+const createReportActionSchema = z.object({
+  messageId: z.string().cuid('Invalid message ID'),
+  category: z
+    .string()
+    .refine((v) => ['SPAM', 'HARASSMENT', 'MISINFORMATION', 'ADULT_CONTENT', 'OTHER'].includes(v), 'Invalid category'),
+  details: z.string().max(500, 'Details must be less than 500 characters').optional(),
+});
+
+const resolveReportActionSchema = z
+  .object({
+    reportId: z.string().cuid('Invalid report ID'),
+    action: z
+      .string()
+      .refine(
+        (v) => ['DISMISS', 'REMOVE_MESSAGE', 'WARN_USER', 'SUSPEND_USER', 'BAN_USER'].includes(v),
+        'Invalid action'
+      ),
+    note: z.string().trim().max(500, 'Please keep the note under 500 characters').optional().default(''),
+    notifyReporter: z.boolean().optional().default(true),
+    duration: z.string().optional(),
+    reporterOutcomeCategory: z.string().optional(),
+  })
+  .superRefine((value, ctx) => {
+    if (value.action === 'DISMISS') return;
+    if (value.note.trim().length < 10) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['note'],
+        message: 'Please provide a resolution note',
+      });
+    }
+  });
 
 // ── createReport helpers ───────────────────────────────────────────────────
 async function findDuplicateReport(messageId: string, reporterId: string) {
@@ -188,22 +199,16 @@ async function validateAndFetchReportContext(messageId: string, reporterId: stri
   return { message };
 }
 
-export async function createReport(data: { messageId: string; category: string; details?: string }) {
-  const validation = createReportSchema.safeParse(data);
-  if (!validation.success) {
-    return actionFailure('VALIDATION_ERROR', 'Invalid input');
-  }
-
-  const { messageId, category, details } = validation.data;
-
-  try {
+export const createReport = createServerAction(
+  { schema: createReportActionSchema, actionName: 'createReport' },
+  async ({ messageId, category, details }) => {
     const session = await requireSession();
     const rl = await rateLimit({ key: `report:${session.user.id}`, type: 'report' });
     if (!rl.success) {
       return actionFailure('RATE_LIMITED', 'Too many reports. Please try again later.');
     }
     const fetched = await validateAndFetchReportContext(messageId, session.user.id, session.user.role);
-    if ('error' in fetched) return fetched.error;
+    if ('error' in fetched) return fetched.error ?? actionFailure('INTERNAL_ERROR', 'Something went wrong');
 
     const report = await persistReportRecord({
       messageId,
@@ -236,11 +241,8 @@ export async function createReport(data: { messageId: string; category: string; 
       reportId: report.id,
       message: 'Report submitted. Moderators will review it according to available tools and policies. No specific outcome or response timeframe is guaranteed.',
     });
-  } catch (error) {
-    logger.error('[createReport]', error);
-    return actionFailure('INTERNAL_ERROR', 'Something went wrong');
   }
-}
+);
 
 const MY_REPORT_EXCERPT_MAX = 160;
 
@@ -250,9 +252,8 @@ function toMessageExcerpt(content: string): string {
   return `${normalized.slice(0, MY_REPORT_EXCERPT_MAX - 1)}…`;
 }
 
-export const getMyReports = withValidation(
-  myReportsFiltersSchema,
-  'getMyReports',
+export const getMyReports = createServerAction(
+  { schema: myReportsFiltersSchema, actionName: 'getMyReports' },
   async ({ limit, offset }) => {
     const session = await requireSession();
 
@@ -327,18 +328,43 @@ export const getMyReports = withValidation(
 );
 
 // ── getReports helpers ─────────────────────────────────────────────────────
+// List DTO (R1): explicit select instead of full Report+Message rows.
+// Fields are exactly what the two list consumers render:
+// - ModerationDashboard queue mapping: id/category/status/createdAt +
+//   message{id, content, sender{id,name}, thread{name,slug}} (full content
+//   is re-fetched on select via getReportWithContext).
+// - Admin reports page cards: details, reporter/sender name-or-email,
+//   thread{name,slug}, resolvedBy/resolver, updatedAt.
+// `message.content` carries the 160-char excerpt (same helper as
+// getMyReports) under the existing field name so non-owned consumers
+// typed against `Report` keep compiling; sender keeps `image` for the
+// same structural reason but drops status/createdAt.
 async function fetchReports(where: Prisma.ReportWhereInput, limit: number, offset: number) {
   const direction = where.status === 'PENDING' ? 'asc' : 'desc';
   return prisma.report.findMany({
     where,
-    include: {
+    select: {
+      id: true,
+      messageId: true,
+      reporterId: true,
+      category: true,
+      details: true,
+      status: true,
+      reporterOutcomeCategory: true,
+      resolvedBy: true,
+      resolution: true,
+      createdAt: true,
+      updatedAt: true,
       message: {
-        include: {
-          sender: { select: REPORT_SENDER_SELECT },
-          thread: { select: REPORT_THREAD_SELECT },
+        select: {
+          id: true,
+          content: true,
+          createdAt: true,
+          sender: { select: { id: true, name: true, email: true, image: true } },
+          thread: { select: { id: true, name: true, slug: true } },
         },
       },
-      reporter: { select: REPORT_REPORTER_SELECT },
+      reporter: { select: { id: true, name: true, email: true } },
     },
     orderBy: [{ createdAt: direction }, { id: direction }],
     take: limit,
@@ -346,19 +372,15 @@ async function fetchReports(where: Prisma.ReportWhereInput, limit: number, offse
   });
 }
 
-export async function getReports(filters?: { status?: string; limit?: number; offset?: number }) {
-  const parsed = reportFiltersSchema.safeParse(filters ?? {});
-  if (!parsed.success) {
-    return actionFailure('VALIDATION_ERROR', 'Invalid input');
-  }
-
-  try {
+export const getReports = createServerAction(
+  { schema: reportFiltersSchema, actionName: 'getReports' },
+  async ({ status, limit: rawLimit, offset: rawOffset }) => {
     await requireModerationRole();
 
-    const limit = Math.min(parsed.data.limit || 50, 100);
-    const offset = parsed.data.offset || 0;
+    const limit = Math.min(rawLimit || 50, 100);
+    const offset = rawOffset || 0;
 
-    const reports = await fetchReports(buildReportWhereClause(parsed.data.status), limit, offset);
+    const reports = await fetchReports(buildReportWhereClause(status), limit, offset);
 
     const resolverIds = [...new Set(reports.map((r) => r.resolvedBy).filter((id): id is string => id !== null))];
     const resolvers =
@@ -372,15 +394,13 @@ export async function getReports(filters?: { status?: string; limit?: number; of
 
     const reportsWithResolver = reports.map((r) => ({
       ...r,
+      message: { ...r.message, content: toMessageExcerpt(r.message.content) },
       resolver: r.resolvedBy ? (resolverMap.get(r.resolvedBy) ?? null) : null,
     }));
 
     return actionSuccess(reportsWithResolver);
-  } catch (error) {
-    logger.error('[getReports]', error);
-    return actionFailure('INTERNAL_ERROR', 'Something went wrong');
   }
-}
+);
 
 // Category drives severity; there is no separate priority column on Report.
 const CATEGORY_SEVERITY: Record<string, 'critical' | 'high' | 'medium' | 'low'> = {
@@ -391,8 +411,9 @@ const CATEGORY_SEVERITY: Record<string, 'critical' | 'high' | 'medium' | 'low'> 
   OTHER: 'low',
 };
 
-export async function getReportStats() {
-  try {
+export const getReportStats = createServerAction(
+  { schema: emptyActionSchema, actionName: 'getReportStats' },
+  async () => {
     await requireModerationRole();
 
     const today = new Date();
@@ -417,11 +438,8 @@ export async function getReportStats() {
       resolvedToday,
       autoModActions: autoModCount,
     });
-  } catch (error) {
-    logger.error('[getReportStats]', error);
-    return actionFailure('INTERNAL_ERROR', 'Something went wrong');
   }
-}
+);
 
 function buildSeverityBreakdown(
   pendingByCategory: Array<{ category: string; _count: number }>
@@ -520,23 +538,19 @@ function getViolationActionLabel(isActive: boolean): string {
   return isActive ? 'Active Ban' : 'Past Ban';
 }
 
-export async function getReportWithContext(reportId: string) {
-  const parsed = reportIdSchema.safeParse({ reportId });
-  if (!parsed.success) {
-    return actionFailure('VALIDATION_ERROR', 'Invalid input');
-  }
-
-  try {
+const getReportWithContextAction = createServerAction(
+  { schema: reportIdSchema, actionName: 'getReportWithContext' },
+  async ({ reportId: parsedReportId }) => {
     await requireModerationRole();
 
-    const report = await fetchReportWithRelations(parsed.data.reportId);
+    const report = await fetchReportWithRelations(parsedReportId);
 
     if (report === null) {
       return actionFailure('NOT_FOUND', 'Report not found');
     }
 
     const [surroundingMessages, violationHistory, similarReports, userBanCount, userReportCount, reporterTotalReports] =
-      await fetchReportContext(report, parsed.data.reportId);
+      await fetchReportContext(report, parsedReportId);
 
     const resolver = report.resolvedBy
       ? await prisma.user.findUnique({
@@ -582,35 +596,39 @@ export async function getReportWithContext(reportId: string) {
       similarReports,
       reportCount: similarReports.length + 1,
     });
-  } catch (error) {
-    logger.error('[getReportWithContext]', error);
-    return actionFailure('INTERNAL_ERROR', 'Something went wrong');
   }
+);
+
+// Preserves the historical string-arg signature consumed by
+// ModerationDashboard (`getReportWithContext(reportId)`).
+export async function getReportWithContext(reportId: string) {
+  return getReportWithContextAction({ reportId });
 }
 
-export async function resolveReport(data: {
-  reportId: string;
-  action: 'DISMISS' | 'REMOVE_MESSAGE' | 'WARN_USER' | 'SUSPEND_USER' | 'BAN_USER';
-  note: string;
-  notifyReporter: boolean;
-  duration?: string;
-  reporterOutcomeCategory?: 'NO_VIOLATION' | 'ACTION_TAKEN' | 'INSUFFICIENT_EVIDENCE' | 'WRONG_CHANNEL' | 'ALREADY_RESOLVED';
-}) {
-  const parsed = resolveReportSchema.safeParse(data);
-  if (!parsed.success) {
-    return actionFailure('VALIDATION_ERROR', 'Invalid input');
-  }
-
+export const resolveReport = createServerAction(
+  { schema: resolveReportActionSchema, actionName: 'resolveReport' },
+  async (data) => {
   try {
     const session = await requireModerationRole();
 
     const target = await prisma.report.findUnique({
-      where: { id: parsed.data.reportId },
+      where: { id: data.reportId },
       select: { message: { select: { thread: { select: { slug: true } } } } },
     });
 
     const result = await resolveReportService({
-      ...parsed.data,
+      reportId: data.reportId,
+      action: data.action as 'DISMISS' | 'REMOVE_MESSAGE' | 'WARN_USER' | 'SUSPEND_USER' | 'BAN_USER',
+      note: data.note,
+      notifyReporter: data.notifyReporter,
+      duration: data.duration,
+      reporterOutcomeCategory: data.reporterOutcomeCategory as
+        | 'NO_VIOLATION'
+        | 'ACTION_TAKEN'
+        | 'INSUFFICIENT_EVIDENCE'
+        | 'WRONG_CHANNEL'
+        | 'ALREADY_RESOLVED'
+        | undefined,
       resolverId: session.user.id,
     });
 
@@ -631,16 +649,13 @@ export async function resolveReport(data: {
     }
     return actionFailure('INTERNAL_ERROR', 'Something went wrong');
   }
-}
-
-
-export async function createReportAppealAction(data: { reportId: string; reason: string }) {
-  const parsed = createReportAppealSchema.safeParse(data);
-  if (!parsed.success) {
-    return actionFailure('VALIDATION_ERROR', parsed.error.issues[0]?.message ?? 'Invalid input');
   }
+);
 
-  try {
+
+export const createReportAppealAction = createServerAction(
+  { schema: createReportAppealSchema, actionName: 'createReportAppealAction' },
+  async ({ reportId, reason }) => {
     const session = await requireSession();
     const userId = session.user.id;
 
@@ -650,7 +665,7 @@ export async function createReportAppealAction(data: { reportId: string; reason:
     }
 
     const report = await prisma.report.findFirst({
-      where: { id: parsed.data.reportId, reporterId: userId },
+      where: { id: reportId, reporterId: userId },
       select: { id: true, status: true, appeal: { select: { id: true } } },
     });
 
@@ -666,7 +681,7 @@ export async function createReportAppealAction(data: { reportId: string; reason:
       data: {
         reportId: report.id,
         reporterId: userId,
-        reason: parsed.data.reason.trim(),
+        reason: reason.trim(),
       },
     });
 
@@ -674,23 +689,16 @@ export async function createReportAppealAction(data: { reportId: string; reason:
     revalidatePath(ROUTES.ADMIN_REPORTS);
     revalidatePath(ROUTES.ADMIN_MODERATION);
     return actionSuccess({ message: 'Appeal submitted for review.' });
-  } catch (error) {
-    logger.error('[createReportAppealAction]', error);
-    return actionFailure('INTERNAL_ERROR', 'Something went wrong');
   }
-}
+);
 
-export async function resolveReportAppealAction(data: { reportId: string; decision: 'APPROVED' | 'REJECTED'; note?: string }) {
-  const parsed = resolveReportAppealSchema.safeParse(data);
-  if (!parsed.success) {
-    return actionFailure('VALIDATION_ERROR', parsed.error.issues[0]?.message ?? 'Invalid input');
-  }
-
-  try {
+export const resolveReportAppealAction = createServerAction(
+  { schema: resolveReportAppealSchema, actionName: 'resolveReportAppealAction' },
+  async ({ reportId, decision, note }) => {
     const session = await requireModerationRole();
 
     const appeal = await prisma.reportAppeal.findUnique({
-      where: { reportId: parsed.data.reportId },
+      where: { reportId },
       select: { id: true, status: true, reportId: true },
     });
     if (!appeal) return actionFailure('NOT_FOUND', 'Report appeal not found');
@@ -702,16 +710,16 @@ export async function resolveReportAppealAction(data: { reportId: string; decisi
       const reviewed = await tx.reportAppeal.updateMany({
         where: { id: appeal.id, status: 'PENDING' },
         data: {
-          status: parsed.data.decision,
+          status: decision,
           reviewedBy: session.user.id,
-          reviewNote: parsed.data.note?.trim() || null,
+          reviewNote: note?.trim() || null,
           resolvedAt: new Date(),
         },
       });
 
       if (reviewed.count === 0) return false;
 
-      if (parsed.data.decision === 'APPROVED') {
+      if (decision === 'APPROVED') {
         await tx.report.update({
           where: { id: appeal.reportId },
           data: {
@@ -728,16 +736,14 @@ export async function resolveReportAppealAction(data: { reportId: string; decisi
     revalidatePath(ROUTES.DASHBOARD_REPORTS);
     revalidatePath(ROUTES.ADMIN_REPORTS);
     revalidatePath(ROUTES.ADMIN_MODERATION);
-    return actionSuccess({ message: parsed.data.decision === 'APPROVED' ? 'Appeal approved.' : 'Appeal rejected.' });
-  } catch (error) {
-    logger.error('[resolveReportAppealAction]', error);
-    return actionFailure('INTERNAL_ERROR', 'Something went wrong');
+    return actionSuccess({ message: decision === 'APPROVED' ? 'Appeal approved.' : 'Appeal rejected.' });
   }
-}
+);
 
 
-export async function getPendingReportAppeals() {
-  try {
+export const getPendingReportAppeals = createServerAction(
+  { schema: emptyActionSchema, actionName: 'getPendingReportAppeals' },
+  async () => {
     await requireModerationRole();
     const appeals = await prisma.reportAppeal.findMany({
       where: { status: 'PENDING' },
@@ -768,8 +774,5 @@ export async function getPendingReportAppeals() {
       take: 50,
     });
     return actionSuccess(appeals);
-  } catch (error) {
-    logger.error('[getPendingReportAppeals]', error);
-    return actionFailure('INTERNAL_ERROR', 'Something went wrong');
   }
-}
+);

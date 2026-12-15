@@ -94,11 +94,10 @@ async function ThreadContent({
     getThreadUnreadState(thread.id, session.user.id),
   ]);
 
-  const threadRef = { id: thread.id, name: thread.name, slug: thread.slug };
-
   const { messages: messagePage, hasMore: hasMoreMessages, nextCursor: oldestCursor } =
     messagePageResult;
-  const allMessages: Message[] = [...messagePage].reverse().map((m) => toClientMessage(m, threadRef));
+  // No per-message thread{} embed: threadId comes from the row itself.
+  const allMessages: Message[] = [...messagePage].reverse().map((m) => toClientMessage(m));
 
   // Server-authoritative unread count (ReadReceipt cursor). Only pass a first-unread
   // jump target when that message is present in the loaded window; outside-window jump
@@ -137,7 +136,6 @@ async function ThreadContent({
       slug={thread.slug}
       initialFrequency={(subscription?.frequency as 'DAILY' | 'WEEKLY' | 'NEVER') ?? null}
       threadDescription={thread.description}
-      aiSummary={thread.aiSummary}
       canEditThread={canManageThread}
       isBookmarked={thread.isBookmarked}
       tags={thread.tags}
@@ -182,7 +180,10 @@ async function ThreadSidebar({
         claimSignal={claimSignal}
       />
 
-      <ThreadSummaryCard threadId={thread.id} initialSummary={thread.aiSummary} messageCount={thread._count.messages} />
+      {/* aiSummary single-sourced here (card is its primary consumer; the
+          live wrapper only used it as a fallback external-link source).
+          Message count single-sources to ThreadLiveWrapper above. */}
+      <ThreadSummaryCard threadId={thread.id} initialSummary={thread.aiSummary} />
 
       {threadDna ? (
         <DetailCard className="space-y-2">

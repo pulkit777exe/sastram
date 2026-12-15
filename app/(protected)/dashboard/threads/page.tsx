@@ -34,14 +34,17 @@ function ThreadListSkeleton() {
   );
 }
 
-async function ThreadList({ userId, userRole }: { userId: string; userRole: Role }) {
-  const { threads } = await listThreads({
+const THREADS_PAGE_SIZE = 30;
+
+async function ThreadList({ userId, userRole, page, q }: { userId: string; userRole: Role; page: number; q: string }) {
+  const { threads, pagination } = await listThreads({
     memberUserId: userId,
     memberRole: userRole,
-    pageSize: 50,
+    page,
+    pageSize: THREADS_PAGE_SIZE,
   });
 
-  if (threads.length === 0) {
+  if (threads.length === 0 && page === 1 && !q) {
     return (
       <div className="flex flex-col items-center justify-center py-16 text-center rounded-card border border-dashed border-line bg-surface">
         <div className="w-14 h-14 rounded-full bg-field flex items-center justify-center mb-4">
@@ -56,11 +59,15 @@ async function ThreadList({ userId, userRole }: { userId: string; userRole: Role
     );
   }
 
-  return <ThreadListFilter threads={threads} />;
+  return <ThreadListFilter threads={threads} pagination={pagination} initialQuery={q} />;
 }
 
-export default async function ThreadsPage() {
+export default async function ThreadsPage({ searchParams }: { searchParams: Promise<{ page?: string; q?: string }> }) {
   const session = await requireSession();
+  const { page: rawPage, q: rawQ } = await searchParams;
+  const requestedPage = Number(rawPage ?? 1);
+  const page = Number.isSafeInteger(requestedPage) && requestedPage > 0 ? requestedPage : 1;
+  const q = rawQ?.trim() ?? '';
 
   return (
     <div className="space-y-6 animate-in fade-in duration-500">
@@ -76,7 +83,7 @@ export default async function ThreadsPage() {
       </div>
 
       <Suspense fallback={<ThreadListSkeleton />}>
-        <ThreadList userId={session.user.id} userRole={session.user.role} />
+        <ThreadList userId={session.user.id} userRole={session.user.role} page={page} q={q} />
       </Suspense>
     </div>
   );

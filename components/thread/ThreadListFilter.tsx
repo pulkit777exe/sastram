@@ -2,13 +2,23 @@
 
 import React from 'react';
 import Link from 'next/link';
-import { Hash, MessageSquare, Clock, Search, X } from 'lucide-react';
+import { usePathname, useRouter } from 'next/navigation';
+import { Hash, MessageSquare, Clock, Search, X, ChevronLeft, ChevronRight } from 'lucide-react';
 import type { ThreadSummary } from '@/modules/threads/types';
 import TimeAgo from '@/components/ui/TimeAgo';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
 import { CollectionSaveButton } from '@/components/collections/CollectionSaveButton';
 import { BulkSaveButton } from '@/components/collections/BulkSaveButton';
+
+export interface ThreadListPagination {
+  page: number;
+  pageSize: number;
+  totalItems: number;
+  totalPages: number;
+  hasNextPage: boolean;
+  hasPreviousPage: boolean;
+}
 
 function tokenize(q: string): string[] {
   return q.toLowerCase().trim().split(/\s+/).map((t) => t.replace(/[^a-z0-9_-]/g, '')).filter((t) => t.length >= 2).slice(0, 5);
@@ -30,23 +40,101 @@ function matches(thread: ThreadSummary, tokens: string[]): boolean {
   return tokens.some((tok) => hay.includes(tok));
 }
 
-export function ThreadListFilter({ threads }: { threads: ThreadSummary[] }) {
-  const [query, setQuery] = React.useState('');
+export function ThreadListFilter({
+  threads,
+  pagination,
+  initialQuery = '',
+}: {
+  threads: ThreadSummary[];
+  pagination?: ThreadListPagination;
+  initialQuery?: string;
+}) {
+  const router = useRouter();
+  const pathname = usePathname();
+  const [query, setQuery] = React.useState(initialQuery);
   const deferredQuery = React.useDeferredValue(query);
   const isStale = deferredQuery !== query;
+  const pushedRef = React.useRef(initialQuery);
+  const prevInitialRef = React.useRef(initialQuery);
+  const queryRef = React.useRef(query);
+
+  React.useEffect(() => {
+    queryRef.current = query;
+  }, [query]);
+
+  // Sync from the URL when it changes externally without clobbering
+  // keystrokes typed ahead of the debounced push.
+  React.useEffect(() => {
+    if (initialQuery === prevInitialRef.current) return;
+    prevInitialRef.current = initialQuery;
+    if (queryRef.current === pushedRef.current) {
+      pushedRef.current = initialQuery;
+      setQuery(initialQuery);
+    }
+  }, [initialQuery]);
+
+  // Debounced URL push (?q=, resets to page 1). The list repository has no
+  // search parameter, so the text filter itself still applies client-side
+  // over the current 30-row server page.
+  React.useEffect(() => {
+    if (query === pushedRef.current) return;
+    const timer = setTimeout(() => {
+      pushedRef.current = query;
+      const params = new URLSearchParams();
+      if (query.trim()) params.set('q', query.trim());
+      const qs = params.toString();
+      router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [query, pathname, router]);
 
   const tokens = React.useMemo(() => tokenize(deferredQuery), [deferredQuery]);
   const filtered = React.useMemo(() => {
     if (tokens.length === 0) return threads;
     return threads.filter((t) => matches(t, tokens));
   }, [threads, tokens]);
-  const [visibleCount, setVisibleCount] = React.useState(30);
-  React.useEffect(() => { setVisibleCount(30); }, [tokens]);
-  const visible = filtered.slice(0, visibleCount);
+  const visible = filtered;
+
+  const totalItems = pagination?.totalItems ?? threads.length;
+  const showFilter = totalItems > 5 || query.length > 0;
+
+  const pageHref = (targetPage: number) => {
+    const params = new URLSearchParams();
+    const trimmed = query.trim();
+    if (trimmed) params.set('q', trimmed);
+    if (targetPage > 1) params.set('page', String(targetPage));
+    const qs = params.toString();
+    return qs ? `${pathname}?${qs}` : pathname;
+  };
+
+  const pager =
+    pagination && pagination.totalPages > 1 ? (
+      <nav aria-label="Threads pages" className="flex items-center justify-between gap-3 pt-1">
+        {pagination.hasPreviousPage ? (
+          <Link href={pageHref(pagination.page - 1)} scroll={false} className="inline-flex items-center gap-1 text-xs font-medium text-ink-2 hover:text-ink">
+            <ChevronLeft size={14} /> Previous
+          </Link>
+        ) : (
+          <span aria-disabled="true" className="inline-flex items-center gap-1 text-xs text-ink-3 opacity-50">
+            <ChevronLeft size={14} /> Previous
+          </span>
+        )}
+        <span className="text-xs text-ink-3">Page {pagination.page} of {pagination.totalPages} · {pagination.totalItems} threads</span>
+        {pagination.hasNextPage ? (
+          <Link href={pageHref(pagination.page + 1)} scroll={false} className="inline-flex items-center gap-1 text-xs font-medium text-ink-2 hover:text-ink">
+            Next <ChevronRight size={14} />
+          </Link>
+        ) : (
+          <span aria-disabled="true" className="inline-flex items-center gap-1 text-xs text-ink-3 opacity-50">
+            Next <ChevronRight size={14} />
+          </span>
+        )}
+      </nav>
+    ) : null;
 
   return (
     <div className="space-y-3">
-      {threads.length > 5 && (
+      {showFilter && (
         <div className="flex items-center gap-2">
           <div className="relative flex-1 max-w-sm">
             <Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-ink-3" />
@@ -63,7 +151,7 @@ export function ThreadListFilter({ threads }: { threads: ThreadSummary[] }) {
             )}
           </div>
           <span className="text-xs text-ink-3 whitespace-nowrap">
-            {tokens.length ? `${filtered.length} of ${threads.length}` : `${threads.length} threads`}
+            {tokens.length ? `${filtered.length} of ${threads.length} on this page` : `${totalItems} threads`}
             {isStale && ' · filtering…'}
           </span>
         </div>
@@ -75,9 +163,15 @@ export function ThreadListFilter({ threads }: { threads: ThreadSummary[] }) {
       )}
       {filtered.length === 0 ? (
         <div className="flex flex-col items-center justify-center py-10 text-center rounded-card border border-dashed border-line bg-surface">
-          <p className="text-sm font-medium text-ink">No matches for “{query}”</p>
-          <p className="text-xs text-ink-3 mt-1">Try fewer words or check spelling — filter is typo-tolerant.</p>
-          <Button variant="outline" size="sm" className="mt-3 h-7 text-xs" onClick={() => setQuery('')}>Clear filter</Button>
+          {query ? (
+            <>
+              <p className="text-sm font-medium text-ink">No matches for “{query}”</p>
+              <p className="text-xs text-ink-3 mt-1">Try fewer words or check spelling — filter is typo-tolerant.</p>
+              <Button variant="outline" size="sm" className="mt-3 h-7 text-xs" onClick={() => setQuery('')}>Clear filter</Button>
+            </>
+          ) : (
+            <p className="text-sm font-medium text-ink">No threads on this page</p>
+          )}
         </div>
       ) : (
         <div className={`overflow-hidden rounded-card border border-line bg-surface shadow-card ${isStale ? 'opacity-60' : ''}`}>
@@ -132,15 +226,9 @@ export function ThreadListFilter({ threads }: { threads: ThreadSummary[] }) {
               </div>
             );
           })}
-          {filtered.length > visibleCount && (
-            <div className="p-3 flex justify-center border-t border-line/60">
-              <Button variant="ghost" size="sm" className="h-7 text-xs" onClick={() => setVisibleCount((c) => c + 30)}>
-                Show {Math.min(30, filtered.length - visibleCount)} more · {filtered.length - visibleCount} left
-              </Button>
-            </div>
-          )}
         </div>
       )}
+      {pager}
     </div>
   );
 }

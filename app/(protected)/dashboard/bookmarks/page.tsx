@@ -1,9 +1,7 @@
-import { getBookmarkedThreads } from '@/modules/bookmarks/actions';
+import { getUserBookmarks } from '@/modules/bookmarks/repository';
 import { getSession } from '@/modules/auth';
 import { redirect } from 'next/navigation';
-import { Card } from '@/components/ui/card';
 import { Bookmark } from 'lucide-react';
-import type { BookmarkedThreadsResponse } from '@/modules/bookmarks/types';
 import { BookmarksFilter } from '@/components/bookmarks/BookmarksFilter';
 import type { Metadata } from 'next';
 
@@ -14,26 +12,25 @@ export const metadata: Metadata = {
 
 const BOOKMARKS_PAGE_SIZE = 50;
 
-export default async function BookmarksPage() {
+export default async function BookmarksPage({ searchParams }: { searchParams: Promise<{ filter?: string }> }) {
   const session = await getSession();
   if (!session) {
     redirect('/login');
   }
 
-  const result = await getBookmarkedThreads({ limit: BOOKMARKS_PAGE_SIZE, offset: 0 });
+  const filter = (await searchParams).filter?.trim() ?? '';
 
-  if (result.error || !result.data) {
-    return (
-      <div className="space-y-6">
-        <h1 className="font-serif-heading text-2xl text-ink">Bookmarks</h1>
-        <Card className="p-6 text-center text-ink-3 border border-line">
-          {result.error || 'Failed to load bookmarks'}
-        </Card>
-     </div>
-    );
-  }
-
-  const { bookmarks, total, hasMore } = result.data as BookmarkedThreadsResponse;
+  // Server-side filter (?filter=) via the repository; the page already
+  // holds the session, so it reads owner-scoped data directly instead of
+  // routing through the unfiltered getBookmarkedThreads action envelope.
+  const { bookmarks, total, hasMore } = await getUserBookmarks(
+    session.user.id,
+    BOOKMARKS_PAGE_SIZE,
+    0,
+    session.user.id,
+    session.user.role,
+    filter || undefined
+  );
 
   return (
     <div className="space-y-6">
@@ -41,13 +38,15 @@ export default async function BookmarksPage() {
         <Bookmark className="h-6 w-6 text-ink" />
         <h1 className="font-serif-heading text-2xl text-ink">Bookmarks</h1>
         <span className="text-ink-3">
-          ({bookmarks.length}{total !== undefined && total > bookmarks.length ? ` of ${total}` : ''})
+          ({bookmarks.length}{total > bookmarks.length ? ` of ${total}` : ''})
         </span>
         {hasMore && <span className="text-xs text-ink-3">— showing first {BOOKMARKS_PAGE_SIZE}</span>}
       </div>
 
       <BookmarksFilter
         bookmarks={bookmarks as unknown as { id: string; slug: string; name: string; description: string | null; messageCount: number; createdAt: Date }[]}
+        filter={filter}
+        total={total}
       />
       {hasMore && (
         <p className="text-xs text-ink-3 text-center">Pagination: showing {bookmarks.length} of {total} — use offset/limit to load more (hasMore=true)</p>

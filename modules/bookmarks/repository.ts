@@ -42,12 +42,26 @@ export async function unbookmarkThread(userId: string, threadId: string) {
 }
 
 export const getUserBookmarks = cache(
-  async (userId: string, limit: number = 20, offset: number = 0, viewerId?: string, viewerRole?: Role | null) => {
+  async (userId: string, limit: number = 20, offset: number = 0, viewerId?: string, viewerRole?: Role | null, search?: string) => {
     try {
       const vf = await visibilityFilter(viewerId, viewerRole);
+      const trimmedSearch = search?.trim() ?? '';
+      const threadWhere = {
+        deletedAt: null,
+        ...vf,
+        ...(trimmedSearch
+          ? {
+              OR: [
+                { name: { contains: trimmedSearch, mode: 'insensitive' as const } },
+                { description: { contains: trimmedSearch, mode: 'insensitive' as const } },
+              ],
+            }
+          : {}),
+      };
+      const where = { userId, thread: threadWhere };
       const [bookmarks, total] = await Promise.all([
         prisma.userBookmark.findMany({
-          where: { userId, thread: { deletedAt: null, ...vf } },
+          where,
           include: {
             thread: {
               select: BOOKMARK_THREAD_SELECT,
@@ -57,7 +71,7 @@ export const getUserBookmarks = cache(
           take: limit,
           skip: offset,
         }),
-        prisma.userBookmark.count({ where: { userId, thread: { deletedAt: null, ...vf } } }),
+        prisma.userBookmark.count({ where }),
       ]);
 
       return {
