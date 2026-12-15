@@ -119,15 +119,25 @@ export async function queueAiInlineIfRequested(args: {
     spendCapAllowed: spendCap.allowed,
   });
   if (!gate.allowed) {
+    // Quota was already consumed above; spend/gate denial must not burn it
+    // for a reply that will never be generated. Best-effort refund (mirror
+    // the enqueue-failure paths below). Not reached on success/clientStreams.
+    await refundAiInlineQuota({
+      userId: args.userId,
+      threadId: args.threadId,
+      messageId: args.messageId,
+      quotaRefund: args.quotaRefund,
+    });
     return { ...LIMITED };
   }
 
-  // Quota above is already consumed, so a dropped/failed enqueue must be
-  // reported honestly as not queued — otherwise the client polls forever for
-  // a reply that will never arrive — and the consumed quota is refunded
-  // best-effort (refundDailyQuota never throws; see refundAiInlineQuota).
-  // The port returns void today (the infra adapter throws on a dropped
-  // enqueue); also honour an explicit false/{ok:false} if it ever reports one.
+  // Quota above is already consumed, so a failed queue must be reported
+  // honestly as not queued — otherwise the client polls forever for a reply
+  // that will never arrive — and the consumed quota is refunded best-effort
+  // (refundDailyQuota never throws; see refundAiInlineQuota). The port now
+  // durably writes an outbox row (infra adapter) instead of enqueueing
+  // directly; it throws when that write fails. Also honour an explicit
+  // false/{ok:false} if the port ever reports a drop that way.
   let enqueueResult: unknown;
   try {
     enqueueResult = await args.sideEffects.enqueueAiInline({

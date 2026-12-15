@@ -1,6 +1,7 @@
 import { sendMentionNotification } from '@/lib/services/email';
-import { enqueueInlineJob } from '@/lib/services/queue';
-import { logger } from '@/lib/infrastructure/logger';
+import { prisma } from '@/lib/infrastructure/prisma';
+import { enqueueOutbox } from '@/lib/services/outbox';
+import { AIJobType } from '@/lib/queue/config';
 import { randomUUID } from 'node:crypto';
 import { dispatch } from '@/modules/notifications/dispatcher';
 import { recordActivity } from '@/modules/activity/repository';
@@ -12,19 +13,19 @@ export const infraMessageSideEffects: MessageSideEffectsPort = {
     await sendMentionNotification(toEmail, mentionedByName, threadName, contentPreview, threadUrl);
   },
   async enqueueAiInline(args) {
-    // Quota + spend were already consumed by the enqueueing caller
+    // Quota + spend were already consumed by the caller
     // (queueAiInlineIfRequested pre-flights both) — stamp the request-scoped
     // idempotency key so the worker skips re-consumption (no double-billing).
-    const result = await enqueueInlineJob({ ...args, alreadyBilled: randomUUID() });
-    if (!result.ok) {
-      // Dropped jobs (daily cap / no inline handler) must not be swallowed:
-      // the port returns void, so throw to let queueAiInlineIfRequested
-      // report aiInlineQueued:false instead of polling for a phantom reply.
-      logger.error(
-        `[infra-effects] @sai enqueue dropped (status=${result.status}) — message ${args.messageId}, thread ${args.threadId}; quota already consumed (no refund mechanism)`
-      );
-      throw new Error(`Failed to enqueue AI inline job (${result.status})`);
-    }
+    // Durable outbox row (own small transaction, after quota) instead of a
+    // direct enqueue: relayPendingOutbox publishes it via QStash and retries
+    // dropped/failed publishes, so a committed row no longer loses the job
+    // to a QStash outage or daily-cap drop. A throw here (row write fails)
+    // propagates so the caller refunds quota and reports not-queued.
+    // Residual window: a crash between the caller's quota consumption and
+    // this row committing loses the reply (quota stays consumed).
+    await prisma.$transaction(async (tx) => {
+      await enqueueOutbox(tx, AIJobType.GENERATE_AI_INLINE, { ...args, alreadyBilled: randomUUID() });
+    });
   },
   async createBulkNotifications(notifications) {
     // Dispatcher is best-effort; fan out per notification to preserve category/title variance
