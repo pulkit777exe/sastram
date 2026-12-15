@@ -1,10 +1,20 @@
-import { describe, it, afterEach } from 'mocha';
-import { expect } from 'chai';
+import { describe, it, afterEach, expect } from 'vitest';
 import { installFakePrisma } from '@/test/support/fake-prisma';
 import {
   KNOWLEDGE_PROMOTION_THRESHOLD,
   promoteThreadsToKnowledgePages,
 } from '@/lib/services/knowledge-promotion';
+
+type ExistingPage = { id: string; threadId: string; synthesizedContent: string; version: number; status: string };
+
+/** knowledgePage.findMany fake: batch existing-page fetch by threadId.in; [] for the demote scan. */
+function pagesFindMany(existing: ExistingPage[] = []) {
+  return async (args: { where?: { threadId?: { in?: string[] } } }) => {
+    const inIds = args.where?.threadId?.in;
+    if (inIds) return existing.filter((p) => inIds.includes(p.threadId));
+    return [];
+  };
+}
 
 describe('knowledge promotion', () => {
   let restore: (() => void) | null = null;
@@ -39,7 +49,6 @@ describe('knowledge promotion', () => {
           { id: 'thread-ready', aiSummary: 'A real synthesized answer.' },
         ];
       },
-      'knowledgePage.findUnique': async () => null,
       'knowledgePage.upsert': async (args: unknown) => {
         upserts.push(args);
         return { id: 'page-ready' };
@@ -93,7 +102,6 @@ describe('knowledge promotion', () => {
       'knowledgePage.updateMany': async () => ({ count: 0 }),
       'knowledgePage.findMany': async () => [],
       'thread.findMany': async () => [{ id: 'thread-no-summary', aiSummary: null }],
-      'knowledgePage.findUnique': async () => null,
       'knowledgePage.upsert': async () => {
         upserted = true;
         return { id: 'page' };
@@ -112,14 +120,10 @@ describe('knowledge promotion', () => {
 
     restore = installFakePrisma({
       'knowledgePage.updateMany': async () => ({ count: 0 }),
-      'knowledgePage.findMany': async () => [],
+      'knowledgePage.findMany': pagesFindMany([
+        { id: 'page-ready', threadId: 'thread-ready', synthesizedContent: 'Same answer.', version: 4, status: 'ACTIVE' },
+      ]),
       'thread.findMany': async () => [{ id: 'thread-ready', aiSummary: 'Same answer.' }],
-      'knowledgePage.findUnique': async () => ({
-        id: 'page-ready',
-        synthesizedContent: 'Same answer.',
-        version: 4,
-        status: 'ACTIVE',
-      }),
       'knowledgePage.upsert': async () => {
         upserted = true;
         return { id: 'page-ready' };
@@ -138,14 +142,10 @@ describe('knowledge promotion', () => {
 
     restore = installFakePrisma({
       'knowledgePage.updateMany': async () => ({ count: 0 }),
-      'knowledgePage.findMany': async () => [],
+      'knowledgePage.findMany': pagesFindMany([
+        { id: 'page-ready', threadId: 'thread-ready', synthesizedContent: 'Old answer.', version: 4, status: 'ACTIVE' },
+      ]),
       'thread.findMany': async () => [{ id: 'thread-ready', aiSummary: 'New answer.' }],
-      'knowledgePage.findUnique': async () => ({
-        id: 'page-ready',
-        synthesizedContent: 'Old answer.',
-        version: 4,
-        status: 'ACTIVE',
-      }),
       'knowledgePage.upsert': async (args: unknown) => {
         upserts.push(args);
         return { id: 'page-ready' };
@@ -260,14 +260,10 @@ describe('knowledge promotion', () => {
 
     restore = installFakePrisma({
       'knowledgePage.updateMany': async () => ({ count: 0 }),
-      'knowledgePage.findMany': async () => [],
+      'knowledgePage.findMany': pagesFindMany([
+        { id: 'page-ready', threadId: 'thread-ready', synthesizedContent: 'Same answer.', version: 4, status: 'DEMOTED' },
+      ]),
       'thread.findMany': async () => [{ id: 'thread-ready', aiSummary: 'Same answer.' }],
-      'knowledgePage.findUnique': async () => ({
-        id: 'page-ready',
-        synthesizedContent: 'Same answer.',
-        version: 4,
-        status: 'DEMOTED',
-      }),
       'knowledgePage.upsert': async (args: unknown) => {
         upserts.push(args);
         return { id: 'page-ready' };
@@ -295,5 +291,25 @@ describe('knowledge promotion', () => {
         demotedReason: null,
       },
     });
+  });
+
+  it('stops at the internal deadline instead of scanning unboundedly', async () => {
+    let threadFetches = 0;
+
+    restore = installFakePrisma({
+      'knowledgePage.updateMany': async () => ({ count: 2 }),
+      'knowledgePage.findMany': async () => {
+        throw new Error('demote scan must not run past the deadline');
+      },
+      'thread.findMany': async () => {
+        threadFetches++;
+        return [{ id: 'thread-ready', aiSummary: 'A verified answer' }];
+      },
+    });
+
+    const result = await promoteThreadsToKnowledgePages({ timeBudgetMs: 0 });
+
+    expect(result).to.deep.include({ candidates: 0, demoted: 2, failed: 0 });
+    expect(threadFetches).to.equal(0);
   });
 });

@@ -84,8 +84,10 @@ export async function updateTag(id: string, data: { name?: string; color?: strin
 }
 
 export async function deleteTag(id: string) {
-  await prisma.threadTagRelation.deleteMany({ where: { tagId: id } });
-  return prisma.threadTag.delete({ where: { id } });
+  return prisma.$transaction(async (tx) => {
+    await tx.threadTagRelation.deleteMany({ where: { tagId: id } });
+    return tx.threadTag.delete({ where: { id } });
+  });
 }
 
 export async function listAllTags(params?: { page?: number; pageSize?: number; search?: string }) {
@@ -172,26 +174,44 @@ export async function getThreadsByTag(tagId: string, viewerId?: string, viewerRo
   }
 }
 
+const MERGE_RELATION_BATCH_SIZE = 500;
+
 export async function mergeTags(sourceId: string, targetId: string) {
-  const relations = await prisma.threadTagRelation.findMany({
-    where: { tagId: sourceId },
+  // One interactive transaction: cursor-batch the source relations inside the
+  // tx (bounded memory however large the tag), sequentially upsert each onto
+  // the target, then delete source relations + tag — all-or-nothing.
+  return prisma.$transaction(async (tx) => {
+    // ThreadTagRelation has a composite id ([threadId, tagId]); with tagId
+    // pinned by the where clause, cursor on threadId walks it uniquely.
+    let cursor: string | undefined;
+    while (true) {
+      const relations = await tx.threadTagRelation.findMany({
+        where: { tagId: sourceId },
+        select: { threadId: true, tagId: true },
+        orderBy: [{ threadId: 'asc' }, { tagId: 'asc' }],
+        ...(cursor ? { cursor: { threadId_tagId: { threadId: cursor, tagId: sourceId } }, skip: 1 } : {}),
+        take: MERGE_RELATION_BATCH_SIZE,
+      });
+      if (relations.length === 0) break;
+
+      // Upsert rather than update: the thread may already carry the target tag.
+      for (const r of relations) {
+        await tx.threadTagRelation.upsert({
+          where: { threadId_tagId: { threadId: r.threadId, tagId: targetId } },
+          update: {},
+          create: { threadId: r.threadId, tagId: targetId },
+        });
+      }
+
+      if (relations.length < MERGE_RELATION_BATCH_SIZE) break;
+      cursor = relations[relations.length - 1].threadId;
+    }
+
+    await tx.threadTagRelation.deleteMany({ where: { tagId: sourceId } });
+    await tx.threadTag.delete({ where: { id: sourceId } });
+
+    return tx.threadTag.findUnique({ where: { id: targetId } });
   });
-
-  // Upsert rather than update: the thread may already carry the target tag.
-  await Promise.all(
-    relations.map((r) =>
-      prisma.threadTagRelation.upsert({
-        where: { threadId_tagId: { threadId: r.threadId, tagId: targetId } },
-        update: {},
-        create: { threadId: r.threadId, tagId: targetId },
-      })
-    )
-  );
-
-  await prisma.threadTagRelation.deleteMany({ where: { tagId: sourceId } });
-  await prisma.threadTag.delete({ where: { id: sourceId } });
-
-  return prisma.threadTag.findUnique({ where: { id: targetId } });
 }
 
 export type TopicCredibilityLevel = 'INSUFFICIENT_DATA' | 'EMERGING' | 'MIXED' | 'SUPPORTED';
@@ -264,14 +284,16 @@ export const getTagCredibilitySummary = cache(async (
 
   try {
     const filter = await visibilityFilter(viewerId, viewerRole);
-    const threads = await prisma.thread.findMany({
-      where: { tags: { some: { tagId } }, deletedAt: null, ...filter },
-      select: { id: true, verifiedAt: true, resolutionScore: true },
-    });
-
-    const threadIds = threads.map((t) => t.id);
-    const threadCount = threads.length;
-    const resolvedThreadCount = threads.filter((t) => t.verifiedAt !== null || (t.resolutionScore ?? 0) > 70).length;
+    // Aggregate in the DB instead of loading every tagged thread: thread and
+    // resolved counts are COUNTs, and claims are filtered through the
+    // message's thread relation with the same tag/visibility predicate.
+    const taggedWhere = { tags: { some: { tagId } }, deletedAt: null, ...filter };
+    const [threadCount, resolvedThreadCount] = await Promise.all([
+      prisma.thread.count({ where: taggedWhere }),
+      prisma.thread.count({
+        where: { ...taggedWhere, OR: [{ verifiedAt: { not: null } }, { resolutionScore: { gt: 70 } }] },
+      }),
+    ]);
 
     const emptyByStatus: Record<ClaimStatus, number> = {
       OPEN: 0,
@@ -280,7 +302,7 @@ export const getTagCredibilitySummary = cache(async (
       CONTESTED: 0,
     };
 
-    if (threadIds.length === 0) {
+    if (threadCount === 0) {
       return {
         ...deriveTopicCredibility({ threadCount, resolvedThreadCount, byStatus: emptyByStatus }),
         threadCount,
@@ -293,7 +315,7 @@ export const getTagCredibilitySummary = cache(async (
     }
 
     const claimWhere = {
-      message: { threadId: { in: threadIds }, deletedAt: null },
+      message: { deletedAt: null, thread: taggedWhere },
       OR: [{ claimSet: { status: 'ACTIVE' as const } }, { claimSetId: null }],
     };
     const [grouped, agg] = await Promise.all([

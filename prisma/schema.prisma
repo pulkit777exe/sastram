@@ -169,9 +169,11 @@ model User {
   avatarUrl     String?
   bannerUrl     String?
 
-  // Preferences stored as JSON — avoids NotificationSettings table
-  // Shape: { emailDigest: 'weekly'|'daily'|'never', pushEnabled: bool,
-  //          theme: 'light'|'dark', aiSummaryEnabled: bool }
+  // Preferences stored as JSON — avoids NotificationSettings table.
+  // Shape (lib/schemas/user-preferences.ts): theme 'light'|'dark'|'system',
+  // emailDigest 'daily'|'weekly'|'never', pushEnabled/mentionEmails/replyEmails/
+  // publicActivityFeed/aiSummaryEnabled booleans, optional expertiseLevel,
+  // optional deepResearchEnabled/challengeModeEnabled, legacy moat keys parsed only.
   preferences Json @default("{}")
 
   status           UserStatus     @default(ACTIVE)
@@ -347,6 +349,7 @@ model Thread {
   @@index([forkedFromId, forkKind])
   @@index([supersedeStatus])
   @@index([verificationSessionId])
+  @@index([embeddingModel])
   @@map("threads")
 }
 
@@ -1022,6 +1025,7 @@ model KnowledgePage {
   thread Thread @relation(fields: [threadId], references: [id], onDelete: Cascade)
 
   @@index([status])
+  @@index([embeddingModel])
   @@map("knowledge_pages")
 }
 

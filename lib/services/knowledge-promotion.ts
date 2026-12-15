@@ -33,6 +33,23 @@ const EMPTY_RESULT: KnowledgePromotionResult = {
   failed: 0,
 };
 
+/**
+ * Internal wall-clock budget under the promote-knowledge route's
+ * maxDuration=60. On expiry the pass stops with a warn summary instead of
+ * being killed mid-write by the platform; the next run resumes from the
+ * start (cursor is not persisted), so throughput per run matters more than
+ * exhaustiveness.
+ */
+export const KNOWLEDGE_PROMOTION_TIME_BUDGET_MS = 40_000;
+
+export type KnowledgePromotionOptions = {
+  /** Override the default time budget (mainly for tests). */
+  timeBudgetMs?: number;
+};
+
+const DEMOTE_BATCH_SIZE = 500;
+const PROMOTION_BATCH_SIZE = 100;
+
 export const BLOCKING_CLAIM_STATUSES: Array<'DISPUTED' | 'CONTESTED'> = ['DISPUTED', 'CONTESTED'];
 
 const ACTIVE_CLAIM_WHERE = {
@@ -73,7 +90,9 @@ const INELIGIBLE_PAGE_THREAD = {
  * Soft-demote pages whose thread is no longer a public, verified, current answer.
  * Keeps history/audit trail instead of deleting rows.
  */
-async function demoteIneligiblePages(): Promise<Pick<KnowledgePromotionResult, 'demoted' | 'failed'>> {
+async function demoteIneligiblePages(
+  deadlineAt: number,
+): Promise<Pick<KnowledgePromotionResult, 'demoted' | 'failed'>> {
   const demotedAt = new Date();
   const demotedReason = 'Thread no longer meets knowledge promotion criteria';
 
@@ -83,27 +102,48 @@ async function demoteIneligiblePages(): Promise<Pick<KnowledgePromotionResult, '
   });
 
   // Blank/trimmed-empty aiSummary is a promotion blocker, but cannot be
-  // expressed as a Prisma string filter. Check remaining active pages in JS.
+  // expressed as a Prisma string filter. Check remaining active pages in JS,
+  // cursor-batched by id so memory stays bounded however many pages exist.
   let blankSummaryCount = 0;
+  let scannedActivePages = 0;
   try {
-    const remainingActivePages = await prisma.knowledgePage.findMany({
-      where: { status: 'ACTIVE' },
-      select: { id: true, thread: { select: { aiSummary: true } } },
-    });
-    const blankSummaryPageIds = remainingActivePages
-      .filter((page) => !page.thread.aiSummary?.trim())
-      .map((page) => page.id);
+    let cursor: string | undefined;
+    while (true) {
+      if (Date.now() >= deadlineAt) {
+        logger.warn('[knowledge-promotion] demote pass exceeded time budget — remaining pages deferred to next run', {
+          demoted: result.count + blankSummaryCount,
+          scannedActivePages,
+        });
+        break;
+      }
 
-    if (blankSummaryPageIds.length > 0) {
-      const blankSummaryResult = await prisma.knowledgePage.updateMany({
-        where: { id: { in: blankSummaryPageIds }, status: 'ACTIVE' },
-        data: { status: 'DEMOTED', demotedAt, demotedReason },
+      const batch = await prisma.knowledgePage.findMany({
+        where: { status: 'ACTIVE', ...(cursor ? { id: { gt: cursor } } : {}) },
+        select: { id: true, thread: { select: { aiSummary: true } } },
+        orderBy: { id: 'asc' },
+        take: DEMOTE_BATCH_SIZE,
       });
-      blankSummaryCount = blankSummaryResult.count;
+      if (batch.length === 0) break;
+      scannedActivePages += batch.length;
+
+      const blankSummaryPageIds = batch
+        .filter((page) => !page.thread.aiSummary?.trim())
+        .map((page) => page.id);
+
+      if (blankSummaryPageIds.length > 0) {
+        const blankSummaryResult = await prisma.knowledgePage.updateMany({
+          where: { id: { in: blankSummaryPageIds }, status: 'ACTIVE' },
+          data: { status: 'DEMOTED', demotedAt, demotedReason },
+        });
+        blankSummaryCount += blankSummaryResult.count;
+      }
+
+      if (batch.length < DEMOTE_BATCH_SIZE) break;
+      cursor = batch[batch.length - 1].id;
     }
   } catch (error) {
     logger.error('[knowledge-promotion] failed to demote blank-summary pages', error);
-    return { demoted: result.count, failed: 1 };
+    return { demoted: result.count + blankSummaryCount, failed: 1 };
   }
 
   return { demoted: result.count + blankSummaryCount, failed: 0 };
@@ -181,10 +221,14 @@ export async function reconcileKnowledgePageForThread(threadId: string): Promise
   }
 }
 
-export async function promoteThreadsToKnowledgePages(): Promise<KnowledgePromotionResult> {
+export async function promoteThreadsToKnowledgePages(
+  options?: KnowledgePromotionOptions,
+): Promise<KnowledgePromotionResult> {
   const result = { ...EMPTY_RESULT };
+  const deadlineAt = Date.now() + (options?.timeBudgetMs ?? KNOWLEDGE_PROMOTION_TIME_BUDGET_MS);
+
   try {
-    const demotion = await demoteIneligiblePages();
+    const demotion = await demoteIneligiblePages(deadlineAt);
     result.demoted = demotion.demoted;
     result.failed = demotion.failed;
   } catch (error) {
@@ -192,30 +236,60 @@ export async function promoteThreadsToKnowledgePages(): Promise<KnowledgePromoti
     result.failed++;
   }
 
-  const batchSize = 100;
   let cursor: string | undefined;
   try {
     while (true) {
+      if (Date.now() >= deadlineAt) {
+        logger.warn('[knowledge-promotion] time budget exceeded — promotion pass deferred to next run', { ...result });
+        break;
+      }
+
       const batch: Array<{ id: string; aiSummary: string | null }> = await prisma.thread.findMany({
         where: { ...knowledgeEligibleThreadWhere, ...(cursor ? { id: { gt: cursor } } : {}) },
         select: { id: true, aiSummary: true },
         orderBy: { id: 'asc' },
-        take: batchSize,
+        take: PROMOTION_BATCH_SIZE,
       });
 
       result.candidates += batch.length;
+
+      // One batch fetch for existing pages instead of a findUnique per
+      // candidate: the old per-candidate round-trips were the livelock —
+      // a run burned its whole budget rescanning the unchanged prefix.
+      const readyThreadIds = batch.filter((t) => t.aiSummary?.trim()).map((t) => t.id);
+      const existingByThreadId = new Map<
+        string,
+        { id: string; synthesizedContent: string; version: number; status: string }
+      >();
+      let existingFetchFailed = false;
+      if (readyThreadIds.length > 0) {
+        try {
+          const existingPages = await prisma.knowledgePage.findMany({
+            where: { threadId: { in: readyThreadIds } },
+            select: { id: true, threadId: true, synthesizedContent: true, version: true, status: true },
+          });
+          for (const page of existingPages) existingByThreadId.set(page.threadId, page);
+        } catch (error) {
+          existingFetchFailed = true;
+          logger.error('[knowledge-promotion] failed to fetch existing pages for batch', error, {
+            count: readyThreadIds.length,
+          });
+        }
+      }
+
       for (const { id: threadId, aiSummary } of batch) {
         const synthesizedContent = aiSummary?.trim();
         if (!synthesizedContent) {
           result.skipped++;
           continue;
         }
+        if (existingFetchFailed) {
+          result.failed++;
+          continue;
+        }
 
         try {
-          const existing = await prisma.knowledgePage.findUnique({
-            where: { threadId },
-            select: { id: true, synthesizedContent: true, version: true, status: true },
-          });
+          const existing = existingByThreadId.get(threadId);
           const contentChanged = existing?.synthesizedContent !== synthesizedContent;
           if (!contentChanged && existing?.status === 'ACTIVE') {
             result.unchanged++;
@@ -242,7 +316,7 @@ export async function promoteThreadsToKnowledgePages(): Promise<KnowledgePromoti
         }
       }
 
-      if (batch.length < batchSize) break;
+      if (batch.length < PROMOTION_BATCH_SIZE) break;
       cursor = batch.at(-1)?.id;
     }
   } catch (error) {

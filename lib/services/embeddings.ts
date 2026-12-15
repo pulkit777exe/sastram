@@ -3,6 +3,7 @@ import { logger } from '@/lib/infrastructure/logger';
 import {
   THREAD_EMBEDDING_CAP,
   KNOWLEDGE_EMBEDDING_CAP,
+  EMBEDDING_BACKFILL_MAX_PER_RUN,
   EMBEDDING_MODEL_ID,
   embedText,
   isEmbeddingConfigured,
@@ -98,13 +99,15 @@ export async function backfillThreadEmbeddings(limit: number): Promise<{ process
   const take = Math.min(limit, remainingCap);
 
   // IS DISTINCT FROM also catches stale rows with a NULL model but a vector.
+  // Oldest-stale first (ASC): successful rows leave the candidate set, so the
+  // tail converges instead of hot threads leapfrogging under DESC.
   const candidates = await prisma.$queryRaw<Array<{ id: string; name: string; description: string | null; aiSummary: string | null }>>`
     SELECT "id", "name", "description", "aiSummary"
     FROM "threads"
     WHERE "deletedAt" IS NULL
       AND ("embedding" IS NULL OR "embeddingModel" IS DISTINCT FROM ${EMBEDDING_MODEL_ID})
       AND ("aiSummary" IS NOT NULL OR "description" IS NOT NULL OR length(trim("name")) > 0)
-    ORDER BY "updatedAt" DESC
+    ORDER BY "updatedAt" ASC
     LIMIT ${take}
   `;
 
@@ -145,7 +148,7 @@ export async function backfillKnowledgePageEmbeddings(limit: number): Promise<{ 
     WHERE (kp."embedding" IS NULL OR kp."embeddingModel" IS DISTINCT FROM ${EMBEDDING_MODEL_ID})
       AND kp."status" = 'ACTIVE'
       AND t."deletedAt" IS NULL
-    ORDER BY kp."updatedAt" DESC
+    ORDER BY kp."updatedAt" ASC
     LIMIT ${take}
   `;
 
@@ -174,11 +177,14 @@ export async function backfillKnowledgePageEmbeddings(limit: number): Promise<{ 
 
 export async function runEmbeddingBackfill(target: EmbeddingTarget, limit: number) {
   const summary = { threads: { processed: 0, embedded: 0, skippedCap: false }, knowledgePages: { processed: 0, embedded: 0, skippedCap: false } };
+  // Per-run ceiling (see embedding-config): no single invocation processes
+  // more than EMBEDDING_BACKFILL_MAX_PER_RUN items per target.
+  const cappedLimit = Math.min(limit, EMBEDDING_BACKFILL_MAX_PER_RUN);
   if (target === 'threads' || target === 'all') {
-    summary.threads = await backfillThreadEmbeddings(limit);
+    summary.threads = await backfillThreadEmbeddings(cappedLimit);
   }
   if (target === 'knowledge_pages' || target === 'all') {
-    summary.knowledgePages = await backfillKnowledgePageEmbeddings(limit);
+    summary.knowledgePages = await backfillKnowledgePageEmbeddings(cappedLimit);
   }
   logger.info('[embeddings] backfill summary', summary as unknown as Record<string, unknown>);
   return summary;
@@ -213,8 +219,11 @@ export async function upsertThreadRelationsFromEmbeddings(threadId: string, k = 
   return rows.length;
 }
 
-export async function updateThreadRelationsFromEmbeddings(limitThreads = 200): Promise<{ processed: number; updated: number; errors: number }> {
-  const stats = { processed: 0, updated: 0, errors: 0 };
+export async function updateThreadRelationsFromEmbeddings(
+  limitThreads = 200,
+  deadlineAt?: number,
+): Promise<{ processed: number; updated: number; errors: number; skipped: number }> {
+  const stats = { processed: 0, updated: 0, errors: 0, skipped: 0 };
   try {
     const threads = await prisma.$queryRaw<Array<{ id: string }>>`
       SELECT "id" FROM "threads"
@@ -222,14 +231,23 @@ export async function updateThreadRelationsFromEmbeddings(limitThreads = 200): P
       ORDER BY "updatedAt" DESC
       LIMIT ${limitThreads}
     `;
-    stats.processed = threads.length;
     for (const t of threads) {
+      // Optional absolute deadline (epoch ms): stop cleanly instead of being
+      // killed mid-batch by the cron function's maxDuration.
+      if (deadlineAt !== undefined && Date.now() >= deadlineAt) {
+        stats.skipped = threads.length - stats.processed;
+        break;
+      }
+      stats.processed++;
       try {
         stats.updated += await upsertThreadRelationsFromEmbeddings(t.id, 5);
       } catch (e) {
         logger.warn('[embeddings] relation upsert failed', { threadId: t.id, error: e });
         stats.errors++;
       }
+    }
+    if (stats.skipped > 0) {
+      logger.warn('[embeddings] relations recompute stopped at deadline', { skipped: stats.skipped, processed: stats.processed });
     }
   } catch (error) {
     logger.error('[embeddings] updateThreadRelationsFromEmbeddings failed', error);

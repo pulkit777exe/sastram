@@ -23,26 +23,25 @@ type CounterDrift = {
 
 type AnyRow = { id: string } & Record<string, unknown>;
 
-type CounterFamily = {
-  table: string;
-  counter: string;
-  /** Rows to check. Soft-deleted rows are excluded — they aren't listed anywhere. */
-  load: () => Promise<AnyRow[]>;
-  /**
-   * One aggregate for the whole family, keyed by row id. Ids missing from the
-   * map have an actual count of zero.
-   */
-  loadActuals: () => Promise<Map<string, number>>;
+type FamilyResult = {
+  /** Rows checked (users count twice: once per counter, as before). */
+  scanned: number;
+  drifts: CounterDrift[];
 };
 
+const BATCH_SIZE = 1000;
 const MAX_DRIFTS_LOGGED = 25; // avoid flooding logs with unbounded drift arrays
 
-// Simple helper: turns a groupBy result into a map of id -> count.
-// KISS: no generics — just a plain loop with a key extractor.
-// Duplicating the loop in each loader would be more explicit, but this one
-// helper avoids 5 copies of the same 4-line loop and is easy to read.
+// --- Streaming helpers ---
+// Each family loads its actual-count map (one groupBy, keyed by row id; ids
+// missing from the map have an actual count of zero), then cursor-scans the
+// stored rows in batches and compares batch-by-batch. Rows are never retained
+// beyond their batch, so peak memory is one family's count map plus the
+// drifts output itself.
+
 type GroupedCount = { _count: { _all: number } } & Record<string, unknown>;
 
+// Simple helper: turns a groupBy result into a map of id -> count.
 function toCountMap(
   groupedCounts: GroupedCount[],
   extractKey: (group: GroupedCount) => unknown,
@@ -56,176 +55,186 @@ function toCountMap(
   return countById;
 }
 
-// --- Explicit loaders (KISS: named functions instead of anonymous closures) ---
-// These are the "prefer 2-3 explicit check functions" alternative to a dense
-// declarative table. Each loader is a plain async function; COUNTERS just
-// wires them together so reconcileCounters can loop without 5x duplicated
-// scanning/logging code.
-
-async function loadThreads(): Promise<AnyRow[]> {
-  const batchSize = 1000;
-  const all: AnyRow[] = [];
+/** Cursor-scan batches by id, invoking `onBatch` per batch. Returns rows seen. */
+async function scanInBatches<T extends { id: string }>(
+  fetchBatch: (cursor: string | undefined) => Promise<T[]>,
+  onBatch: (batch: T[]) => void,
+): Promise<number> {
+  let scanned = 0;
   let cursor: string | undefined;
   while (true) {
-    const batch: AnyRow[] = await prisma.thread.findMany({
-      where: { deletedAt: null, ...(cursor ? { id: { gt: cursor } } : {}) },
-      select: { id: true, messageCount: true },
-      orderBy: { id: 'asc' },
-      take: batchSize,
-    });
-    all.push(...batch);
-    if (batch.length < batchSize) break;
+    const batch = await fetchBatch(cursor);
+    if (batch.length === 0) break;
+    scanned += batch.length;
+    onBatch(batch);
+    if (batch.length < BATCH_SIZE) break;
     cursor = batch[batch.length - 1].id;
   }
-  return all;
+  return scanned;
 }
 
-async function loadThreadMessageActuals(): Promise<Map<string, number>> {
+function compareBatch(
+  tableName: string,
+  counterName: string,
+  storedRows: AnyRow[],
+  actualCountById: Map<string, number>,
+  drifts: CounterDrift[],
+): void {
+  for (const storedRow of storedRows) {
+    const actualCount = actualCountById.get(storedRow.id) ?? 0;
+    const rawStoredValue = storedRow[counterName];
+    let storedCount = 0;
+    if (typeof rawStoredValue === 'number') {
+      storedCount = rawStoredValue;
+    } else if (typeof rawStoredValue === 'string') {
+      storedCount = Number(rawStoredValue);
+    }
+    if (storedCount === actualCount) continue;
+    drifts.push({
+      table: tableName,
+      rowId: storedRow.id,
+      counterName,
+      storedValue: storedCount,
+      actualValue: actualCount,
+      delta: actualCount - storedCount,
+    });
+  }
+}
+
+// --- Explicit per-family checks ---
+
+async function checkThreadMessageCounts(): Promise<FamilyResult> {
   const grouped = await prisma.message.groupBy({
     by: ['threadId'],
     where: { deletedAt: null },
     _count: { _all: true },
   });
-  return toCountMap(grouped, (g) => g.threadId);
+  const actuals = toCountMap(grouped, (g) => g.threadId);
+  const drifts: CounterDrift[] = [];
+  const scanned = await scanInBatches(
+    (cursor) =>
+      prisma.thread.findMany({
+        where: { deletedAt: null, ...(cursor ? { id: { gt: cursor } } : {}) },
+        select: { id: true, messageCount: true },
+        orderBy: { id: 'asc' },
+        take: BATCH_SIZE,
+      }),
+    (batch) => compareBatch('threads', 'messageCount', batch, actuals, drifts),
+  );
+  return { scanned, drifts };
 }
 
-async function loadMessagesForLike(): Promise<AnyRow[]> {
-  const batchSize = 1000;
-  const all: AnyRow[] = [];
-  let cursor: string | undefined;
-  while (true) {
-    const batch: AnyRow[] = await prisma.message.findMany({
-      where: { deletedAt: null, thread: { deletedAt: null }, ...(cursor ? { id: { gt: cursor } } : {}) },
-      select: { id: true, likeCount: true },
-      orderBy: { id: 'asc' },
-      take: batchSize,
-    });
-    all.push(...batch);
-    if (batch.length < batchSize) break;
-    cursor = batch[batch.length - 1].id;
-  }
-  return all;
-}
-
-async function loadLikeActuals(): Promise<Map<string, number>> {
+async function checkMessageLikeCounts(): Promise<FamilyResult> {
   // Reactions aren't pruned when a message is soft-deleted, so drift here is
   // expected to surface rather than be silently corrected.
   const grouped = await prisma.reaction.groupBy({
     by: ['messageId'],
     _count: { _all: true },
   });
-  return toCountMap(grouped, (g) => g.messageId);
+  const actuals = toCountMap(grouped, (g) => g.messageId);
+  const drifts: CounterDrift[] = [];
+  const scanned = await scanInBatches(
+    (cursor) =>
+      prisma.message.findMany({
+        where: { deletedAt: null, thread: { deletedAt: null }, ...(cursor ? { id: { gt: cursor } } : {}) },
+        select: { id: true, likeCount: true },
+        orderBy: { id: 'asc' },
+        take: BATCH_SIZE,
+      }),
+    (batch) => compareBatch('messages', 'likeCount', batch, actuals, drifts),
+  );
+  return { scanned, drifts };
 }
 
-async function loadRootMessages(): Promise<AnyRow[]> {
-  const batchSize = 1000;
-  const all: AnyRow[] = [];
-  let cursor: string | undefined;
-  while (true) {
-    const batch: AnyRow[] = await prisma.message.findMany({
-      where: { deletedAt: null, thread: { deletedAt: null }, depth: 0, ...(cursor ? { id: { gt: cursor } } : {}) },
-      select: { id: true, replyCount: true },
-      orderBy: { id: 'asc' },
-      take: batchSize,
-    });
-    all.push(...batch);
-    if (batch.length < batchSize) break;
-    cursor = batch[batch.length - 1].id;
-  }
-  return all;
-}
-
-async function loadReplyActuals(): Promise<Map<string, number>> {
+async function checkMessageReplyCounts(): Promise<FamilyResult> {
   const grouped = await prisma.message.groupBy({
     by: ['parentId'],
     where: { deletedAt: null, parentId: { not: null } },
     _count: { _all: true },
   });
-  return toCountMap(grouped, (g) => g.parentId);
+  const actuals = toCountMap(grouped, (g) => g.parentId);
+  const drifts: CounterDrift[] = [];
+  const scanned = await scanInBatches(
+    (cursor) =>
+      prisma.message.findMany({
+        where: { deletedAt: null, thread: { deletedAt: null }, depth: 0, ...(cursor ? { id: { gt: cursor } } : {}) },
+        select: { id: true, replyCount: true },
+        orderBy: { id: 'asc' },
+        take: BATCH_SIZE,
+      }),
+    (batch) => compareBatch('messages', 'replyCount', batch, actuals, drifts),
+  );
+  return { scanned, drifts };
 }
 
-async function loadUsersForFollower(): Promise<AnyRow[]> {
-  const batchSize = 1000;
-  const all: AnyRow[] = [];
-  let cursor: string | undefined;
-  while (true) {
-    const batch: AnyRow[] = await prisma.user.findMany({
-      where: { deletedAt: null, ...(cursor ? { id: { gt: cursor } } : {}) },
-      select: { id: true, followerCount: true },
-      orderBy: { id: 'asc' },
-      take: batchSize,
-    });
-    all.push(...batch);
-    if (batch.length < batchSize) break;
-    cursor = batch[batch.length - 1].id;
-  }
-  return all;
+/**
+ * Both user counters in one pass: a single streaming walk over userFollow
+ * rows accumulates follower and following maps, then one user scan checks
+ * both counters. `scanned` still counts each user twice (once per counter)
+ * and follower drifts still precede following drifts, exactly as the old
+ * two-family version reported them.
+ */
+async function checkUserCounters(): Promise<FamilyResult> {
+  const followerActuals = new Map<string, number>();
+  const followingActuals = new Map<string, number>();
+  await scanInBatches(
+    (cursor) =>
+      prisma.userFollow.findMany({
+        where: { ...(cursor ? { id: { gt: cursor } } : {}) },
+        select: { id: true, followerId: true, followingId: true },
+        orderBy: { id: 'asc' },
+        take: BATCH_SIZE,
+      }),
+    (batch) => {
+      for (const row of batch) {
+        followerActuals.set(row.followingId, (followerActuals.get(row.followingId) ?? 0) + 1);
+        followingActuals.set(row.followerId, (followingActuals.get(row.followerId) ?? 0) + 1);
+      }
+    },
+  );
+
+  const followerDrifts: CounterDrift[] = [];
+  const followingDrifts: CounterDrift[] = [];
+  const usersScanned = await scanInBatches(
+    (cursor) =>
+      prisma.user.findMany({
+        where: { deletedAt: null, ...(cursor ? { id: { gt: cursor } } : {}) },
+        select: { id: true, followerCount: true, followingCount: true },
+        orderBy: { id: 'asc' },
+        take: BATCH_SIZE,
+      }),
+    (batch) => {
+      compareBatch('users', 'followerCount', batch, followerActuals, followerDrifts);
+      compareBatch('users', 'followingCount', batch, followingActuals, followingDrifts);
+    },
+  );
+
+  return { scanned: usersScanned * 2, drifts: [...followerDrifts, ...followingDrifts] };
 }
 
-async function loadFollowerActuals(): Promise<Map<string, number>> {
-  const grouped = await prisma.userFollow.groupBy({
-    by: ['followingId'],
-    _count: { _all: true },
-  });
-  return toCountMap(grouped, (g) => g.followingId);
-}
-
-async function loadUsersForFollowing(): Promise<AnyRow[]> {
-  const batchSize = 1000;
-  const all: AnyRow[] = [];
-  let cursor: string | undefined;
-  while (true) {
-    const batch: AnyRow[] = await prisma.user.findMany({
-      where: { deletedAt: null, ...(cursor ? { id: { gt: cursor } } : {}) },
-      select: { id: true, followingCount: true },
-      orderBy: { id: 'asc' },
-      take: batchSize,
-    });
-    all.push(...batch);
-    if (batch.length < batchSize) break;
-    cursor = batch[batch.length - 1].id;
-  }
-  return all;
-}
-
-async function loadFollowingActuals(): Promise<Map<string, number>> {
-  const grouped = await prisma.userFollow.groupBy({
-    by: ['followerId'],
-    _count: { _all: true },
-  });
-  return toCountMap(grouped, (g) => g.followerId);
-}
-
-// Declarative table kept for KISS: 5 rows centralize the counter list so
-// reconcileCounters doesn't duplicate scanning/logging 5 times. Alternative
-// would be 5 explicit checkThreadMessageCount() functions that each call
-// compareAll — more verbose but equally valid; kept table here for brevity.
-const COUNTERS: CounterFamily[] = [
-  { table: 'threads', counter: 'messageCount', load: loadThreads, loadActuals: loadThreadMessageActuals },
-  { table: 'messages', counter: 'likeCount', load: loadMessagesForLike, loadActuals: loadLikeActuals },
-  { table: 'messages', counter: 'replyCount', load: loadRootMessages, loadActuals: loadReplyActuals },
-  { table: 'users', counter: 'followerCount', load: loadUsersForFollower, loadActuals: loadFollowerActuals },
-  { table: 'users', counter: 'followingCount', load: loadUsersForFollowing, loadActuals: loadFollowingActuals },
+// Declarative table kept for KISS: centralizes the counter list so
+// reconcileCounters doesn't duplicate scanning/logging per family.
+const COUNTERS: Array<{ check: () => Promise<FamilyResult> }> = [
+  { check: checkThreadMessageCounts },
+  { check: checkMessageLikeCounts },
+  { check: checkMessageReplyCounts },
+  { check: checkUserCounters },
 ];
 
 export async function reconcileCounters(): Promise<{
   scanned: number;
   drifts: CounterDrift[];
 }> {
-  // Families are independent table scans — run them together instead of
-  // five sequential full-table passes.
-  const familyResults = await Promise.all(
-    COUNTERS.map(async (family) => {
-      const [rows, actuals] = await Promise.all([family.load(), family.loadActuals()]);
-      return { family, rows, drifts: compareAll(family.table, family.counter, rows, actuals) };
-    })
-  );
-
+  // Sequential on purpose: each family retains one actual-count map while it
+  // scans, so running families concurrently would multiply peak memory (and
+  // hammer Neon with five simultaneous full-table scans). This is a nightly
+  // report-only batch; the drifts array is retained either way as output.
   const drifts: CounterDrift[] = [];
   let scanned = 0;
-  for (const { rows, drifts: familyDrifts } of familyResults) {
-    scanned += rows.length;
-    drifts.push(...familyDrifts);
+  for (const family of COUNTERS) {
+    const result = await family.check();
+    scanned += result.scanned;
+    drifts.push(...result.drifts);
   }
 
   if (drifts.length > 0) {
@@ -245,33 +254,4 @@ export async function reconcileCounters(): Promise<{
   }
 
   return { scanned, drifts };
-}
-
-function compareAll(
-  tableName: string,
-  counterName: string,
-  storedRows: AnyRow[],
-  actualCountById: Map<string, number>,
-): CounterDrift[] {
-  const foundDrifts: CounterDrift[] = [];
-  for (const storedRow of storedRows) {
-    const actualCount = actualCountById.get(storedRow.id) ?? 0;
-    const rawStoredValue = storedRow[counterName];
-    let storedCount = 0;
-    if (typeof rawStoredValue === 'number') {
-      storedCount = rawStoredValue;
-    } else if (typeof rawStoredValue === 'string') {
-      storedCount = Number(rawStoredValue);
-    }
-    if (storedCount === actualCount) continue;
-    foundDrifts.push({
-      table: tableName,
-      rowId: storedRow.id,
-      counterName: counterName,
-      storedValue: storedCount,
-      actualValue: actualCount,
-      delta: actualCount - storedCount,
-    });
-  }
-  return foundDrifts;
 }

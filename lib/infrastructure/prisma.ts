@@ -93,14 +93,9 @@ function getPrismaLogLevels(): ('error' | 'warn' | 'query')[] {
 }
 
 function createPrismaClient() {
-  let databaseUrl: string;
-  try {
-    databaseUrl = resolveDatabaseUrl();
-  } catch (err) {
-    logger.error('[prisma] Failed to resolve DATABASE_URL', err);
-    // Fallback to dummy URL that will fail gracefully at query time, not at boot
-    databaseUrl = 'postgresql://dummy:dummy@localhost:5432/dummy?schema=public';
-  }
+  // Fail loudly at client creation when DATABASE_URL is missing instead of
+  // booting degraded against a dummy URL and failing obscurely per query.
+  const databaseUrl = resolveDatabaseUrl();
 
   const resolved = resolvePrismaConnection(databaseUrl);
   if (resolved.appendedPgbouncer) {

@@ -5,7 +5,7 @@ import { env } from '@/lib/config/env';
 import { AIJobType } from '@/lib/queue/config';
 import { enqueueJob, getDailyQstashCount, type EnqueueJobResult } from '@/lib/services/queue';
 import { checkAndLogUsage } from '@/lib/services/usage-check';
-import { updateAllThreadRelations } from '@/modules/threads';
+import { updateThreadRelationsFromEmbeddings } from '@/lib/services/embeddings';
 import { prewarmFollowUpQueries } from '@/modules/ai-search';
 import { verifyCronAuth } from '@/lib/middleware/cron-auth';
 import { ok, fail, HTTP_STATUS } from '@/lib/utils/api-response';
@@ -26,6 +26,14 @@ const SCORE_FRESHNESS_HOURS = 24;
 const HIGH_SCORE_THRESHOLD = 70;
 // Bound fan-out per run so one cron tick cannot blow the QStash daily budget.
 const MAX_ENQUEUES_PER_RUN = 150;
+// Leave headroom under the 60s function limit (daily-digest pattern) so tail
+// phases are skipped deliberately instead of the platform killing the run.
+const TIME_BUDGET_MS = 45_000;
+// Embedding backfill is enqueued FIRST, reserved from the per-run cap, so a
+// busy thread scan cannot starve it. The worker clamps batchSize to 25, so
+// 4 jobs x 25 = 100 items/day instead of the old 10/day.
+const EMBEDDING_JOBS_PER_RUN = 4;
+const EMBEDDING_JOB_BATCH_SIZE = 25;
 
 export async function GET(req: NextRequest) {
   // Cron auth — best-effort with logging (KISS)
@@ -82,6 +90,10 @@ export async function GET(req: NextRequest) {
   const embeddingAllowed = spendCaps[AiCallPath.EMBEDDING] ?? { allowed: true, remaining: -1 };
 
   try {
+    const startedAt = Date.now();
+    const deadlineAt = startedAt + TIME_BUDGET_MS;
+    const pastDeadline = () => Date.now() >= deadlineAt;
+
     let totalProcessed = 0;
     let totalJobsAdded = 0;
     let totalJobsDropped = 0;
@@ -125,8 +137,44 @@ export async function GET(req: NextRequest) {
       jobs.push(enqueueJob(jobType, payload));
     };
 
+    // Embedding backfill FIRST, reserved from the per-run cap: it used to be
+    // enqueued after the thread scan against the same cap and was starved on
+    // busy days. KnowledgePage vectors are intentionally not enqueued here —
+    // no query reads them (the search vector leg reads thread embeddings
+    // only); the lib/worker capability stays for a future reader.
+    if (embeddingAllowed.allowed) {
+      const embeddingJobs: Array<Promise<EnqueueJobResult>> = [];
+      for (let i = 0; i < EMBEDDING_JOBS_PER_RUN; i++) {
+        pushBoundedJob(embeddingJobs, AIJobType.GENERATE_EMBEDDINGS_BACKFILL, {
+          target: 'threads',
+          batchSize: EMBEDDING_JOB_BATCH_SIZE,
+          cronJob: true,
+        });
+      }
+      const embOutcomes = await Promise.allSettled(embeddingJobs);
+      for (const outcome of embOutcomes) {
+        if (outcome.status === 'fulfilled' && outcome.value.ok) totalJobsAdded++;
+        else totalJobsDropped++;
+      }
+    }
+
     // Process threads in batches to avoid loading all into memory (KISS: per-batch try/catch)
-    while (true) {
+    let stopScanning = false;
+    while (!stopScanning) {
+      if (enqueuesThisRun >= MAX_ENQUEUES_PER_RUN) {
+        logger.warn('[cron/update-threads] enqueue cap exhausted — stopping thread scan', {
+          enqueuesThisRun,
+          totalProcessed,
+        });
+        break;
+      }
+      if (pastDeadline()) {
+        logger.warn('[cron/update-threads] time budget exceeded — stopping thread scan', {
+          elapsedMs: Date.now() - startedAt,
+          totalProcessed,
+        });
+        break;
+      }
       let threads: Array<{
         id: string;
         name: string;
@@ -187,6 +235,15 @@ export async function GET(req: NextRequest) {
       if (threads.length === 0) break;
 
       for (const thread of threads) {
+        if (pastDeadline() || enqueuesThisRun >= MAX_ENQUEUES_PER_RUN) {
+          logger.warn('[cron/update-threads] stopping thread scan mid-batch (time budget or enqueue cap)', {
+            elapsedMs: Date.now() - startedAt,
+            enqueuesThisRun,
+            totalProcessed,
+          });
+          stopScanning = true;
+          break;
+        }
         try {
           if (thread.messages.length === 0) {
             continue;
@@ -315,38 +372,36 @@ export async function GET(req: NextRequest) {
       }
     }
 
-    // Incremental embedding backfill (Phase 3): small batches via QStash under AI spend cap.
-    // Each worker run embeds a capped batch; cron enqueues a few bounded jobs per run.
-    if (embeddingAllowed.allowed) {
-      const embeddingJobs: Array<Promise<EnqueueJobResult>> = [];
-      pushBoundedJob(embeddingJobs, AIJobType.GENERATE_EMBEDDINGS_BACKFILL, { target: 'threads', cronJob: true });
-      pushBoundedJob(embeddingJobs, AIJobType.GENERATE_EMBEDDINGS_BACKFILL, { target: 'knowledge_pages', cronJob: true });
-      const embOutcomes = await Promise.allSettled(embeddingJobs);
-      for (const outcome of embOutcomes) {
-        if (outcome.status === 'fulfilled' && outcome.value.ok) totalJobsAdded++;
-        else totalJobsDropped++;
-      }
-    }
-
     if (enqueuesSkippedByCap > 0) {
       logger.warn(
         `[cron/update-threads] fan-out capped at ${MAX_ENQUEUES_PER_RUN} enqueues this run — ${enqueuesSkippedByCap} skipped`
       );
     }
 
-    // Each auxiliary task is best-effort — individual try/catch so partial failures are graceful (KISS)
+    // Each auxiliary task is best-effort — individual try/catch so partial failures are graceful (KISS).
+    // Optional tail phases are each gated on the remaining time budget: the
+    // relations recompute (~500 sequential kNN writes) previously ran at the
+    // tail with no bound and rarely completed inside maxDuration.
     let relationsResult: { updated: number } = { updated: 0 };
-    try {
-      relationsResult = await updateAllThreadRelations();
-    } catch (error) {
-      logger.error('[cron/update-threads] relations update failed', error);
+    if (pastDeadline()) {
+      logger.warn('[cron/update-threads] skipping relations recompute — time budget exceeded');
+    } else {
+      try {
+        relationsResult = await updateThreadRelationsFromEmbeddings(500, deadlineAt);
+      } catch (error) {
+        logger.error('[cron/update-threads] relations update failed', error);
+      }
     }
 
     let prewarmResult: { prewarmed: number } = { prewarmed: 0 };
-    try {
-      prewarmResult = await prewarmFollowUpQueries();
-    } catch (error) {
-      logger.error('[cron/update-threads] prewarm failed', error);
+    if (pastDeadline()) {
+      logger.warn('[cron/update-threads] skipping follow-up prewarm — time budget exceeded');
+    } else {
+      try {
+        prewarmResult = await prewarmFollowUpQueries();
+      } catch (error) {
+        logger.error('[cron/update-threads] prewarm failed', error);
+      }
     }
 
     try {
@@ -356,7 +411,9 @@ export async function GET(req: NextRequest) {
     }
 
     let expertiseRefreshed = 0;
-    try {
+    if (pastDeadline()) {
+      logger.warn('[cron/update-threads] skipping expertise refresh — time budget exceeded');
+    } else try {
       const activeUserIds = await prisma.user.findMany({
         where: { threads: { some: { createdAt: { gte: new Date(Date.now() - 7 * 24 * 60 * 60 * 1000) } } } },
         select: { id: true },
