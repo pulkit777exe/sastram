@@ -142,6 +142,7 @@ async function persistModeratedMessage(args: {
   parentId: string | null;
   attachments?: { name?: string | null; url: string; type: string; size?: number | null }[];
   poll?: { question: string; options: string[]; expiresAt?: string | Date | null } | null;
+  clientStreams?: boolean;
 }) {
   return moderateIncomingMessage({ ...args, sideEffects: infraMessageSideEffects });
 }
@@ -153,7 +154,7 @@ async function finalizePostSuccess(args: {
   safeContent: string;
   session: { user: { id: string; name: string | null; email: string } };
   clientStreams?: string;
-  moderationResult: { pendingModeration?: boolean | null };
+  moderationResult: { pendingModeration?: boolean | null; aiInlineQueued?: boolean };
 }): Promise<ActionResult<PostMessageData>> {
   const message = await prisma.message.findUnique({
     where: { id: args.messageId },
@@ -173,14 +174,21 @@ async function finalizePostSuccess(args: {
     mentionsValidated: true,
   });
 
-  const aiResult = await queueAiInlineIfRequested({
-    content: args.safeContent,
-    userId: args.session.user.id,
-    threadId: args.threadId,
-    messageId: message.id,
-    sideEffects: infraMessageSideEffects,
-    clientStreams: args.clientStreams === '1',
-  });
+  // Streaming: ai-inline only gates quota (stream route bills spend once).
+  // Background: the processor tx already wrote the outbox row — no post-time
+  // quota/spend/enqueue here; the worker bills at generation time.
+  const aiResult =
+    args.clientStreams === '1'
+      ? await queueAiInlineIfRequested({
+          content: args.safeContent,
+          userId: args.session.user.id,
+          threadId: args.threadId,
+          messageId: message.id,
+          clientStreams: true,
+        })
+      : args.moderationResult.aiInlineQueued
+        ? { aiInlineQueued: true, aiInlineLimited: false, aiInlineStreaming: false }
+        : { aiInlineQueued: false, aiInlineLimited: false, aiInlineStreaming: false };
 
   infraMessageSideEffects.revalidateThreadPage(message.thread?.slug ?? null);
   infraMessageSideEffects.revalidateDashboard();
@@ -263,6 +271,7 @@ export const postMessage = createServerAction(
         parentId: parentId ?? null,
         attachments: validation.data.attachments as { name?: string | null; url: string; type: string; size?: number | null }[] | undefined,
         poll: validation.data.poll as { question: string; options: string[]; expiresAt?: string | Date | null } | null | undefined,
+        clientStreams: clientStreams === '1',
       });
       if (!moderationResult.success) {
         const pending = moderationResult.pendingModeration ?? null;

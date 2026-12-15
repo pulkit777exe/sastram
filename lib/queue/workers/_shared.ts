@@ -10,6 +10,11 @@ export interface GuardedWorkerOptions {
    * spend — the worker skips consumption (fixes double-billing).
    */
   alreadyBilled?: string;
+  /**
+   * Caller already decided billing for this run (e.g. existing-reply reuse
+   * skips quota+spend entirely). Like alreadyBilled, spend is not consumed.
+   */
+  skipBilling?: boolean;
 }
 
 /** Defensive read — job payloads predate the alreadyBilled field. */
@@ -33,7 +38,9 @@ export async function runGuardedWorker<T>(
   options?: GuardedWorkerOptions
 ): Promise<{ ok: true; value: T } | { ok: false; skipped: true }> {
   const alreadyBilled = options?.alreadyBilled;
-  const billed = typeof alreadyBilled === 'string' && alreadyBilled.length > 0;
+  const billed =
+    options?.skipBilling === true ||
+    (typeof alreadyBilled === 'string' && alreadyBilled.length > 0);
   if (!billed) {
     const spendCapResult = await enforceAiSpendCap(path);
     const gateResult = evaluateAiCostGate({ path, spendCapAllowed: spendCapResult.allowed });

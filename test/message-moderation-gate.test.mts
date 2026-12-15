@@ -5,6 +5,7 @@ import { aiService } from '@/lib/ai';
 import { GeminiService } from '@/lib/ai/gemini';
 import { OpenAIService } from '@/lib/ai/openai';
 import { MessageService } from '@/modules/messages/moderation-processor';
+import { AIJobType } from '@/lib/queue/config';
 import { moderateThreadContent } from '@/lib/services/moderation';
 import { resetEnvCache } from '@/lib/config/env';
 
@@ -266,5 +267,126 @@ describe('MessageService moderation gate-then-write', () => {
     expect(result.success).to.equal(false);
     expect(result.action).to.equal('REVIEW');
     expect(result.reason).to.include('Contextual escalation');
+  });
+
+  // Primary atomic outbox: background @sai row commits inside the ALLOW
+  // (or degraded-allow) transaction; client-streamed replies skip it.
+  describe('atomic @sai outbox row', () => {
+    function installAllowTx(outboxCreates: unknown[], msgId: string, content: string) {
+      const prismaRecord = prisma as unknown as Record<string, unknown>;
+      prismaRecord.$transaction = async (cb: (tx: unknown) => Promise<unknown>) =>
+        cb({
+          message: {
+            create: async () => ({
+              id: msgId,
+              content,
+              threadId: 'thread-1',
+              senderId: 'gate-user-ai',
+              parentId: null,
+              depth: 0,
+              createdAt: new Date(),
+              updatedAt: new Date(),
+              attachments: [],
+            }),
+            update: async () => ({}),
+          },
+          thread: { update: async () => ({}) },
+          poll: { create: async () => ({}) },
+          outboxEvent: {
+            create: async (args: unknown) => {
+              outboxCreates.push(args);
+              return args;
+            },
+          },
+        });
+    }
+
+    it('ALLOW + @sai writes an unstamped outbox row in the tx and flags aiInlineQueued', async () => {
+      const outboxCreates: unknown[] = [];
+      installAllowTx(outboxCreates, 'msg-ai-1', '@sai what is the plan?');
+
+      const service = new MessageService();
+      const result = await service.processMessage(
+        { content: '@sai what is the plan?', authorId: 'gate-user-ai', threadId: 'thread-1', parentId: null },
+        { threadId: 'thread-1', participantIds: ['gate-user-ai'], recentHistory: [] }
+      );
+
+      expect(result.action).to.equal('ALLOW');
+      expect(result.messageId).to.equal('msg-ai-1');
+      expect(result.aiInlineQueued).to.equal(true);
+      expect(outboxCreates).to.have.length(1);
+      const data = (outboxCreates[0] as { data: { jobType: string; payload: Record<string, unknown> } }).data;
+      expect(data.jobType).to.equal(AIJobType.GENERATE_AI_INLINE);
+      expect(data.payload).to.deep.equal({
+        messageId: 'msg-ai-1',
+        threadId: 'thread-1',
+        userId: 'gate-user-ai',
+        query: 'what is the plan?',
+      });
+      expect('alreadyBilled' in data.payload).to.equal(false);
+    });
+
+    it('ALLOW + @sai with clientStreams writes no row', async () => {
+      const outboxCreates: unknown[] = [];
+      installAllowTx(outboxCreates, 'msg-ai-2', '@sai what is the plan?');
+
+      const service = new MessageService();
+      const result = await service.processMessage(
+        { content: '@sai what is the plan?', authorId: 'gate-user-ai', threadId: 'thread-1', parentId: null },
+        { threadId: 'thread-1', participantIds: ['gate-user-ai'], recentHistory: [] },
+        undefined,
+        { clientStreams: true }
+      );
+
+      expect(result.messageId).to.equal('msg-ai-2');
+      expect(result.aiInlineQueued).to.equal(false);
+      expect(outboxCreates).to.have.length(0);
+    });
+
+    it('ALLOW without @sai writes no row', async () => {
+      const outboxCreates: unknown[] = [];
+      installAllowTx(outboxCreates, 'msg-ai-3', 'a perfectly civil reply');
+
+      const service = new MessageService();
+      const result = await service.processMessage(
+        { content: 'a perfectly civil reply', authorId: 'gate-user-ai', threadId: 'thread-1', parentId: null },
+        { threadId: 'thread-1', participantIds: ['gate-user-ai'], recentHistory: [] }
+      );
+
+      expect(result.aiInlineQueued).to.equal(false);
+      expect(outboxCreates).to.have.length(0);
+    });
+
+    it('degraded-allow + @sai still writes the row (message persisted)', async () => {
+      enableMlWithToxicity(async () => {
+        throw new Error('provider down');
+      });
+      const outboxCreates: unknown[] = [];
+      installAllowTx(outboxCreates, 'msg-ai-4', '@sai summarize this');
+
+      const service = new MessageService();
+      const result = await service.processMessage(
+        { content: '@sai summarize this', authorId: 'gate-user-ai', threadId: 'thread-1', parentId: null },
+        { threadId: 'thread-1', participantIds: ['gate-user-ai'], recentHistory: [] }
+      );
+
+      expect(result.degradedMl).to.equal(true);
+      expect(result.messageId).to.equal('msg-ai-4');
+      expect(result.aiInlineQueued).to.equal(true);
+      expect(outboxCreates).to.have.length(1);
+    });
+
+    it('BLOCK + @sai writes nothing and never opens a transaction', async () => {
+      const service = new MessageService();
+      const result = await service.processMessage(
+        { content: '@sai blockedword what?', authorId: 'gate-user-ai', threadId: 'thread-1', parentId: null },
+        { threadId: 'thread-1', participantIds: ['gate-user-ai'], recentHistory: [] }
+      );
+
+      expect(result.success).to.equal(false);
+      expect(result.action).to.equal('BLOCK');
+      expect(result.aiInlineQueued).to.equal(undefined);
+      expect(transactionCalls).to.equal(0);
+    });
   });
 });

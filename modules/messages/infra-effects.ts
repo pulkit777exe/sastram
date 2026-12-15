@@ -1,8 +1,4 @@
 import { sendMentionNotification } from '@/lib/services/email';
-import { prisma } from '@/lib/infrastructure/prisma';
-import { enqueueOutbox } from '@/lib/services/outbox';
-import { AIJobType } from '@/lib/queue/config';
-import { randomUUID } from 'node:crypto';
 import { dispatch } from '@/modules/notifications/dispatcher';
 import { recordActivity } from '@/modules/activity/repository';
 import { revalidatePath } from 'next/cache';
@@ -12,20 +8,11 @@ export const infraMessageSideEffects: MessageSideEffectsPort = {
   async sendMentionEmail({ toEmail, mentionedByName, threadName, contentPreview, threadUrl }) {
     await sendMentionNotification(toEmail, mentionedByName, threadName, contentPreview, threadUrl);
   },
-  async enqueueAiInline(args) {
-    // Quota + spend were already consumed by the caller
-    // (queueAiInlineIfRequested pre-flights both) — stamp the request-scoped
-    // idempotency key so the worker skips re-consumption (no double-billing).
-    // Durable outbox row (own small transaction, after quota) instead of a
-    // direct enqueue: relayPendingOutbox publishes it via QStash and retries
-    // dropped/failed publishes, so a committed row no longer loses the job
-    // to a QStash outage or daily-cap drop. A throw here (row write fails)
-    // propagates so the caller refunds quota and reports not-queued.
-    // Residual window: a crash between the caller's quota consumption and
-    // this row committing loses the reply (quota stays consumed).
-    await prisma.$transaction(async (tx) => {
-      await enqueueOutbox(tx, AIJobType.GENERATE_AI_INLINE, { ...args, alreadyBilled: randomUUID() });
-    });
+  async enqueueAiInline(_args) {
+    // No-op by design: background @sai jobs are written atomically inside
+    // the moderation processor transaction (primary outbox design), not via
+    // this port. Retained for port compatibility — enqueueing here would
+    // double-generate and double-bill.
   },
   async createBulkNotifications(notifications) {
     // Dispatcher is best-effort; fan out per notification to preserve category/title variance

@@ -15,6 +15,7 @@ type IncomingMessageArgs = {
   parentId: string | null;
   attachments?: { name?: string | null; url: string; type: string; size?: number | null }[];
   poll?: { question: string; options: string[]; expiresAt?: string | Date | null } | null;
+  clientStreams?: boolean;
 };
 
 async function buildIncomingMessageContext(args: IncomingMessageArgs) {
@@ -80,7 +81,8 @@ export async function moderateIncomingMessage(
   const result = await messageService.processMessage(
     messageLike,
     context,
-    args.sideEffects ?? infraMessageSideEffects
+    args.sideEffects ?? infraMessageSideEffects,
+    { clientStreams: args.clientStreams }
   );
 
   if (result.message) {

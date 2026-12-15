@@ -2,6 +2,9 @@ import { prisma } from '@/lib/infrastructure/prisma';
 import { logger } from '@/lib/infrastructure/logger';
 import { infraMessageSideEffects } from '@/modules/messages/infra-effects';
 import type { MessageSideEffectsPort } from '@/modules/messages/side-effects';
+import { enqueueOutbox } from '@/lib/services/outbox';
+import { AIJobType } from '@/lib/queue/config';
+import { extractAiInlineQuery } from '@/modules/messages/ai-inline';
 import { AppError } from '@/lib/utils/errors';
 import {
   MessageModerationPipeline,
@@ -11,6 +14,12 @@ import {
 } from '@/lib/services/moderation';
 
 export type { MessageLike, ConversationContext, ModerationResult };
+
+/** Pipeline result plus persisted-message facts the post action needs. */
+export type ProcessMessageResult = ModerationResult & {
+  /** True when a background @sai outbox row committed with the message. */
+  aiInlineQueued?: boolean;
+};
 
 const MAX_REPLY_DEPTH = 4;
 
@@ -79,8 +88,9 @@ export class MessageService {
     context: ConversationContext,
     // Kept for call-site compatibility; verdicts gate writes before any
     // side effect could run against a persisted message.
-    _sideEffects: MessageSideEffectsPort = infraMessageSideEffects
-  ): Promise<ModerationResult> {
+    _sideEffects: MessageSideEffectsPort = infraMessageSideEffects,
+    options?: { clientStreams?: boolean }
+  ): Promise<ProcessMessageResult> {
     const result = await this.evaluateMessage(message, context);
 
     // Degraded REVIEW (AI outage/spend/no-key, degradedMl) fail-opens past
@@ -111,6 +121,11 @@ export class MessageService {
       const depth = await resolveReplyDepth(message.parentId ?? null, message.threadId);
       const attachmentCreate = buildAttachmentCreate(message.attachments);
 
+      // Background @sai rows commit atomically with the message (also on
+      // degraded-allow). Client-streamed replies skip the job entirely.
+      // No alreadyBilled stamp: the worker bills quota+spend at generation.
+      const aiQuery = options?.clientStreams ? null : extractAiInlineQuery(message.content);
+
       const created = await prisma.$transaction(async (tx) => {
         const msg = await tx.message.create({
           data: {
@@ -125,6 +140,15 @@ export class MessageService {
             attachments: true
           }
         });
+
+        if (aiQuery) {
+          await enqueueOutbox(tx, AIJobType.GENERATE_AI_INLINE, {
+            messageId: msg.id,
+            threadId: message.threadId,
+            userId: message.authorId,
+            query: aiQuery,
+          });
+        }
 
         if (message.poll) {
           await tx.poll.create({
@@ -157,6 +181,7 @@ export class MessageService {
       return {
         ...result,
         messageId: created.id,
+        aiInlineQueued: aiQuery !== null,
         message: {
           ...created,
           sender: null,
