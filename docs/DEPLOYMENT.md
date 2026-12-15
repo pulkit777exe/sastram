@@ -103,7 +103,7 @@ Prisma migrations are forward-only; never edit a migration that has already
 run in production. In particular, apply `20261214180000_add_outbox_events`
 **before** deploying code containing the thread-creation outbox transaction
 (`modules/threads/write.ts`) or thread creation breaks — see
-`docs/MIGRATION-RUNBOOK.md` for the full order of the four unapplied
+`docs/MIGRATION-RUNBOOK.md` for the full order of the four migrations (applied to the configured dev DB on 2026-12-15; other envs pending)
 migrations (the fourth, `20261215101121_claimset_active_unique_and_pin_unique`,
 must land before deploying code relying on the claim-set/pin invariants).
 
