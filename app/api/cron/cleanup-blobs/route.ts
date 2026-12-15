@@ -44,7 +44,8 @@ export async function GET(req: NextRequest) {
       let failedBlobs = 0;
       blobResults.forEach((result, index) => {
         if (result.status === 'fulfilled') {
-          removedIds.push(orphanedAttachments[index].id);
+          const attachment = orphanedAttachments[index];
+          if (attachment) removedIds.push(attachment.id);
         } else {
           failedBlobs += 1;
         }

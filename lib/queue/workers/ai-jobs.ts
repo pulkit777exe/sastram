@@ -442,7 +442,8 @@ async function handleStalenessBatchCheck() {
       updated += staleIds.length;
     }
     checked += batch.length;
-    cursor = batch[batch.length - 1].id;
+    const lastBatchItem = batch[batch.length - 1];
+    if (lastBatchItem) cursor = lastBatchItem.id;
     batches++;
 
     if (batch.length < STALE_BATCH_SIZE) break;

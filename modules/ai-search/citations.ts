@@ -173,8 +173,9 @@ export function validateCitations(
   const citations: Citation[] = [];
   for (let i = 0; i < orderedSourceIds.length; i++) {
     const marker = i + 1;
-    if (usedNewMarkers.has(marker)) {
-      citations.push({ marker, sourceId: orderedSourceIds[i] });
+    const sourceId = orderedSourceIds[i];
+    if (usedNewMarkers.has(marker) && sourceId) {
+      citations.push({ marker, sourceId });
     }
   }
 

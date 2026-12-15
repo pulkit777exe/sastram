@@ -204,7 +204,8 @@ export async function mergeTags(sourceId: string, targetId: string) {
       }
 
       if (relations.length < MERGE_RELATION_BATCH_SIZE) break;
-      cursor = relations[relations.length - 1].threadId;
+      const lastRelation = relations[relations.length - 1];
+      if (lastRelation) cursor = lastRelation.threadId;
     }
 
     await tx.threadTagRelation.deleteMany({ where: { tagId: sourceId } });

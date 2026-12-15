@@ -8,7 +8,7 @@ const MODEL_PRICING_PER_MILLION_TOKENS: Record<string, { input: number; output: 
   'gpt-4o': { input: 2.50, output: 10.00 },
 };
 
-const DEFAULT_MODEL_RATES = MODEL_PRICING_PER_MILLION_TOKENS['gemini-flash'];
+const DEFAULT_MODEL_RATES = MODEL_PRICING_PER_MILLION_TOKENS['gemini-flash'] ?? { input: 0.075, output: 0.3 };
 const TOKENS_PER_MILLION = 1_000_000;
 
 function estimateCost(modelName: string, inputTokens: number, outputTokens: number): number {

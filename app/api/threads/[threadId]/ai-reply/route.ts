@@ -17,7 +17,7 @@ const aiReplyParamsSchema = z.object({
 async function extractThreadId(context?: { params: Promise<Record<string, string>> }): Promise<string> {
   if (context && context.params) {
     const params = await context.params;
-    return params.threadId;
+    return params.threadId ?? '';
   }
   return '';
 }

@@ -259,7 +259,7 @@ const ArxivSource: SearchSource = {
     const res = await fetch(`https://export.arxiv.org/api/query?search_query=all:${q}&start=0&max_results=${max}&sortBy=relevance`, { signal: ctx.signal });
     if (!res.ok) return [];
     const xml = await res.text();
-    const entries = [...xml.matchAll(/<entry>([\s\S]*?)<\/entry>/g)].map((m) => m[1]);
+    const entries = [...xml.matchAll(/<entry>([\s\S]*?)<\/entry>/g)].map((m) => m[1] ?? '');
     return entries.map((e) => {
       const idMatch = e.match(/<id>(.*?)<\/id>/);
       const title = (e.match(/<title>([\s\S]*?)<\/title>/)?.[1] || 'arXiv paper').replace(/\s+/g, ' ').trim();

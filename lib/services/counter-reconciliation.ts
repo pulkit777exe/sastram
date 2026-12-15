@@ -68,7 +68,8 @@ async function scanInBatches<T extends { id: string }>(
     scanned += batch.length;
     onBatch(batch);
     if (batch.length < BATCH_SIZE) break;
-    cursor = batch[batch.length - 1].id;
+    const lastBatchItem = batch[batch.length - 1];
+    if (lastBatchItem) cursor = lastBatchItem.id;
   }
   return scanned;
 }

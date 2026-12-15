@@ -170,7 +170,8 @@ async function getCurrentSessionToken(): Promise<string | null> {
   if (!cookie) return null;
   // Secure deployments prefix the cookie with __Secure-.
   const match = cookie.match(/(?:__Secure-)?better-auth\.session_token=([^;]+)/);
-  return match ? decodeURIComponent(match[1]) : null;
+  const token = match?.[1];
+  return token ? decodeURIComponent(token) : null;
 }
 
 function decodeIdTokenDisplayName(idToken: string | null, providerId: string): string | null {

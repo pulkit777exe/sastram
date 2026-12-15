@@ -140,7 +140,8 @@ async function demoteIneligiblePages(
       }
 
       if (batch.length < DEMOTE_BATCH_SIZE) break;
-      cursor = batch[batch.length - 1].id;
+      const lastBatchItem = batch[batch.length - 1];
+      if (lastBatchItem) cursor = lastBatchItem.id;
     }
   } catch (error) {
     logger.error('[knowledge-promotion] failed to demote blank-summary pages', error);

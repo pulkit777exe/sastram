@@ -359,7 +359,8 @@ export async function GET(req: NextRequest) {
       }
 
       // Move cursor to last processed thread
-      cursor = threads[threads.length - 1].id;
+      const lastThread = threads[threads.length - 1];
+      if (lastThread) cursor = lastThread.id;
 
       // If we got fewer than BATCH_SIZE, we've processed all threads
       if (threads.length < BATCH_SIZE) break;

@@ -119,7 +119,8 @@ export async function GET(req: NextRequest) {
     while (!stop) {
       const batch = await fetchBatch(cursor);
       if (batch.length === 0) break;
-      cursor = batch.length === BATCH_SIZE ? batch[batch.length - 1].id : undefined;
+      const lastBatchItem = batch[batch.length - 1];
+      cursor = batch.length === BATCH_SIZE && lastBatchItem ? lastBatchItem.id : undefined;
 
       // A subscription is a hint, not proof of access: invitations can be
       // revoked and a public thread can become private or deleted after someone

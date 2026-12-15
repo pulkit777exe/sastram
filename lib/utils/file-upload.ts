@@ -20,14 +20,14 @@ export const ALLOWED_MIME_TYPE_LIST: string[] = Object.values(ALLOWED_MIME_TYPES
 export type FileCategory = 'IMAGE' | 'GIF' | 'VIDEO' | 'PDF' | 'FILE';
 
 export function getFileCategory(mimeType: string): FileCategory {
-  if (ALLOWED_MIME_TYPES.IMAGE.includes(mimeType)) {
+  if (ALLOWED_MIME_TYPES.IMAGE?.includes(mimeType)) {
     if (mimeType === 'image/gif') return 'GIF';
     return 'IMAGE';
   }
-  if (ALLOWED_MIME_TYPES.VIDEO.includes(mimeType)) {
+  if (ALLOWED_MIME_TYPES.VIDEO?.includes(mimeType)) {
     return 'VIDEO';
   }
-  if (ALLOWED_MIME_TYPES.PDF.includes(mimeType)) {
+  if (ALLOWED_MIME_TYPES.PDF?.includes(mimeType)) {
     return 'PDF';
   }
   return 'FILE';

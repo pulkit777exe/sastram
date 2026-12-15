@@ -144,7 +144,7 @@ export async function GET(
   let threadId: string;
   if (context && context.params) {
     const params = await context.params;
-    threadId = params.threadId;
+    threadId = params.threadId ?? '';
   } else {
     threadId = '';
   }

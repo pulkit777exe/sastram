@@ -501,10 +501,11 @@ export async function getThreadMessagesPaginated(
     userId ? fetchUserReactionsByMessage(messageIds, userId) : Promise.resolve(undefined),
   ]);
 
+  const lastPageMessage = page[page.length - 1];
   return {
     messages: page.map((m) => mapDbMessageToThreadMessage(m as never, reactionsByMessage, userReactionsByMessage)),
     hasMore,
-    nextCursor: hasMore && page.length > 0 ? formatMessageCursor(page[page.length - 1]) : null,
+    nextCursor: hasMore && page.length > 0 && lastPageMessage ? formatMessageCursor(lastPageMessage) : null,
     totalCount,
   };
 }

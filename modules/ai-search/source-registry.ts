@@ -122,11 +122,13 @@ export async function runSources(
     })
   );
 
-  const results: Array<SourceRunResult & { list: Source[] }> = runs.map((r, i) =>
-    r.status === 'fulfilled'
-      ? r.value
-      : { key: enabled[i].key, label: enabled[i].label, tierLabel: enabled[i].tierLabel, status: 'rejected', sources: [], error: String(r.reason), durationMs: 0, list: [] }
-  );
+  const results: Array<SourceRunResult & { list: Source[] }> = runs.map((r, i) => {
+    if (r.status === 'fulfilled') return r.value;
+    const source = enabled[i];
+    return source
+      ? { key: source.key, label: source.label, tierLabel: source.tierLabel, status: 'rejected', sources: [], error: String(r.reason), durationMs: 0, list: [] }
+      : { key: 'unknown', label: 'Unknown', tierLabel: '', status: 'rejected', sources: [], error: String(r.reason), durationMs: 0, list: [] };
+  });
 
   const allLists = results.map((r) => r.list);
   const fused = reciprocalRankFusion(allLists);

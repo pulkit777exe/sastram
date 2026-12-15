@@ -228,8 +228,9 @@ export async function listUserSearchSessions(
 
   // Explicit if/else instead of ternary with && for clarity.
   let nextCursor: string | null = null;
-  if (hasMore && page.length > 0) {
-    nextCursor = formatSessionCursor(page[page.length - 1]);
+  const lastPageItem = page[page.length - 1];
+  if (hasMore && page.length > 0 && lastPageItem) {
+    nextCursor = formatSessionCursor(lastPageItem);
   }
 
   return {
@@ -391,8 +392,9 @@ export async function listThreadedSessionsLite(
   const page = sessions.slice(0, limit);
 
   let nextCursor: string | null = null;
-  if (hasMore && page.length > 0) {
-    nextCursor = formatSessionCursor(page[page.length - 1]);
+  const lastPageItem = page[page.length - 1];
+  if (hasMore && page.length > 0 && lastPageItem) {
+    nextCursor = formatSessionCursor(lastPageItem);
   }
 
   const parents = page.map((s) => mapLiteSession(s));
