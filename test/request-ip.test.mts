@@ -1,5 +1,4 @@
-import { describe, it } from 'mocha';
-import { expect } from 'chai';
+import { describe, it, expect } from 'vitest';
 import { getRequestIp } from '@/lib/utils/request-ip';
 
 function requestWith(headers: Record<string, string>) {

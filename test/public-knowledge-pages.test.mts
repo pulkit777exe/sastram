@@ -1,5 +1,4 @@
-import { describe, it, afterEach } from 'mocha';
-import { expect } from 'chai';
+import { describe, it, afterEach, expect } from 'vitest';
 import { installFakePrisma } from '@/test/support/fake-prisma';
 
 describe('public knowledge routes', () => {

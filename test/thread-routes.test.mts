@@ -1,5 +1,4 @@
-import { describe, it } from 'mocha';
-import { expect } from 'chai';
+import { describe, it, expect } from 'vitest';
 import { ROUTES } from '@/lib/config/routes';
 
 describe('ROUTES.THREAD points at the real App Router page', () => {

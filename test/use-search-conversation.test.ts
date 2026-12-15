@@ -1,17 +1,16 @@
-import { describe, it, afterEach } from 'mocha';
-import { expect } from 'chai';
-import sinon from 'sinon';
+// @vitest-environment jsdom
+import { describe, it, afterEach, expect, vi } from 'vitest';
 import { act, cleanup, renderHook } from '@testing-library/react';
 import { DEFAULT_CONFIG, useSearchConversation } from '@/components/ai-search/use-search-conversation';
 
 describe('useSearchConversation', () => {
   afterEach(() => {
     cleanup();
-    sinon.restore();
+    vi.restoreAllMocks();
   });
 
   it('finishes an answer with its persisted result ID', async () => {
-    sinon.stub(globalThis, 'fetch').resolves(new Response(
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(
       'data: {"phase":"reading","sources":[]}\n\n' +
       'data: {"phase":"done","synthesis":{"text":"The answer"},"sessionId":"session-1","resultId":"result-1"}\n\n'
     ));
@@ -27,9 +26,9 @@ describe('useSearchConversation', () => {
   });
 
   it('retries an interrupted first search without sending it as conversation history', async () => {
-    const fetch = sinon.stub(globalThis, 'fetch');
-    fetch.onFirstCall().resolves(new Response('data: {"phase":"searching"}\n\n'));
-    fetch.onSecondCall().resolves(new Response('data: {"phase":"done","synthesis":{"text":"Recovered"}}\n\n'));
+    const fetch = vi.spyOn(globalThis, 'fetch');
+    fetch.mockResolvedValueOnce(new Response('data: {"phase":"searching"}\n\n'));
+    fetch.mockResolvedValueOnce(new Response('data: {"phase":"done","synthesis":{"text":"Recovered"}}\n\n'));
     const { result } = renderHook(() => useSearchConversation());
 
     await act(() => result.current.run('Explain server rendering', DEFAULT_CONFIG));
@@ -38,7 +37,7 @@ describe('useSearchConversation', () => {
     expect(result.current.isStreaming).to.equal(false);
 
     await act(() => result.current.retryLast());
-    const retry = JSON.parse(String(fetch.secondCall.args[1]?.body));
+    const retry = JSON.parse(String(fetch.mock.calls[1][1]?.body));
     expect(retry.conversationHistory).to.deep.equal([]);
     expect(result.current.appState).to.equal('results');
     expect(result.current.messages.map(({ role }) => role)).to.deep.equal(['user', 'assistant']);
@@ -46,31 +45,31 @@ describe('useSearchConversation', () => {
   });
 
   it('keeps the regeneration target when retrying a failed regeneration', async () => {
-    const fetch = sinon.stub(globalThis, 'fetch');
-    fetch.onFirstCall().resolves(new Response('data: {"phase":"error","message":"Try again"}\n\n'));
-    fetch.onSecondCall().resolves(new Response('data: {"phase":"done","synthesis":{"text":"New answer"}}\n\n'));
+    const fetch = vi.spyOn(globalThis, 'fetch');
+    fetch.mockResolvedValueOnce(new Response('data: {"phase":"error","message":"Try again"}\n\n'));
+    fetch.mockResolvedValueOnce(new Response('data: {"phase":"done","synthesis":{"text":"New answer"}}\n\n'));
     const { result } = renderHook(() => useSearchConversation());
     const opts = { sessionId: 'owned-search', forceRefresh: true };
 
     await act(() => result.current.run('Explain server rendering', DEFAULT_CONFIG, opts));
     await act(() => result.current.retryLast());
 
-    expect(JSON.parse(String(fetch.secondCall.args[1]?.body))).to.include(opts);
+    expect(JSON.parse(String(fetch.mock.calls[1][1]?.body))).to.include(opts);
   });
 
   it('bounds long answers before sending follow-up history', async () => {
-    const fetch = sinon.stub(globalThis, 'fetch');
+    const fetch = vi.spyOn(globalThis, 'fetch');
     const longAnswer = 'x'.repeat(14_000);
-    fetch.onFirstCall().resolves(new Response(
+    fetch.mockResolvedValueOnce(new Response(
       `data: ${JSON.stringify({ phase: 'done', synthesis: { text: longAnswer } })}\n\n`
     ));
-    fetch.onSecondCall().resolves(new Response('data: {"phase":"done","synthesis":{"text":"Follow-up answer"}}\n\n'));
+    fetch.mockResolvedValueOnce(new Response('data: {"phase":"done","synthesis":{"text":"Follow-up answer"}}\n\n'));
     const { result } = renderHook(() => useSearchConversation());
 
     await act(() => result.current.run('Explain server rendering', DEFAULT_CONFIG));
     await act(() => result.current.run('What is hydration?', DEFAULT_CONFIG));
 
-    const { conversationHistory } = JSON.parse(String(fetch.secondCall.args[1]?.body));
+    const { conversationHistory } = JSON.parse(String(fetch.mock.calls[1][1]?.body));
     expect(conversationHistory).to.deep.equal([
       { role: 'user', content: 'Explain server rendering' },
       { role: 'assistant', content: longAnswer.slice(0, 2000) },
@@ -79,7 +78,7 @@ describe('useSearchConversation', () => {
   });
 
   it('shows cancellation without calling it a timeout', async () => {
-    sinon.stub(globalThis, 'fetch').callsFake((_input, init) => new Promise((_resolve, reject) => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation((_input, init) => new Promise((_resolve, reject) => {
       init?.signal?.addEventListener('abort', () => reject(init.signal?.reason), { once: true });
     }));
     const { result } = renderHook(() => useSearchConversation());
@@ -100,7 +99,7 @@ describe('useSearchConversation', () => {
     const pendingResponse = new Promise<Response>((resolve) => {
       resolveResponse = resolve;
     });
-    sinon.stub(globalThis, 'fetch').returns(pendingResponse);
+    vi.spyOn(globalThis, 'fetch').mockReturnValue(pendingResponse);
     const { result } = renderHook(() => useSearchConversation());
     let run!: Promise<void>;
     act(() => { run = result.current.run('Explain server rendering', DEFAULT_CONFIG); });

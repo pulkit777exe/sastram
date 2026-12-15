@@ -1,5 +1,4 @@
-import { describe, it, beforeEach } from 'mocha';
-import { expect } from 'chai';
+import { describe, it, beforeEach, expect } from 'vitest';
 import { getUpstashRedis, getSecondsUntilUtcMidnight, ATOMIC_INCR_EXPIRE_LUA, resetUpstashRedis } from '@/lib/infrastructure/redis-upstash';
 
 describe('Redis Upstash Infrastructure', () => {

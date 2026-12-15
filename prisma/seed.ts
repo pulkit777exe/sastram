@@ -1,6 +1,16 @@
 import { prisma } from '@/lib/infrastructure/prisma';
 import { buildThreadSlug } from '@/modules/threads/slug';
 
+// Production guard: the demo seed creates an ADMIN user, so refuse to run it
+// in production unless the operator explicitly opts in. Dev/CI flows
+// (NODE_ENV unset/development/test) are unaffected.
+if (process.env.NODE_ENV === 'production' && process.env.ALLOW_PRODUCTION_SEED !== 'true') {
+  console.error(
+    '[seed] Refusing to seed in production. Set ALLOW_PRODUCTION_SEED=true only if you intentionally want the demo seed in production.'
+  );
+  process.exit(1);
+}
+
 type DemoThreadSeed = {
   stableId: string;
   name: string;

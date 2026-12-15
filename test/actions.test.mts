@@ -1,5 +1,4 @@
-import { describe, it } from 'mocha';
-import { expect } from 'chai';
+import { describe, it, expect } from 'vitest';
 import { z } from 'zod';
 import { createServerAction, withValidation } from '@/lib/utils/server-action';
 import { actionSuccess } from '@/lib/utils/server-action';

@@ -1,5 +1,4 @@
-import { describe, it } from 'mocha';
-import { expect } from 'chai';
+import { describe, it, expect } from 'vitest';
 import { AppError } from '@/lib/utils/errors';
 import { AbortError, withRetry } from '@/lib/utils/retry';
 

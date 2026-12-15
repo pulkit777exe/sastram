@@ -1,11 +1,10 @@
-import { describe, it, beforeEach, afterEach } from 'mocha';
-import { expect } from 'chai';
-import sinon from 'sinon';
+import { describe, it, beforeEach, afterEach, expect, vi, type Mock } from 'vitest';
 import { mockRequest, stubAuth, stubHeaders, restoreStubs } from '../helpers';
 import { resetRateLimiters } from '@/lib/services/rate-limit';
 import { AppError } from '@/lib/utils/errors';
 import { AiCallPath } from '@/lib/services/ai-cost-classification';
 import type { ThreadAccessContext } from '@/lib/thread-access';
+import * as aiGuardRouteModule from '@/lib/middleware/ai-guard-route';
 
 type GuardModule = typeof import('@/lib/middleware/ai-guard-route');
 
@@ -16,11 +15,11 @@ const allowAllContext: ThreadAccessContext = {
 };
 
 function loadGuard(): GuardModule {
-  return require('@/lib/middleware/ai-guard-route') as GuardModule;
+  return aiGuardRouteModule as GuardModule;
 }
 
 describe('guardAiRoute response fidelity', () => {
-  let stubs: sinon.SinonStub[] = [];
+  let stubs: Mock[] = [];
 
   beforeEach(() => {
     resetRateLimiters();
@@ -37,7 +36,7 @@ describe('guardAiRoute response fidelity', () => {
 
   it('JSON: missing thread stays 404 NOT_FOUND instead of being flattened to 403', async () => {
     const guardRoute = loadGuard();
-    const checkGuards = sinon.stub().resolves({ ok: true });
+    const checkGuards = vi.fn().mockResolvedValue({ ok: true });
     guardRoute.setGuardDepsForTests({
       checkGuards,
       checkAccess: async () => {
@@ -62,12 +61,12 @@ describe('guardAiRoute response fidelity', () => {
     const body = await result.response.json();
     expect(body.error?.code).to.equal('NOT_FOUND');
     // Access runs BEFORE quota/spend: a missing thread must not consume quota.
-    sinon.assert.notCalled(checkGuards);
+    expect(checkGuards).not.toHaveBeenCalled();
   });
 
   it('SSE: missing thread keeps the 404 status and the `event: error` payload shape', async () => {
     const guardRoute = loadGuard();
-    const checkGuards = sinon.stub().resolves({ ok: true });
+    const checkGuards = vi.fn().mockResolvedValue({ ok: true });
     guardRoute.setGuardDepsForTests({
       checkGuards,
       checkAccess: async () => {
@@ -93,13 +92,13 @@ describe('guardAiRoute response fidelity', () => {
     const text = await result.response.text();
     expect(text).to.contain('event: error');
     expect(text).to.contain('{"error":"Thread not found"}');
-    sinon.assert.notCalled(checkGuards);
+    expect(checkGuards).not.toHaveBeenCalled();
   });
 
   it('fails closed with 500 when the access phase throws a non-AppError', async () => {
     const guardRoute = loadGuard();
     guardRoute.setGuardDepsForTests({
-      checkGuards: sinon.stub().resolves({ ok: true }),
+      checkGuards: vi.fn().mockResolvedValue({ ok: true }),
       checkAccess: async () => {
         throw new Error('connection reset');
       },
@@ -126,7 +125,7 @@ describe('guardAiRoute response fidelity', () => {
   it('returns the resolved ThreadAccessContext on success', async () => {
     const guardRoute = loadGuard();
     guardRoute.setGuardDepsForTests({
-      checkGuards: sinon.stub().resolves({ ok: true }),
+      checkGuards: vi.fn().mockResolvedValue({ ok: true }),
       checkAccess: async () => allowAllContext,
     });
 
@@ -149,7 +148,7 @@ describe('guardAiRoute response fidelity', () => {
 
   it('precheck rejection skips quota/spend entirely', async () => {
     const guardRoute = loadGuard();
-    const checkGuards = sinon.stub().resolves({ ok: true });
+    const checkGuards = vi.fn().mockResolvedValue({ ok: true });
     let precheckRanAfterAccess = false;
     guardRoute.setGuardDepsForTests({
       checkGuards,
@@ -179,12 +178,12 @@ describe('guardAiRoute response fidelity', () => {
     expect(result.response.status).to.equal(400);
     const body = await result.response.json();
     expect(body.error?.code).to.equal('VALIDATION_ERROR');
-    sinon.assert.notCalled(checkGuards);
+    expect(checkGuards).not.toHaveBeenCalled();
   });
 
   it('precheck returning null continues to quota/spend', async () => {
     const guardRoute = loadGuard();
-    const checkGuards = sinon.stub().resolves({ ok: true });
+    const checkGuards = vi.fn().mockResolvedValue({ ok: true });
     guardRoute.setGuardDepsForTests({
       checkGuards,
       checkAccess: async () => allowAllContext,
@@ -203,6 +202,6 @@ describe('guardAiRoute response fidelity', () => {
     );
 
     expect(result.ok).to.equal(true);
-    sinon.assert.calledOnce(checkGuards);
+    expect(checkGuards).toHaveBeenCalledOnce();
   });
 });

@@ -1,13 +1,15 @@
-import { describe, it, beforeEach, afterEach } from 'mocha';
-import { expect } from 'chai';
-import sinon from 'sinon';
+import { describe, it, beforeEach, afterEach, expect, type Mock } from 'vitest';
 import { stubAuth, stubHeaders, restoreStubs } from './helpers';
 import { FILE_LIMITS } from '@/lib/config/constants';
+import type { NextRequest } from 'next/server';
+import { POST as POSTImpl } from '@/app/api/messages/route';
 
-const POST = () => require('@/app/api/messages/route').POST;
+// Loose wrapper: several tests pass plain Request / fake request objects.
+const POST = (req: unknown) => POSTImpl(req as NextRequest);
+
 
 describe('POST /api/messages', () => {
-  let stubs: sinon.SinonStub[] = [];
+  let stubs: Mock[] = [];
 
   beforeEach(() => {
     stubs.push(stubHeaders());
@@ -30,7 +32,7 @@ describe('POST /api/messages', () => {
     formData.append('body', 'hello');
     const req = new Request('http://localhost:3000/api/messages', { method: 'POST', body: formData });
 
-    const res = await POST()(req);
+    const res = await POST(req);
     const body = await res.json();
     expect(res.status).to.equal(401);
     expect(body.error?.code).to.equal('AUTH_REQUIRED');
@@ -41,7 +43,7 @@ describe('POST /api/messages', () => {
     formData.append('body', 'hello');
     const req = new Request('http://localhost:3000/api/messages', { method: 'POST', body: formData });
 
-    const res = await POST()(req);
+    const res = await POST(req);
     const body = await res.json();
     expect(res.status).to.equal(400);
     expect(body.error?.code).to.equal('VALIDATION_ERROR');
@@ -52,7 +54,7 @@ describe('POST /api/messages', () => {
     formData.append('threadId', 't1');
     const req = new Request('http://localhost:3000/api/messages', { method: 'POST', body: formData });
 
-    const res = await POST()(req);
+    const res = await POST(req);
     const body = await res.json();
     expect(res.status).to.equal(400);
     expect(body.error?.code).to.equal('VALIDATION_ERROR');
@@ -68,7 +70,7 @@ describe('POST /api/messages', () => {
       body: formData,
     });
 
-    const res = await POST()(req);
+    const res = await POST(req);
     const body = await res.json();
     expect(res.status).to.equal(413);
     expect(body.error?.code).to.equal('PAYLOAD_TOO_LARGE');
@@ -88,7 +90,7 @@ describe('POST /api/messages', () => {
       formData: async () => formData,
     };
 
-    const res = await POST()(req);
+    const res = await POST(req);
     const body = await res.json();
     expect(res.status).to.equal(400);
     expect(body.error?.code).to.equal('VALIDATION_ERROR');

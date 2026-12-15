@@ -1,5 +1,4 @@
-import { describe, it } from 'mocha';
-import { expect } from 'chai';
+import { describe, it, expect } from 'vitest';
 
 describe('Email Template Variable Escaping', () => {
   function escapeRegex(str: string): string {

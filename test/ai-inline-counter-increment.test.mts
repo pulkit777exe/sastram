@@ -1,4 +1,4 @@
-import { expect } from 'chai';
+import { describe, it, beforeAll, afterAll, expect } from 'vitest';
 import { prisma } from '@/lib/infrastructure/prisma';
 
 async function dbAvailable(): Promise<boolean> {
@@ -10,18 +10,17 @@ async function dbAvailable(): Promise<boolean> {
   }
 }
 
-describe('AI inline reply — counter increments', function () {
-  this.timeout(30_000);
+describe('AI inline reply — counter increments', { timeout: 30_000 }, function () {
 
   let hasDb = false;
   let testUserId: string;
   let testThreadId: string;
   let rootMessageId: string;
 
-  before(async function () {
+  beforeAll(async function () {
     hasDb = await dbAvailable();
     if (!hasDb) {
-      this.skip();
+      return;
     }
 
     const user = await prisma.user.upsert({
@@ -59,7 +58,7 @@ describe('AI inline reply — counter increments', function () {
     });
   });
 
-  after(async function () {
+  afterAll(async function () {
     if (!hasDb) return;
     // Clean up in FK-safe order
     await prisma.message.deleteMany({ where: { threadId: testThreadId } }).catch(() => {});
@@ -68,7 +67,8 @@ describe('AI inline reply — counter increments', function () {
     await prisma.user.delete({ where: { email: 'ai@sastram.system' } }).catch(() => {});
   });
 
-  it('increments parent replyCount and thread messageCount when AI reply is created', async function () {
+  it('increments parent replyCount and thread messageCount when AI reply is created', async (ctx) => {
+    if (!hasDb) ctx.skip();
     // Snapshot counters before the AI inline job runs
     const threadBefore = await prisma.thread.findUnique({
       where: { id: testThreadId },

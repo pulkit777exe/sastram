@@ -6,7 +6,36 @@ import { prisma } from '@/lib/infrastructure/prisma';
 const TEST_EMAIL = process.env.E2E_TEST_EMAIL || 'test@sastram.dev';
 const FIXTURE_SLUG = 'new-thread-9849b823-5fe6-4f1a-88e0-78178fd06a1d';
 
+// E2E fixture seed: fail closed before any Prisma call unless DATABASE_URL
+// points at a local *_test database. Never log the raw URL (may hold creds).
+function assertLocalTestDatabase(): void {
+  const fail = (reason: string): never => {
+    console.error(`[seed-e2e-thread] Refusing to seed: ${reason}`);
+    process.exit(1);
+  };
+  if (process.env.NODE_ENV === 'production') {
+    fail('NODE_ENV=production is not allowed for this seed script.');
+  }
+  const raw = process.env.DATABASE_URL;
+  if (!raw) fail('DATABASE_URL is not set.');
+  let url: URL | null = null;
+  try {
+    url = new URL(raw as string);
+  } catch {
+    fail('DATABASE_URL is not a valid URL.');
+  }
+  const hostname = url?.hostname ?? '';
+  const dbName = (url?.pathname ?? '').replace(/^\//, '').replace(/\/+$/, '');
+  if (hostname !== 'localhost' && hostname !== '127.0.0.1') {
+    fail(`DATABASE_URL hostname must be localhost or 127.0.0.1 (got '${hostname || 'empty'}').`);
+  }
+  if (!dbName.endsWith('_test')) {
+    fail(`DATABASE_URL database name must end with '_test' (got '${dbName || 'empty'}').`);
+  }
+}
+
 async function main() {
+  assertLocalTestDatabase();
   const user = await prisma.user.findUnique({ where: { email: TEST_EMAIL }, select: { id: true } });
   if (!user) {
     console.warn('[seed-e2e-thread] test user missing — run seed-test-user.ts first');

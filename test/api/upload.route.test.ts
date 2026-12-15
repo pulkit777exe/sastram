@@ -1,12 +1,10 @@
-import { describe, it, beforeEach, afterEach } from 'mocha';
-import { expect } from 'chai';
-import sinon from 'sinon';
+import { describe, it, beforeEach, afterEach, expect, type Mock } from 'vitest';
 import { mockRequest, stubAuth, stubHeaders, restoreStubs } from './helpers';
+import { POST } from '@/app/api/upload/route';
 
-const POST = () => require('@/app/api/upload/route').POST;
 
 describe('POST /api/upload', () => {
-  let stubs: sinon.SinonStub[] = [];
+  let stubs: Mock[] = [];
 
   beforeEach(() => {
     stubs.push(stubHeaders());
@@ -24,7 +22,7 @@ describe('POST /api/upload', () => {
     stubs.push(stubHeaders());
     stubs.push(...stubAuth(null));
 
-    const res = await POST()(mockRequest('/api/upload', { method: 'POST' }));
+    const res = await POST(mockRequest('/api/upload', { method: 'POST' }));
     const body = await res.json();
 
     expect(res.status).to.equal(401);

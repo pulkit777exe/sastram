@@ -1,6 +1,6 @@
+// @vitest-environment jsdom
 import React from 'react';
-import { describe, it } from 'mocha';
-import { expect } from 'chai';
+import { describe, it, expect } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { PublicClaimSummaryList } from '@/components/thread/public-claim-summary';
 import type { PublicClaimSummary } from '@/modules/claims/types';

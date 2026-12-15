@@ -1,12 +1,8 @@
-import { describe, it, beforeEach, afterEach } from 'mocha';
-import { expect } from 'chai';
-import sinon from 'sinon';
-import { stubAuth } from '@/test/api/helpers';
+import { describe, it, beforeEach, afterEach, expect, type Mock } from 'vitest';
+import { stubAuth, stubHeaders, restoreStubs } from '@/test/api/helpers';
 import { installFakePrisma } from '@/test/support/fake-prisma';
+import { loadThreadMessages, backfillThreadMessages } from '@/modules/threads/actions';
 
-const nextHeaders = require('next/headers');
-const getLoadThreadMessages = () => require('@/modules/threads/actions').loadThreadMessages;
-const getBackfillThreadMessages = () => require('@/modules/threads/actions').backfillThreadMessages;
 
 const THREAD_ID = 'ctestthreadid0001';
 const MESSAGE_ID = 'ctestmessageid0001';
@@ -14,14 +10,14 @@ const MESSAGE_ID = 'ctestmessageid0001';
 type PaginatedArgs = { where?: { OR?: unknown } };
 
 describe('loadThreadMessages cursor contract', () => {
-  let sessionStubs: sinon.SinonStub[];
-  let headersStub: sinon.SinonStub;
+  let sessionStubs: Mock[];
+  let headersStub: Mock;
   let restorePrisma: () => void;
   let findManyArgs: PaginatedArgs | undefined;
 
   beforeEach(() => {
     sessionStubs = stubAuth();
-    headersStub = sinon.stub(nextHeaders, 'headers').resolves(new Headers());
+    headersStub = stubHeaders();
     findManyArgs = undefined;
     restorePrisma = installFakePrisma({
       // PUBLIC thread: read gate passes with no invitation lookup.
@@ -41,17 +37,17 @@ describe('loadThreadMessages cursor contract', () => {
   });
 
   afterEach(() => {
-    sessionStubs.forEach((s) => s.restore());
-    headersStub.restore();
+    restoreStubs(...sessionStubs);
+    headersStub.mockRestore();
     restorePrisma();
   });
 
   it('accepts the server `${createdAt}|${id}` cursor and paginates on it', async () => {
     const cursor = `${new Date('2026-01-01T00:00:00.000Z').toISOString()}|${MESSAGE_ID}`;
-    const result = await getLoadThreadMessages()({ threadId: THREAD_ID, cursor });
+    const result = await loadThreadMessages({ threadId: THREAD_ID, cursor });
 
     expect(result.error).to.be.null;
-    expect(result.data.messages).to.deep.equal([]);
+    expect(result.data!.messages).to.deep.equal([]);
     // Cursor survived validation and reached the read query as an OR filter.
     expect(findManyArgs?.where?.OR).to.deep.equal([
       { createdAt: { lt: new Date('2026-01-01T00:00:00.000Z') } },
@@ -60,16 +56,16 @@ describe('loadThreadMessages cursor contract', () => {
   });
 
   it('rejects a malformed cursor', async () => {
-    const result = await getLoadThreadMessages()({ threadId: THREAD_ID, cursor: 'not-a-date|nope' });
+    const result = await loadThreadMessages({ threadId: THREAD_ID, cursor: 'not-a-date|nope' });
     expect(result.errorCode).to.equal('VALIDATION_ERROR');
   });
 
   it('backfill is a read: a banned-but-can-read user can still sync', async () => {
-    const result = await getBackfillThreadMessages()({
+    const result = await backfillThreadMessages({
       threadId: THREAD_ID,
       since: '2026-01-01T00:00:00.000Z',
     });
     expect(result.error).to.be.null;
-    expect(result.data.messages).to.deep.equal([]);
+    expect(result.data!.messages).to.deep.equal([]);
   });
 });

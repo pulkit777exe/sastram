@@ -1,5 +1,4 @@
-import { describe, it } from 'mocha';
-import { expect } from 'chai';
+import { describe, it, expect } from 'vitest';
 import { NextResponse } from 'next/server';
 import { ok, fail, withErrorHandling } from '../lib/utils/api-response';
 import { mockRequest } from './api/helpers';

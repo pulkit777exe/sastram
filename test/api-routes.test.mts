@@ -1,5 +1,4 @@
-import { describe, it } from 'mocha';
-import { expect } from 'chai';
+import { describe, it, expect } from 'vitest';
 import { ok, fail } from '@/lib/utils/api-response';
 
 describe('API Response Helpers', () => {

@@ -1,10 +1,9 @@
-import { describe, it, afterEach } from 'mocha';
-import { expect } from 'chai';
+import { describe, it, afterEach, expect } from 'vitest';
 import { mockRequest } from '../helpers';
 import { installFakePrisma } from '@/test/support/fake-prisma';
 import { env } from '@/lib/config/env';
+import { GET } from '@/app/api/cron/daily-digest/route';
 
-const GET = () => require('@/app/api/cron/daily-digest/route').GET;
 
 let restore: (() => void) | null = null;
 
@@ -105,7 +104,7 @@ async function runDigest(options: {
     },
   });
 
-  const res = await GET()(
+  const res = await GET(
     mockRequest('/api/cron/daily-digest', {
       headers: secret ? { Authorization: `Bearer ${secret}` } : {},
     })

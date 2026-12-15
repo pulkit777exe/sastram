@@ -8,7 +8,37 @@ const TEST_NAME = process.env.E2E_TEST_NAME || 'E2E Test User';
 
 const THIRTY_DAYS_MS = 30 * 24 * 60 * 60 * 1000;
 
+// This seed creates a live session token, so it must never run against a
+// non-local or non-test database. Fail closed before any Prisma call and
+// never log the raw DATABASE_URL (it may contain credentials).
+function assertLocalTestDatabase(): void {
+  const fail = (reason: string): never => {
+    console.error(`[seed-test-user] Refusing to seed: ${reason}`);
+    process.exit(1);
+  };
+  if (process.env.NODE_ENV === 'production') {
+    fail('NODE_ENV=production is not allowed for this seed script.');
+  }
+  const raw = process.env.DATABASE_URL;
+  if (!raw) fail('DATABASE_URL is not set.');
+  let url: URL | null = null;
+  try {
+    url = new URL(raw as string);
+  } catch {
+    fail('DATABASE_URL is not a valid URL.');
+  }
+  const hostname = url?.hostname ?? '';
+  const dbName = (url?.pathname ?? '').replace(/^\//, '').replace(/\/+$/, '');
+  if (hostname !== 'localhost' && hostname !== '127.0.0.1') {
+    fail(`DATABASE_URL hostname must be localhost or 127.0.0.1 (got '${hostname || 'empty'}').`);
+  }
+  if (!dbName.endsWith('_test')) {
+    fail(`DATABASE_URL database name must end with '_test' (got '${dbName || 'empty'}').`);
+  }
+}
+
 async function main() {
+  assertLocalTestDatabase();
   const hashed = await hashPassword(TEST_PASSWORD);
 
   const user = await prisma.user.upsert({
@@ -41,7 +71,7 @@ async function main() {
   });
 
   const token = randomUUID() + randomUUID().replace(/-/g, '');
-  const session = await prisma.session.upsert({
+  await prisma.session.upsert({
     where: { token },
     update: { expiresAt: new Date(Date.now() + THIRTY_DAYS_MS) },
     create: {
@@ -53,8 +83,8 @@ async function main() {
     },
   });
 
+  // Log the user id/email only — never the live session token.
   console.log('SEEDED USER:', user.id, TEST_EMAIL);
-  console.log('SEEDED SESSION_TOKEN:', session.token);
 }
 
 main()

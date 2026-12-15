@@ -1,5 +1,4 @@
-import { describe, it } from 'mocha';
-import { expect } from 'chai';
+import { describe, it, expect } from 'vitest';
 import { installFakePrisma } from '@/test/support/fake-prisma';
 import { fetchDigestMessages, generateDigestSummary, getDigestWindow } from '@/lib/services/digest';
 import { aiService } from '@/lib/ai';

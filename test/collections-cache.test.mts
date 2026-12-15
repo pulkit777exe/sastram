@@ -1,6 +1,4 @@
-import { describe, it, afterEach } from 'mocha';
-import { expect } from 'chai';
-import sinon from 'sinon';
+import { describe, it, afterEach, expect, vi } from 'vitest';
 import {
   getCollectionsCache,
   setCollectionsCache,
@@ -8,14 +6,9 @@ import {
 } from '@/components/collections/collections-cache';
 
 describe('collections-cache tab-level TTL', () => {
-  let clock: sinon.SinonFakeTimers | null = null;
-
   afterEach(() => {
     invalidateCollectionsCache();
-    if (clock) {
-      clock.restore();
-      clock = null;
-    }
+    vi.useRealTimers();
   });
 
   it('returns null when nothing was cached', () => {
@@ -29,9 +22,9 @@ describe('collections-cache tab-level TTL', () => {
   });
 
   it('returns null after the 30s TTL expires', () => {
-    clock = sinon.useFakeTimers({ now: Date.now() });
+    vi.useFakeTimers({ now: Date.now() });
     setCollectionsCache([{ id: 'c1', title: 'Research' }]);
-    clock.tick(31_000);
+    vi.advanceTimersByTime(31_000);
     expect(getCollectionsCache()).to.be.null;
   });
 

@@ -1,12 +1,10 @@
-import { describe, it, beforeEach, afterEach } from 'mocha';
-import { expect } from 'chai';
-import sinon from 'sinon';
+import { describe, it, beforeEach, afterEach, expect, type Mock } from 'vitest';
 import { mockRequest, stubAuth, stubHeaders, restoreStubs } from '../helpers';
+import { POST } from '@/app/api/ai/forum-search/route';
 
-const POST = () => require('@/app/api/ai/forum-search/route').POST;
 
 describe('POST /api/ai/forum-search', () => {
-  let stubs: sinon.SinonStub[] = [];
+  let stubs: Mock[] = [];
 
   beforeEach(() => {
     stubs.push(stubHeaders());
@@ -24,7 +22,7 @@ describe('POST /api/ai/forum-search', () => {
     stubs.push(stubHeaders());
     stubs.push(...stubAuth(null));
 
-    const res = await POST()(mockRequest('/api/ai/forum-search', {
+    const res = await POST(mockRequest('/api/ai/forum-search', {
       method: 'POST',
       body: {
         query: 'test query for auth',
@@ -40,7 +38,7 @@ describe('POST /api/ai/forum-search', () => {
   });
 
   it('returns 415 when Content-Type is not application/json', async () => {
-    const res = await POST()(mockRequest('/api/ai/forum-search', {
+    const res = await POST(mockRequest('/api/ai/forum-search', {
       method: 'POST',
       body: { query: 'test' },
       headers: { 'Content-Type': 'text/plain' },

@@ -1,5 +1,4 @@
-import { describe, it } from 'mocha';
-import { expect } from 'chai';
+import { describe, it, expect } from 'vitest';
 import { validateCitations } from '@/modules/ai-search/citations';
 import type { Source } from '@/modules/ai-search/types';
 

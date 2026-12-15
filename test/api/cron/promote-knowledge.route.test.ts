@@ -1,5 +1,4 @@
-import { describe, it, afterEach, beforeEach } from 'mocha';
-import { expect } from 'chai';
+import { describe, it, beforeEach, afterEach, expect } from 'vitest';
 import { NextRequest } from 'next/server';
 import { GET } from '@/app/api/cron/promote-knowledge/route';
 import { resetEnvCache } from '@/lib/config/env';

@@ -1,5 +1,4 @@
-import { describe, it } from 'mocha';
-import { expect } from 'chai';
+import { describe, it, expect } from 'vitest';
 import { NextRequest } from 'next/server';
 import { z } from 'zod';
 import { parseWith, readJsonBody, parseJsonBody, parseQueryParam } from '../modules/collections/handler';

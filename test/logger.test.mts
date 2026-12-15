@@ -1,6 +1,6 @@
-import { describe, it } from 'mocha';
-import { expect } from 'chai';
-import { generateRequestId, scrub, safeContext } from '../lib/infrastructure/logger';
+import { describe, it, expect, vi } from 'vitest';
+import { generateRequestId, logger, scrub, safeContext } from '../lib/infrastructure/logger';
+import { runWithRequestContext } from '../lib/observability/request-context';
 
 describe('Logger', () => {
   describe('generateRequestId', () => {
@@ -168,6 +168,74 @@ describe('Logger', () => {
       const out = safeContext([{ email: 'a@b.com' }, { apiKey: 's' }]) as Record<string, unknown>;
       expect(out.apiKey).to.equal('[REDACTED]');
       expect(out.email).to.equal('a*@b.com');
+    });
+  });
+
+  describe('logger output (pino JSON lines)', () => {
+    function captureLogs(fn: () => void): { raw: string; parsed: Record<string, unknown> }[] {
+      const chunks: string[] = [];
+      const spy = vi
+        .spyOn(process.stdout, 'write')
+        .mockImplementation(((chunk: unknown) => {
+          chunks.push(String(chunk));
+          return true;
+        }) as typeof process.stdout.write);
+      try {
+        fn();
+      } finally {
+        spy.mockRestore();
+      }
+      return chunks
+        .join('')
+        .split('\n')
+        .filter((line) => line.trim().length > 0)
+        .map((raw) => ({ raw, parsed: JSON.parse(raw) as Record<string, unknown> }));
+    }
+
+    it('emits one JSON line per call with level, ISO time and scrubbed msg/context', () => {
+      const [line] = captureLogs(() => {
+        logger.info('Queued for jane.doe@example.com', { userId: 'u1', apiKey: 'sk_live_12345' });
+      });
+      expect(line.parsed.level).to.equal(30);
+      expect(line.parsed.msg).to.equal('Queued for j*******@example.com');
+      expect(line.parsed.userId).to.equal('u1');
+      expect(line.parsed.apiKey).to.equal('[REDACTED]');
+      expect(line.parsed.time).to.be.a('string');
+      expect(Number.isNaN(Date.parse(line.parsed.time as string))).to.be.false;
+      expect(line.parsed.pid).to.equal(undefined);
+      expect(line.parsed.hostname).to.equal(undefined);
+      expect(line.raw).to.not.contain('jane.doe');
+      expect(line.raw).to.not.contain('sk_live_12345');
+    });
+
+    it('serializes a bare Error under err, redacted', () => {
+      const err = new Error('boom for jane.doe@example.com Bearer abcdefgh12345678');
+      const [line] = captureLogs(() => logger.error('failed', err));
+      expect(line.parsed.level).to.equal(50);
+      expect(line.parsed.msg).to.equal('failed');
+      const serialized = line.parsed.err as Record<string, unknown>;
+      expect(serialized.name).to.equal('Error');
+      expect(serialized.message).to.equal('boom for j*******@example.com Bearer [REDACTED]');
+      expect(serialized.stack as string).to.contain('boom for j*******@example.com Bearer [REDACTED]');
+      expect(line.raw).to.not.contain('jane.doe');
+      expect(line.raw).to.not.contain('abcdefgh12345678');
+    });
+
+    it('injects the AsyncLocalStorage requestId via the mixin', () => {
+      const [line] = captureLogs(() => {
+        runWithRequestContext('req_test1234', () => logger.info('inside request'));
+      });
+      expect(line.parsed.requestId).to.equal('req_test1234');
+    });
+
+    it('does not crash on circular context and redacts secrets', () => {
+      const circ: Record<string, unknown> = { ok: 1, token: 'should-not-appear' };
+      circ.self = circ;
+      const [line] = captureLogs(() => logger.info('ctx', circ));
+      expect(line.parsed.ok).to.equal(1);
+      expect(line.parsed.token).to.equal('[REDACTED]');
+      expect(line.raw).to.contain('[Circular]');
+      expect(line.raw).to.not.contain('should-not-appear');
     });
   });
 });

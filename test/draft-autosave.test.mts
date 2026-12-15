@@ -1,5 +1,5 @@
-import { describe, it, before, beforeEach, afterEach } from 'mocha';
-import { expect } from 'chai';
+// @vitest-environment jsdom
+import { describe, it, beforeAll, beforeEach, afterEach, expect } from 'vitest';
 
 // Loaded lazily so the composer's module graph is not evaluated at spec load
 // time, matching the dynamic-import style used by the component specs.
@@ -9,10 +9,9 @@ async function loadDraftKey(): Promise<void> {
   ({ draftKey } = await import('@/hooks/chat/use-message-composer'));
 }
 
-describe('draft key scoping', function () {
-  this.timeout(10_000);
+describe('draft key scoping', { timeout: 10_000 }, function () {
 
-  before(loadDraftKey);
+  beforeAll(loadDraftKey);
 
   it('should use the root suffix when there is no parentId', () => {
     expect(draftKey('thread-1')).to.equal('sastram:draft:thread-1:root');
@@ -41,10 +40,9 @@ describe('draft key scoping', function () {
   });
 });
 
-describe('draft persistence lifecycle', function () {
-  this.timeout(10_000);
+describe('draft persistence lifecycle', { timeout: 10_000 }, function () {
 
-  before(loadDraftKey);
+  beforeAll(loadDraftKey);
 
   beforeEach(() => {
     localStorage.clear();

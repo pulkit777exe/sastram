@@ -1,12 +1,11 @@
-import { describe, it } from 'mocha';
-import { expect } from 'chai';
+import { describe, it, expect } from 'vitest';
 import { mockRequest } from './helpers';
+import { GET } from '@/app/api/health/route';
 
-const GET = () => require('@/app/api/health/route').GET;
 
 describe('GET /api/health', () => {
   it('returns 200 or 503 with status field', async () => {
-    const res = await GET()(mockRequest('/api/health'));
+    const res = await GET(mockRequest('/api/health'));
     const body = await res.json();
 
     expect(body).to.have.property('status');
@@ -18,7 +17,7 @@ describe('GET /api/health', () => {
   });
 
   it('returns services object with database, redis, and ai keys', async () => {
-    const res = await GET()(mockRequest('/api/health'));
+    const res = await GET(mockRequest('/api/health'));
     const body = await res.json();
 
     expect(body.services).to.have.property('database');
@@ -27,13 +26,13 @@ describe('GET /api/health', () => {
   });
 
   it('never caches readiness, even when healthy', async () => {
-    const res = await GET()(mockRequest('/api/health'));
+    const res = await GET(mockRequest('/api/health'));
 
     expect(res.headers.get('cache-control')).to.equal('no-store, max-age=0');
   });
 
   it('returns 503 when database is not available', async () => {
-    const res = await GET()(mockRequest('/api/health'));
+    const res = await GET(mockRequest('/api/health'));
     const body = await res.json();
 
     if (body.services.database === 'error') {

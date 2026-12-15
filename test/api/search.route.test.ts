@@ -1,11 +1,10 @@
-import { describe, it, beforeEach, afterEach } from 'mocha';
-import { expect } from 'chai';
+import { describe, it, beforeEach, afterEach, expect, type Mock } from 'vitest';
 import { mockRequest, stubAuth, stubHeaders, restoreStubs } from './helpers';
+import { GET } from '@/app/api/search/route';
 
-const GET = () => require('@/app/api/search/route').GET;
 
 describe('GET /api/search', () => {
-  let stubs: sinon.SinonStub[] = [];
+  let stubs: Mock[] = [];
 
   beforeEach(() => {
     stubs.push(stubHeaders());
@@ -23,12 +22,12 @@ describe('GET /api/search', () => {
     stubs.push(stubHeaders());
     stubs.push(...stubAuth(null));
 
-    const res = await GET()(mockRequest('/api/search?q=test'));
+    const res = await GET(mockRequest('/api/search?q=test'));
     expect(res.status).to.equal(200);
   });
 
   it('returns 400 when q param is missing', async () => {
-    const res = await GET()(mockRequest('/api/search'));
+    const res = await GET(mockRequest('/api/search'));
     const body = await res.json();
 
     expect(res.status).to.equal(400);
@@ -36,7 +35,7 @@ describe('GET /api/search', () => {
   });
 
   it('returns 400 when q param is empty', async () => {
-    const res = await GET()(mockRequest('/api/search?q='));
+    const res = await GET(mockRequest('/api/search?q='));
     const body = await res.json();
 
     expect(res.status).to.equal(400);
@@ -44,7 +43,7 @@ describe('GET /api/search', () => {
   });
 
   it('returns 400 when q exceeds 200 characters', async () => {
-    const res = await GET()(mockRequest('/api/search?q=' + 'a'.repeat(201)));
+    const res = await GET(mockRequest('/api/search?q=' + 'a'.repeat(201)));
     const body = await res.json();
 
     expect(res.status).to.equal(400);
@@ -52,7 +51,7 @@ describe('GET /api/search', () => {
   });
 
   it('returns 400 when type is invalid', async () => {
-    const res = await GET()(mockRequest('/api/search?q=test&type=invalid'));
+    const res = await GET(mockRequest('/api/search?q=test&type=invalid'));
     const body = await res.json();
 
     expect(res.status).to.equal(400);

@@ -1,5 +1,4 @@
-import { describe, it, beforeEach } from 'mocha';
-import { expect } from 'chai';
+import { describe, it, beforeEach, expect } from 'vitest';
 
 // Mirrors the guard in components/create-thread-dialog.tsx: a per-session cap
 // plus a last-payload dedup, so a single compose session cannot drain the

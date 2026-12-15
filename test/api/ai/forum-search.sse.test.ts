@@ -1,10 +1,31 @@
-import { describe, it, beforeEach, afterEach } from 'mocha';
-import { expect } from 'chai';
-import sinon from 'sinon';
+import { describe, it, beforeEach, afterEach, expect, vi, type Mock } from 'vitest';
 import { mockRequest, stubAuth, stubHeaders, restoreStubs } from '../helpers';
 import { prisma } from '@/lib/infrastructure/prisma';
 
-const POST = () => require('@/app/api/ai/forum-search/route').POST;
+// Fake Gemini via module mock: replacing properties on the @google/genai
+// namespace object (the old require.cache/CJS approach) is impossible under
+// ESM, so the mock delegates construction to a hoisted impl slot that
+// installFakeGemini() swaps per test.
+const genaiState = vi.hoisted(() => ({
+  impl: null as (new (...args: unknown[]) => InstanceType<typeof import('@google/genai').GoogleGenAI>) | null,
+}));
+
+vi.mock('@google/genai', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@google/genai')>();
+  class GoogleGenAIProxy {
+    constructor(...args: unknown[]) {
+      if (genaiState.impl) {
+        return new genaiState.impl(...args);
+      }
+      const Ctor = actual.GoogleGenAI as unknown as new (...a: unknown[]) => InstanceType<typeof actual.GoogleGenAI>;
+      return new Ctor(...args);
+    }
+  }
+  return { ...actual, GoogleGenAI: GoogleGenAIProxy };
+});
+
+import { POST } from '@/app/api/ai/forum-search/route';
+
 
 const originalTransaction = prisma.$transaction;
 
@@ -54,11 +75,9 @@ function installFakeGemini(opts: { throwOnSynthesis?: boolean } = {}) {
       },
     };
   };
-  const genai = require('@google/genai');
-  const original = genai.GoogleGenAI;
-  genai.GoogleGenAI = fakeClass;
+  genaiState.impl = fakeClass as unknown as typeof genaiState.impl;
   return () => {
-    genai.GoogleGenAI = original;
+    genaiState.impl = null;
   };
 }
 
@@ -90,12 +109,8 @@ function collectSSE(res: Response): Promise<string[]> {
 
 
 describe('POST /api/ai/forum-search (SSE)', () => {
-  let stubs: sinon.SinonStub[] = [];
+  let stubs: Mock[] = [];
   let restoreGemini: () => void = () => {};
-
-  before(function () {
-    this.timeout(15000);
-  });
 
   beforeEach(() => {
     stubs.push(stubHeaders());
@@ -121,7 +136,7 @@ describe('POST /api/ai/forum-search (SSE)', () => {
   it('emits the full SSE event sequence for a normal search', async () => {
     // Exa + Tavily return two quality sources.
     stubs.push(
-      sinon.stub(globalThis, 'fetch').callsFake(async (url: string | URL | Request) => {
+      vi.spyOn(globalThis, 'fetch').mockImplementation(async (url: string | URL | Request) => {
         const u = String(url);
         if (u.includes('exa.ai')) {
           return new Response(
@@ -141,7 +156,7 @@ describe('POST /api/ai/forum-search (SSE)', () => {
 
     restoreGemini = installFakeGemini();
 
-    const res = await POST()(
+    const res = await POST(
       mockRequest('/api/ai/forum-search', {
         method: 'POST',
         body: {
@@ -167,7 +182,7 @@ describe('POST /api/ai/forum-search (SSE)', () => {
   it('still synthesizes when fewer than 2 quality sources (no refine phase)', async () => {
     // Only one low-tier source returns.
     stubs.push(
-      sinon.stub(globalThis, 'fetch').callsFake(async (url: string | URL | Request) => {
+      vi.spyOn(globalThis, 'fetch').mockImplementation(async (url: string | URL | Request) => {
         const u = String(url);
         if (u.includes('exa.ai')) {
           return new Response(
@@ -184,7 +199,7 @@ describe('POST /api/ai/forum-search (SSE)', () => {
 
     restoreGemini = installFakeGemini();
 
-    const res = await POST()(
+    const res = await POST(
       mockRequest('/api/ai/forum-search', {
         method: 'POST',
         body: {
@@ -203,10 +218,9 @@ describe('POST /api/ai/forum-search (SSE)', () => {
     expect(phases[phases.length - 1]).to.equal('done');
   });
 
-  it('emits an error event when synthesis fails after sources are found', async function () {
-    this.timeout(15000);
+  it('emits an error event when synthesis fails after sources are found', { timeout: 15000 }, async () => {
     stubs.push(
-      sinon.stub(globalThis, 'fetch').callsFake(async (url: string | URL | Request) => {
+      vi.spyOn(globalThis, 'fetch').mockImplementation(async (url: string | URL | Request) => {
         const u = String(url);
         if (u.includes('exa.ai')) {
           return new Response(
@@ -225,7 +239,7 @@ describe('POST /api/ai/forum-search (SSE)', () => {
     );
     restoreGemini = installFakeGemini({ throwOnSynthesis: true });
 
-    const res = await POST()(
+    const res = await POST(
       mockRequest('/api/ai/forum-search', {
         method: 'POST',
         body: {
@@ -246,7 +260,7 @@ describe('POST /api/ai/forum-search (SSE)', () => {
   it('emits a distinct error (NO_RESULTS) when both providers return nothing', async () => {
     // Both Exa and Tavily return zero results → hard failure.
     stubs.push(
-      sinon.stub(globalThis, 'fetch').callsFake(async (url: string | URL | Request) => {
+      vi.spyOn(globalThis, 'fetch').mockImplementation(async (url: string | URL | Request) => {
         const u = String(url);
         if (u.includes('exa.ai')) {
           return new Response(JSON.stringify({ results: [] }), { status: 200 });
@@ -260,7 +274,7 @@ describe('POST /api/ai/forum-search (SSE)', () => {
 
     restoreGemini = installFakeGemini();
 
-    const res = await POST()(
+    const res = await POST(
       mockRequest('/api/ai/forum-search', {
         method: 'POST',
         body: {
@@ -280,7 +294,7 @@ describe('POST /api/ai/forum-search (SSE)', () => {
 
   it('snapshots the done payload shape (text, citations, followUps, sessionId)', async () => {
     stubs.push(
-      sinon.stub(globalThis, 'fetch').callsFake(async (url: string | URL | Request) => {
+      vi.spyOn(globalThis, 'fetch').mockImplementation(async (url: string | URL | Request) => {
         const u = String(url);
         if (u.includes('exa.ai')) {
           return new Response(
@@ -300,7 +314,7 @@ describe('POST /api/ai/forum-search (SSE)', () => {
 
     restoreGemini = installFakeGemini();
 
-    const res = await POST()(
+    const res = await POST(
       mockRequest('/api/ai/forum-search', {
         method: 'POST',
         body: {
@@ -325,7 +339,7 @@ describe('POST /api/ai/forum-search (SSE)', () => {
 
   it('tears down cleanly when the client aborts mid-stream (no leak, no throw)', async () => {
     stubs.push(
-      sinon.stub(globalThis, 'fetch').callsFake(async (url: string | URL | Request) => {
+      vi.spyOn(globalThis, 'fetch').mockImplementation(async (url: string | URL | Request) => {
         const u = String(url);
         if (u.includes('exa.ai')) {
           return new Response(
@@ -349,7 +363,7 @@ describe('POST /api/ai/forum-search (SSE)', () => {
     const abortController = new AbortController();
     abortController.abort();
 
-    const res = await POST()(
+    const res = await POST(
       mockRequest('/api/ai/forum-search', {
         method: 'POST',
         body: {

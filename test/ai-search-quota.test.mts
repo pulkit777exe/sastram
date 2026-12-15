@@ -1,4 +1,4 @@
-import { expect } from 'chai';
+import { describe, it, expect } from 'vitest';
 import { consumeQuota } from '@/lib/services/daily-quota';
 import {
   getSecondsUntilUtcMidnight,
@@ -6,8 +6,7 @@ import {
   resetUpstashRedis,
 } from '@/lib/infrastructure/redis-upstash';
 
-describe('AI Search Quota', function () {
-  this.timeout(10_000);
+describe('AI Search Quota', { timeout: 10_000 }, function () {
   describe('getSecondsUntilUtcMidnight', () => {
     it('should return a positive number of seconds within a day', () => {
       const result = getSecondsUntilUtcMidnight();
@@ -35,10 +34,9 @@ describe('AI Search Quota', function () {
       expect(result.allowed).to.be.a('boolean');
     });
 
-    it('should count up with repeated calls for the same user', async function () {
+    it('should count up with repeated calls for the same user', async (ctx) => {
       if (!getUpstashRedis()) {
-        this.skip();
-        return;
+        ctx.skip();
       }
       const userId = 'quota-test-user';
       const first = await consumeQuota('search', userId);

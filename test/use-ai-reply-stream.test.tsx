@@ -1,6 +1,5 @@
-import { describe, it, beforeEach, afterEach } from 'mocha';
-import { expect } from 'chai';
-import sinon from 'sinon';
+// @vitest-environment jsdom
+import { describe, it, beforeEach, afterEach, expect, vi, type Mock } from 'vitest';
 import { renderHook, waitFor, cleanup } from '@testing-library/react';
 import { useAIReplyStream } from '@/hooks/useAIReplyStream';
 
@@ -16,10 +15,10 @@ function sse(events: Array<{ event: string; data: unknown }>): Response {
 }
 
 describe('useAIReplyStream terminal events', () => {
-  let fetchStub: sinon.SinonStub;
+  let fetchStub: Mock;
 
   beforeEach(() => {
-    fetchStub = sinon.stub();
+    fetchStub = vi.fn();
     globalThis.fetch = fetchStub as unknown as typeof fetch;
   });
 
@@ -29,7 +28,7 @@ describe('useAIReplyStream terminal events', () => {
   });
 
   it('forwards the persisted failure content from an error event', async () => {
-    fetchStub.resolves(
+    fetchStub.mockResolvedValue(
       sse([
         {
           event: 'start',
@@ -55,15 +54,15 @@ describe('useAIReplyStream terminal events', () => {
       ])
     );
 
-    const onError = sinon.spy();
+    const onError = vi.fn();
     const { result } = renderHook(() =>
       useAIReplyStream({ threadId: 'thread-1', onError })
     );
 
     result.current.startStream('parent-1');
 
-    await waitFor(() => expect(onError.calledOnce).to.equal(true));
-    expect(onError.firstCall.args[0]).to.deep.include({
+    await waitFor(() => expect(onError).toHaveBeenCalledOnce());
+    expect(onError.mock.calls[0][0]).to.deep.include({
       error: 'Generation failed',
       messageId: 'ai-1',
       content: 'Sai could not answer this time.',
@@ -71,7 +70,7 @@ describe('useAIReplyStream terminal events', () => {
   });
 
   it('reports an error when the stream closes without done or error', async () => {
-    fetchStub.resolves(
+    fetchStub.mockResolvedValue(
       sse([
         {
           event: 'start',
@@ -89,15 +88,15 @@ describe('useAIReplyStream terminal events', () => {
       ])
     );
 
-    const onError = sinon.spy();
+    const onError = vi.fn();
     const { result } = renderHook(() =>
       useAIReplyStream({ threadId: 'thread-1', onError })
     );
 
     result.current.startStream('parent-2');
 
-    await waitFor(() => expect(onError.calledOnce).to.equal(true));
-    expect(onError.firstCall.args[0]).to.deep.include({
+    await waitFor(() => expect(onError).toHaveBeenCalledOnce());
+    expect(onError.mock.calls[0][0]).to.deep.include({
       error: 'Stream ended before completion',
       messageId: 'ai-2',
     });

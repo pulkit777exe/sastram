@@ -1,6 +1,4 @@
-import { describe, it, beforeEach, afterEach } from 'mocha';
-import { expect } from 'chai';
-import sinon from 'sinon';
+import { describe, it, beforeEach, afterEach, expect, vi, type Mock } from 'vitest';
 import { generateText } from '@/modules/ai-search/llm';
 
 /**
@@ -9,14 +7,14 @@ import { generateText } from '@/modules/ai-search/llm';
  * to return a 429 (quota), the OpenAI host returns a chat completion.
  */
 describe('ai-search generateText provider failover (harness §5)', () => {
-  let fetchStub: sinon.SinonStub;
+  let fetchStub: Mock;
 
   beforeEach(() => {
-    fetchStub = sinon.stub(globalThis, 'fetch');
+    fetchStub = vi.spyOn(globalThis, 'fetch');
   });
 
   afterEach(() => {
-    fetchStub.restore();
+    fetchStub.mockRestore();
   });
 
   function geminiQuotaResponse() {
@@ -36,7 +34,7 @@ describe('ai-search generateText provider failover (harness §5)', () => {
   it('falls back to OpenAI when Gemini is over quota and an openai key is supplied', async () => {
     let openaiCalled = false;
     let geminiCalled = false;
-    fetchStub.callsFake(async (url: string | URL | Request) => {
+    fetchStub.mockImplementation(async (url: string | URL | Request) => {
       const u = String(url);
       if (u.includes('generativelanguage.googleapis.com')) {
         geminiCalled = true;
@@ -62,7 +60,7 @@ describe('ai-search generateText provider failover (harness §5)', () => {
   });
 
   it('does NOT fall back when no openai key is supplied (rethrows quota error)', async () => {
-    fetchStub.callsFake(async () => geminiQuotaResponse());
+    fetchStub.mockImplementation(async () => geminiQuotaResponse());
     let threw = false;
     try {
       await generateText('hello', { geminiKey: 'AIza-test', model: 'gemini-2.0-flash' });
@@ -74,7 +72,7 @@ describe('ai-search generateText provider failover (harness §5)', () => {
   });
 
   it('does NOT fall back on a non-quota Gemini error (rethrows the original error)', async () => {
-    fetchStub.callsFake(
+    fetchStub.mockImplementation(
       async () =>
         new Response(JSON.stringify({ error: { code: 400, message: 'bad request' } }), {
           status: 400,

@@ -1,22 +1,45 @@
-import { describe, it, afterEach, beforeEach } from 'mocha';
-import { expect } from 'chai';
-import sinon from 'sinon';
+import { describe, it, beforeEach, afterEach, expect, vi, type Mock } from 'vitest';
 import { NextRequest } from 'next/server';
 import { AppError } from '@/lib/utils/errors';
 
-const loggerModulePath = require.resolve('@/lib/infrastructure/logger');
-const jobDedupModulePath = require.resolve('@/lib/services/job-dedup');
-const registryModulePath = require.resolve('@/lib/queue/registry');
-const routeModulePath = require.resolve('@/app/api/jobs/route');
+// Hoisted delegator slots replacing the old require.cache stubbing of
+// job-dedup / registry / logger (which cannot intercept Vitest's ESM graph).
+const jobMocks = vi.hoisted(() => ({
+  deduplicateJob: null as Mock | null,
+  releaseJobDedup: null as Mock | null,
+  completeJobDedup: null as Mock | null,
+  handler: null as Mock | null,
+}));
 
-function stubModule(path: string, exports: Record<string, unknown>) {
-  require.cache[path] = {
-    id: path,
-    filename: path,
-    loaded: true,
-    exports,
-  } as NodeModule;
-}
+vi.mock('@/lib/services/job-dedup', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/services/job-dedup')>();
+  return {
+    ...actual,
+    deduplicateJob: (...args: unknown[]) => jobMocks.deduplicateJob!(...args),
+    releaseJobDedup: (...args: unknown[]) => jobMocks.releaseJobDedup!(...args),
+    completeJobDedup: (...args: unknown[]) => jobMocks.completeJobDedup!(...args),
+  };
+});
+
+vi.mock('@/lib/queue/registry', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/queue/registry')>();
+  return {
+    ...actual,
+    jobHandlers: {
+      'test-job': (...args: unknown[]) => jobMocks.handler!(...args),
+    },
+  };
+});
+
+vi.mock('@/lib/infrastructure/logger', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/infrastructure/logger')>();
+  return {
+    ...actual,
+    logger: { info: () => undefined, warn: () => undefined, error: () => undefined, debug: () => undefined },
+  };
+});
+
+import { POST } from '@/app/api/jobs/route';
 
 function buildJobRequest(messageId: string): NextRequest {
   return new NextRequest(new URL('/api/jobs', 'http://localhost:3000'), {
@@ -30,10 +53,10 @@ function buildJobRequest(messageId: string): NextRequest {
 }
 
 describe('POST /api/jobs retry integrity', () => {
-  let dedupStub: sinon.SinonStub;
-  let releaseStub: sinon.SinonStub;
-  let completeStub: sinon.SinonStub;
-  let handlerStub: sinon.SinonStub;
+  let dedupStub: Mock;
+  let releaseStub: Mock;
+  let completeStub: Mock;
+  let handlerStub: Mock;
   let savedSigningKey: string | undefined;
   let savedNextSigningKey: string | undefined;
   let savedNodeEnv: string | undefined;
@@ -54,23 +77,15 @@ describe('POST /api/jobs retry integrity', () => {
     mutableEnv.NODE_ENV = 'test';
     process.env.QSTASH_DEV = 'true';
 
-    dedupStub = sinon.stub().resolves(true);
-    releaseStub = sinon.stub().resolves(true);
-    completeStub = sinon.stub().resolves(true);
-    handlerStub = sinon.stub().resolves({ ok: true });
+    dedupStub = vi.fn().mockResolvedValue(true);
+    releaseStub = vi.fn().mockResolvedValue(true);
+    completeStub = vi.fn().mockResolvedValue(true);
+    handlerStub = vi.fn().mockResolvedValue({ ok: true });
 
-    stubModule(loggerModulePath, {
-      logger: { info: () => undefined, warn: () => undefined, error: () => undefined, debug: () => undefined },
-    });
-    stubModule(jobDedupModulePath, {
-      deduplicateJob: dedupStub,
-      releaseJobDedup: releaseStub,
-      completeJobDedup: completeStub,
-    });
-    stubModule(registryModulePath, {
-      jobHandlers: { 'test-job': handlerStub },
-    });
-    delete require.cache[routeModulePath];
+    jobMocks.deduplicateJob = dedupStub;
+    jobMocks.releaseJobDedup = releaseStub;
+    jobMocks.completeJobDedup = completeStub;
+    jobMocks.handler = handlerStub;
   });
 
   afterEach(() => {
@@ -83,53 +98,48 @@ describe('POST /api/jobs retry integrity', () => {
     if (savedQstashDev === undefined) delete process.env.QSTASH_DEV;
     else process.env.QSTASH_DEV = savedQstashDev;
 
-    delete require.cache[loggerModulePath];
-    delete require.cache[jobDedupModulePath];
-    delete require.cache[registryModulePath];
-    delete require.cache[routeModulePath];
+    jobMocks.deduplicateJob = null;
+    jobMocks.releaseJobDedup = null;
+    jobMocks.completeJobDedup = null;
+    jobMocks.handler = null;
   });
 
   it('releases the dedup claim on a retryable failure so the QStash retry re-executes', async () => {
-    handlerStub.rejects(new Error('transient provider failure'));
-    const POST = (require(routeModulePath) as typeof import('@/app/api/jobs/route')).POST;
+    handlerStub.mockRejectedValue(new Error('transient provider failure'));
 
     const res = await POST(buildJobRequest('msg-retryable'));
 
     expect(res.status).to.equal(500);
-    sinon.assert.calledOnceWithExactly(releaseStub, 'msg-retryable');
+    expect(releaseStub).toHaveBeenCalledOnce(); expect(releaseStub).toHaveBeenCalledWith('msg-retryable');
   });
 
   it('keeps the claim on AppError — terminal failures are not retried', async () => {
-    handlerStub.rejects(new AppError('bad payload', 'VALIDATION_ERROR', 400));
-    const POST = (require(routeModulePath) as typeof import('@/app/api/jobs/route')).POST;
+    handlerStub.mockRejectedValue(new AppError('bad payload', 'VALIDATION_ERROR', 400));
 
     const res = await POST(buildJobRequest('msg-terminal'));
 
     expect(res.status).to.equal(200);
-    sinon.assert.notCalled(releaseStub);
-    sinon.assert.calledOnceWithExactly(completeStub, 'msg-terminal');
+    expect(releaseStub).not.toHaveBeenCalled();
+    expect(completeStub).toHaveBeenCalledOnce(); expect(completeStub).toHaveBeenCalledWith('msg-terminal');
   });
 
   it('does not run the handler or release the claim on duplicate delivery', async () => {
-    dedupStub.resolves(false);
-    const POST = (require(routeModulePath) as typeof import('@/app/api/jobs/route')).POST;
+    dedupStub.mockResolvedValue(false);
 
     const res = await POST(buildJobRequest('msg-duplicate'));
     const body = await res.json();
 
     expect(res.status).to.equal(200);
     expect(body).to.deep.equal({ ok: true, duplicate: true });
-    sinon.assert.notCalled(handlerStub);
-    sinon.assert.notCalled(releaseStub);
-    sinon.assert.notCalled(completeStub);
+    expect(handlerStub).not.toHaveBeenCalled();
+    expect(releaseStub).not.toHaveBeenCalled();
+    expect(completeStub).not.toHaveBeenCalled();
   });
 
   it('marks a successful job completed for the full dedup window', async () => {
-    const POST = (require(routeModulePath) as typeof import('@/app/api/jobs/route')).POST;
-
     const res = await POST(buildJobRequest('msg-success'));
 
     expect(res.status).to.equal(200);
-    sinon.assert.calledOnceWithExactly(completeStub, 'msg-success');
+    expect(completeStub).toHaveBeenCalledOnce(); expect(completeStub).toHaveBeenCalledWith('msg-success');
   });
 });

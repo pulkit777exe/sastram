@@ -12,6 +12,33 @@ function formatError(err) {
   return String(err);
 }
 
+// Same fail-closed assertion as the seed scripts: before spawning any seed,
+// the resolved DATABASE_URL must be a local *_test database and we must not
+// be in production. Never include the raw URL (it may contain credentials).
+function assertLocalTestDatabase(rawUrl) {
+  if (process.env.NODE_ENV === "production") {
+    throw new Error("[global-setup] Refusing to seed: NODE_ENV=production is not allowed for e2e seeds.");
+  }
+  let url;
+  try {
+    url = new URL(rawUrl);
+  } catch {
+    throw new Error("[global-setup] Refusing to seed: DATABASE_URL is not a valid URL.");
+  }
+  const hostname = url.hostname || "";
+  const dbName = url.pathname.replace(/^\//, "").replace(/\/+$/, "");
+  if (hostname !== "localhost" && hostname !== "127.0.0.1") {
+    throw new Error(
+      `[global-setup] Refusing to seed: DATABASE_URL hostname must be localhost or 127.0.0.1 (got '${hostname || "empty"}').`
+    );
+  }
+  if (!dbName.endsWith("_test")) {
+    throw new Error(
+      `[global-setup] Refusing to seed: DATABASE_URL database name must end with '_test' (got '${dbName || "empty"}').`
+    );
+  }
+}
+
 async function run(_config) {
   const seedEnv = {
     ...process.env,
@@ -23,6 +50,8 @@ async function run(_config) {
     E2E_TEST_NAME: TEST_NAME
   };
 
+  assertLocalTestDatabase(seedEnv.DATABASE_URL);
+
   for (const script of ["scripts/seed-test-user.ts", "scripts/seed-e2e-thread.ts"]) {
     try {
       execFileSync("bun", [script], {
@@ -31,9 +60,11 @@ async function run(_config) {
         env: seedEnv
       });
     } catch (err) {
-      console.warn(
+      // Fatal: a missing seed would otherwise surface later as a misleading
+      // sign-in failure. Fail the e2e setup here with the real cause.
+      throw new Error(
         `[global-setup] Seed step failed (${script}): ${formatError(err)}. ` +
-          "Continuing, but sign-in may fail if test data is missing. " +
+          "Refusing to continue without seeded test data. " +
           "Hint: verify DATABASE_URL, DB reachability, and that migrations are applied (`bun run db:deploy`)."
       );
     }

@@ -1,5 +1,4 @@
-import { describe, it } from 'mocha';
-import { expect } from 'chai';
+import { describe, it, expect } from 'vitest';
 import { sanitizeUserContent, validateFile } from '@/lib/services/content-safety';
 
 describe('Content Safety', () => {

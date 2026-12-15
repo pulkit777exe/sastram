@@ -1,5 +1,4 @@
-import { describe, it } from 'mocha';
-import { expect } from 'chai';
+import { describe, it, expect } from 'vitest';
 import { deriveTopicCredibility } from '../modules/tags/repository';
 
 const byStatus = (open: number, confirmed: number, disputed: number, contested: number) => ({

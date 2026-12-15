@@ -1,20 +1,18 @@
-import { describe, it, beforeEach, afterEach } from 'mocha';
-import { expect } from 'chai';
-import sinon from 'sinon';
-import { stubAuth } from '@/test/api/helpers';
+import { describe, it, beforeEach, afterEach, expect, type Mock } from 'vitest';
+import { stubAuth, stubHeaders, restoreStubs } from '@/test/api/helpers';
 import { installFakePrisma } from '@/test/support/fake-prisma';
+import { getBookmarkedThreads, setBookmarkStatus } from '@/modules/bookmarks/actions';
+import { stubRevalidatePath } from '@/test/support/mock-cache-state';
 
-const nextHeaders = require('next/headers');
-const getBookmarkedThreads = () => require('@/modules/bookmarks/actions').getBookmarkedThreads;
 
 describe('Bookmarks action: getBookmarkedThreads input contract', () => {
-  let sessionStubs: sinon.SinonStub[];
-  let headersStub: sinon.SinonStub;
+  let sessionStubs: Mock[];
+  let headersStub: Mock;
   let restorePrisma: () => void;
 
   beforeEach(() => {
     sessionStubs = stubAuth();
-    headersStub = sinon.stub(nextHeaders, 'headers').resolves(new Headers());
+    headersStub = stubHeaders();
     restorePrisma = installFakePrisma({
       'userBookmark.findMany': async () => [],
       'userBookmark.count': async () => 0,
@@ -22,22 +20,22 @@ describe('Bookmarks action: getBookmarkedThreads input contract', () => {
   });
 
   afterEach(() => {
-    sessionStubs.forEach((s) => s.restore());
-    headersStub.restore();
+    restoreStubs(...sessionStubs);
+    headersStub.mockRestore();
     restorePrisma();
   });
 
   it('returns VALIDATION_ERROR when called with positional args (limit, offset)', async () => {
     // Regression guard: the action expects a single object { limit, offset },
     // not positional args. A positional call must fail validation loudly.
-    const result = await (getBookmarkedThreads() as unknown as (
+    const result = await (getBookmarkedThreads as unknown as (
       ...a: unknown[]
     ) => Promise<{ error: string | null; errorCode: string | null }>)(50, 0);
     expect(result.errorCode).to.equal('VALIDATION_ERROR');
   });
 
   it('succeeds when called with an object { limit, offset }', async () => {
-    const result = await getBookmarkedThreads()({ limit: 50, offset: 0 });
+    const result = await getBookmarkedThreads({ limit: 50, offset: 0 });
     expect(result.error).to.be.null;
     expect(result.data).to.have.property('bookmarks');
   });
@@ -47,22 +45,21 @@ describe('Bookmarks action: setBookmarkStatus concurrency', () => {
   const THREAD_ID = 'ctestthreadid0001';
   const USER_ID = 'test-user-id';
 
-  let sessionStubs: sinon.SinonStub[];
-  let headersStub: sinon.SinonStub;
-  let revalidateStub: sinon.SinonStub;
+  let sessionStubs: Mock[];
+  let headersStub: Mock;
+  let revalidateStub: Mock;
   // In-memory stand-in for the user_bookmarks unique (userId, threadId) row.
   let store: Map<string, { userId: string; threadId: string }>;
   let findUniqueCalls: number;
   let restorePrisma: () => void;
 
-  const getSetBookmarkStatus = () => require('@/modules/bookmarks/actions').setBookmarkStatus;
 
   beforeEach(() => {
     sessionStubs = stubAuth();
-    headersStub = sinon.stub(nextHeaders, 'headers').resolves(new Headers());
+    headersStub = stubHeaders();
     // revalidatePath throws outside a request scope - the action only uses it
     // for cache invalidation, so no-op it here.
-    revalidateStub = sinon.stub(require('next/cache'), 'revalidatePath').resolves();
+    revalidateStub = stubRevalidatePath();
     store = new Map();
     findUniqueCalls = 0;
 
@@ -100,15 +97,15 @@ describe('Bookmarks action: setBookmarkStatus concurrency', () => {
   });
 
   afterEach(() => {
-    sessionStubs.forEach((s) => s.restore());
-    headersStub.restore();
-    revalidateStub.restore();
+    restoreStubs(...sessionStubs);
+    headersStub.mockRestore();
+    revalidateStub.mockRestore();
     restorePrisma();
   });
 
   it('parallel setBookmarkStatus(true)xN succeeds with exactly 1 row', async () => {
     const results = await Promise.all(
-      Array.from({ length: 10 }, () => getSetBookmarkStatus()({ threadId: THREAD_ID, bookmarked: true }))
+      Array.from({ length: 10 }, () => setBookmarkStatus({ threadId: THREAD_ID, bookmarked: true }))
     );
 
     for (const result of results) {
@@ -121,24 +118,24 @@ describe('Bookmarks action: setBookmarkStatus concurrency', () => {
   });
 
   it('mixed writes are last-writer-wins with no duplicates', async () => {
-    await getSetBookmarkStatus()({ threadId: THREAD_ID, bookmarked: true });
+    await setBookmarkStatus({ threadId: THREAD_ID, bookmarked: true });
     expect(store.size).to.equal(1);
 
-    const off = await getSetBookmarkStatus()({ threadId: THREAD_ID, bookmarked: false });
+    const off = await setBookmarkStatus({ threadId: THREAD_ID, bookmarked: false });
     expect(off.errorCode).to.be.null;
     expect(off.data).to.deep.equal({ isBookmarked: false });
     expect(store.size).to.equal(0);
 
     // Parallel mixed storm: every write lands, but the unique key keeps one row.
     await Promise.all([
-      getSetBookmarkStatus()({ threadId: THREAD_ID, bookmarked: true }),
-      getSetBookmarkStatus()({ threadId: THREAD_ID, bookmarked: true }),
-      getSetBookmarkStatus()({ threadId: THREAD_ID, bookmarked: false }),
+      setBookmarkStatus({ threadId: THREAD_ID, bookmarked: true }),
+      setBookmarkStatus({ threadId: THREAD_ID, bookmarked: true }),
+      setBookmarkStatus({ threadId: THREAD_ID, bookmarked: false }),
     ]);
     expect(store.size).to.be.at.most(1);
 
     // Deterministic last-writer-wins: sequential tail decides the final state.
-    const last = await getSetBookmarkStatus()({ threadId: THREAD_ID, bookmarked: true });
+    const last = await setBookmarkStatus({ threadId: THREAD_ID, bookmarked: true });
     expect(last.data).to.deep.equal({ isBookmarked: true });
     expect(store.size).to.equal(1);
     expect(findUniqueCalls).to.equal(0);

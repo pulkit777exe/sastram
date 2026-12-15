@@ -1,5 +1,5 @@
-import { describe, it } from 'mocha';
-import { expect } from 'chai';
+// @vitest-environment jsdom
+import { describe, it, expect } from 'vitest';
 import { render, screen, act } from '@testing-library/react';
 import { TimeAgo } from '../components/ui/TimeAgo';
 import { useNow } from '../components/ui/use-now';

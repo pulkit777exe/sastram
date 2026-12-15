@@ -1,14 +1,29 @@
-import { describe, it, beforeEach, afterEach } from 'mocha';
-import { expect } from 'chai';
-import sinon from 'sinon';
+import { describe, it, beforeEach, afterEach, expect, vi, type Mock } from 'vitest';
 import { mockRequest, stubAuth, stubHeaders, restoreStubs } from './helpers';
 import { installFakePrisma } from '@/test/support/fake-prisma';
 import { parseSSE } from '@/lib/utils/sse';
 import { resetRateLimiters } from '@/lib/services/rate-limit';
 
-const ROUTE_PATH = require.resolve('@/app/api/threads/[threadId]/ai-reply/stream/route');
-const SERVICE_PATH = require.resolve('@/modules/ai-reply/service');
-const GUARD_PATH = require.resolve('@/lib/middleware/ai-guard-route');
+const serviceMocks = vi.hoisted(() => ({
+  fetchThreadContext: null as Mock | null,
+  getOrCreateAiUser: null as Mock | null,
+  createAiReplyMessageTx: null as Mock | null,
+  streamAiReplyToMessage: null as Mock | null,
+}));
+
+vi.mock('@/modules/ai-reply/service', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/modules/ai-reply/service')>();
+  return {
+    ...actual,
+    fetchThreadContext: (...args: unknown[]) => serviceMocks.fetchThreadContext!(...args),
+    getOrCreateAiUser: (...args: unknown[]) => serviceMocks.getOrCreateAiUser!(...args),
+    createAiReplyMessageTx: (...args: unknown[]) => serviceMocks.createAiReplyMessageTx!(...args),
+    streamAiReplyToMessage: (...args: unknown[]) => serviceMocks.streamAiReplyToMessage!(...args),
+  };
+});
+
+import { GET } from '@/app/api/threads/[threadId]/ai-reply/stream/route';
+import * as guardRouteModule from '@/lib/middleware/ai-guard-route';
 
 const THREAD_ID = 'cklxy00000000000000000000';
 const PARENT_ID = 'parent-msg-1';
@@ -26,23 +41,14 @@ interface CreateArgs {
 }
 
 interface RouteFakes {
-  stream: sinon.SinonStub;
-  create: sinon.SinonStub;
-  fetchContext: sinon.SinonStub;
-  getAiUser: sinon.SinonStub;
-}
-
-function stubModule(path: string, exports: Record<string, unknown>) {
-  require.cache[path] = {
-    id: path,
-    filename: path,
-    loaded: true,
-    exports,
-  } as NodeModule;
+  stream: Mock;
+  create: Mock;
+  fetchContext: Mock;
+  getAiUser: Mock;
 }
 
 describe('GET /api/threads/[threadId]/ai-reply/stream (idempotency)', () => {
-  let stubs: sinon.SinonStub[] = [];
+  let stubs: Mock[] = [];
   let restorePrisma: (() => void) | null = null;
 
   beforeEach(() => {
@@ -58,13 +64,11 @@ describe('GET /api/threads/[threadId]/ai-reply/stream (idempotency)', () => {
       restorePrisma();
       restorePrisma = null;
     }
-    if (require.cache[GUARD_PATH]) {
-      const guardModule = require(GUARD_PATH) as { setGuardDepsForTests: (deps: null) => void };
-      guardModule.setGuardDepsForTests(null);
-    }
-    delete require.cache[ROUTE_PATH];
-    delete require.cache[SERVICE_PATH];
-    delete require.cache[GUARD_PATH];
+    guardRouteModule.setGuardDepsForTests(null);
+    serviceMocks.fetchThreadContext = null;
+    serviceMocks.getOrCreateAiUser = null;
+    serviceMocks.createAiReplyMessageTx = null;
+    serviceMocks.streamAiReplyToMessage = null;
   });
 
   function installFakes(
@@ -76,30 +80,27 @@ describe('GET /api/threads/[threadId]/ai-reply/stream (idempotency)', () => {
       onUpdate?: (args: unknown) => void;
     } = {}
   ): RouteFakes {
-    const stream = sinon.stub();
+    const stream = vi.fn();
     if (options.streamError) {
-      stream.rejects(options.streamError);
+      stream.mockRejectedValue(options.streamError);
     } else {
-      stream.callsFake(async (args: StreamArgs) => {
+      stream.mockImplementation(async (args: StreamArgs) => {
         args.onToken?.('hello ');
         args.onToken?.('world');
         return { content: 'hello world', truncated: false, isFallback: false };
       });
     }
-    const create = sinon.stub().callsFake(async (args: CreateArgs) => ({
+    const create = vi.fn().mockImplementation(async (args: CreateArgs) => ({
       id: 'new-ai-msg',
       depth: Math.min((args.parentDepth ?? 0) + 1, 4),
     }));
-    const fetchContext = sinon.stub().resolves('thread context');
-    const getAiUser = sinon.stub().resolves({ id: 'ai-user', name: 'Sastram AI', image: null });
+    const fetchContext = vi.fn().mockResolvedValue('thread context');
+    const getAiUser = vi.fn().mockResolvedValue({ id: 'ai-user', name: 'Sastram AI', image: null });
 
-    delete require.cache[SERVICE_PATH];
-    stubModule(SERVICE_PATH, {
-      fetchThreadContext: fetchContext,
-      getOrCreateAiUser: getAiUser,
-      createAiReplyMessageTx: create,
-      streamAiReplyToMessage: stream,
-    });
+    serviceMocks.fetchThreadContext = fetchContext;
+    serviceMocks.getOrCreateAiUser = getAiUser;
+    serviceMocks.createAiReplyMessageTx = create;
+    serviceMocks.streamAiReplyToMessage = stream;
 
     restorePrisma = installFakePrisma({
       // Write-access fixtures (allowAllGuardDeps bypasses the real check; these
@@ -115,23 +116,12 @@ describe('GET /api/threads/[threadId]/ai-reply/stream (idempotency)', () => {
       },
     });
 
-    const guardModule = require(GUARD_PATH) as {
-      setGuardDepsForTests: (deps: unknown) => void;
-      allowAllGuardDeps: () => unknown;
-    };
-    guardModule.setGuardDepsForTests(guardModule.allowAllGuardDeps());
+    guardRouteModule.setGuardDepsForTests(guardRouteModule.allowAllGuardDeps());
 
-    delete require.cache[ROUTE_PATH];
     return { stream, create, fetchContext, getAiUser };
   }
 
   async function callRoute(): Promise<Response> {
-    const { GET } = require(ROUTE_PATH) as {
-      GET: (
-        request: Request,
-        context: { params: Promise<{ threadId: string }> }
-      ) => Promise<Response>;
-    };
     return GET(
       mockRequest(`/api/threads/${THREAD_ID}/ai-reply/stream?messageId=${PARENT_ID}`),
       { params: Promise.resolve({ threadId: THREAD_ID }) }
@@ -162,9 +152,9 @@ describe('GET /api/threads/[threadId]/ai-reply/stream (idempotency)', () => {
     expect(JSON.parse(events[1].data).content).to.equal('Previously generated answer.');
     expect(JSON.parse(events[2].data)).to.deep.include({ messageId: 'existing-ai-msg', truncated: false });
 
-    sinon.assert.notCalled(fakes.stream);
-    sinon.assert.notCalled(fakes.create);
-    sinon.assert.notCalled(fakes.fetchContext);
+    expect(fakes.stream).not.toHaveBeenCalled();
+    expect(fakes.create).not.toHaveBeenCalled();
+    expect(fakes.fetchContext).not.toHaveBeenCalled();
   });
 
   it('streams into an existing empty AI reply instead of creating a duplicate', async () => {
@@ -186,9 +176,9 @@ describe('GET /api/threads/[threadId]/ai-reply/stream (idempotency)', () => {
 
     expect(events.map((event) => event.event)).to.deep.equal(['start', 'token', 'token', 'done']);
     expect(JSON.parse(events[0].data).messageId).to.equal('existing-empty-msg');
-    sinon.assert.calledOnce(fakes.stream);
-    expect(fakes.stream.firstCall.args[0].aiMessageId).to.equal('existing-empty-msg');
-    sinon.assert.notCalled(fakes.create);
+    expect(fakes.stream).toHaveBeenCalledOnce();
+    expect(fakes.stream.mock.calls[0][0].aiMessageId).to.equal('existing-empty-msg');
+    expect(fakes.create).not.toHaveBeenCalled();
   });
 
   it('creates a new AI reply message and streams when none exists (depth folded into parent lookup)', async () => {
@@ -200,14 +190,14 @@ describe('GET /api/threads/[threadId]/ai-reply/stream (idempotency)', () => {
     expect(events.map((event) => event.event)).to.deep.equal(['start', 'token', 'token', 'done']);
     expect(JSON.parse(events[0].data).messageId).to.equal('new-ai-msg');
     expect(JSON.parse(events[0].data).depth).to.equal(3);
-    sinon.assert.calledOnce(fakes.create);
-    expect(fakes.create.firstCall.args[0]).to.deep.include({
+    expect(fakes.create).toHaveBeenCalledOnce();
+    expect(fakes.create.mock.calls[0][0]).to.deep.include({
       threadId: THREAD_ID,
       parentId: PARENT_ID,
       parentDepth: 2,
       aiUserId: 'ai-user',
     });
-    sinon.assert.calledOnce(fakes.stream);
+    expect(fakes.stream).toHaveBeenCalledOnce();
   });
 
   it('sends terminal error content and persists it when generation fails', async () => {

@@ -1,7 +1,4 @@
-import { describe, it, afterEach, beforeEach } from 'mocha';
-import { expect } from 'chai';
-import sinon from 'sinon';
-import { logger } from '@/lib/infrastructure/logger';
+import { describe, it, beforeEach, afterEach, expect, vi, type Mock } from 'vitest';
 import { resetEnvCache } from '@/lib/config/env';
 
 describe('Auth Service', function () {
@@ -54,22 +51,19 @@ describe('Auth Service', function () {
       }
     });
 
-    it('should validate google provider requires both id and secret', function () {
+    it('should validate google provider requires both id and secret', async () => {
       const originalId = process.env.GOOGLE_CLIENT_ID;
       const originalSecret = process.env.GOOGLE_CLIENT_SECRET;
 
       process.env.GOOGLE_CLIENT_ID = 'test-only-id';
       delete process.env.GOOGLE_CLIENT_SECRET;
-      // Reset the validated-env caches (instead of evicting env.ts from
-      // require.cache, which forks a second module instance) so the
-      // re-required auth module below validates fresh values.
+      // Reset the validated-env caches and the module registry so the
+      // re-imported auth module below validates fresh values.
       resetEnvCache();
-
-      const authPath = require.resolve('@/lib/services/auth');
-      delete require.cache[authPath];
+      vi.resetModules();
 
       try {
-        expect(() => require('@/lib/services/auth')).to.throw(
+        await expect(import('@/lib/services/auth')).rejects.toThrow(
           /GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET must be configured together/
         );
       } finally {
@@ -84,26 +78,23 @@ describe('Auth Service', function () {
           delete process.env.GOOGLE_CLIENT_SECRET;
         }
         resetEnvCache();
-        delete require.cache[authPath];
+        vi.resetModules();
       }
     });
 
-    it('should validate github provider requires both id and secret', function () {
+    it('should validate github provider requires both id and secret', async () => {
       const originalId = process.env.GITHUB_CLIENT_ID;
       const originalSecret = process.env.GITHUB_CLIENT_SECRET;
 
       process.env.GITHUB_CLIENT_ID = 'test-only-id';
       delete process.env.GITHUB_CLIENT_SECRET;
-      // Reset the validated-env caches (instead of evicting env.ts from
-      // require.cache, which forks a second module instance) so the
-      // re-required auth module below validates fresh values.
+      // Reset the validated-env caches and the module registry so the
+      // re-imported auth module below validates fresh values.
       resetEnvCache();
-
-      const authPath = require.resolve('@/lib/services/auth');
-      delete require.cache[authPath];
+      vi.resetModules();
 
       try {
-        expect(() => require('@/lib/services/auth')).to.throw(
+        await expect(import('@/lib/services/auth')).rejects.toThrow(
           /GITHUB_CLIENT_ID and GITHUB_CLIENT_SECRET must be configured together/
         );
       } finally {
@@ -118,25 +109,28 @@ describe('Auth Service', function () {
           delete process.env.GITHUB_CLIENT_SECRET;
         }
         resetEnvCache();
-        delete require.cache[authPath];
+        vi.resetModules();
       }
     });
   });
 
-  describe('OTP Logging Behavior', function () {
-    let infoStub: sinon.SinonStub;
-    let debugStub: sinon.SinonStub;
+  describe('OTP Logging Behavior', { timeout: 10000 }, function () {
+    let infoStub: Mock;
+    let debugStub: Mock;
 
-    this.timeout(10000);
 
-    beforeEach(function () {
-      infoStub = sinon.stub(logger, 'info');
-      debugStub = sinon.stub(logger, 'debug');
+    beforeEach(async function () {
+      // Import logger dynamically: earlier describes call vi.resetModules(),
+      // so a statically-bound logger could be a stale instance and the
+      // re-imported auth module's plugin would log through a fresh one.
+      const { logger } = await import('@/lib/infrastructure/logger');
+      infoStub = vi.spyOn(logger, 'info');
+      debugStub = vi.spyOn(logger, 'debug');
     });
 
     afterEach(function () {
-      infoStub.restore();
-      debugStub.restore();
+      infoStub.mockRestore();
+      debugStub.mockRestore();
     });
 
     it('should log masked OTP in development mode (never raw)', async function () {
@@ -159,8 +153,8 @@ describe('Auth Service', function () {
               type: 'sign-in',
             });
 
-            expect(infoStub.calledWithMatch(/123456/)).to.equal(false);
-            expect(debugStub.calledWithMatch(/\*\*\*56/)).to.equal(true);
+            expect(infoStub.mock.calls.some((call) => /123456/.test(String(call[0])))).to.equal(false);
+            expect(debugStub.mock.calls.some((call) => /\*\*\*56/.test(String(call[0])))).to.equal(true);
           }
         }
       } finally {
@@ -204,8 +198,8 @@ describe('Auth Service', function () {
               // and production correctly rethrows instead of reporting success.
             }
 
-            expect(infoStub.calledWithMatch(/654321/)).to.equal(false);
-            expect(debugStub.calledWithMatch(/654321/)).to.equal(false);
+            expect(infoStub.mock.calls.some((call) => /654321/.test(String(call[0])))).to.equal(false);
+            expect(debugStub.mock.calls.some((call) => /654321/.test(String(call[0])))).to.equal(false);
           }
         }
       } finally {

@@ -1,23 +1,21 @@
-import { describe, it, beforeEach, afterEach } from 'mocha';
-import { expect } from 'chai';
+import { describe, it, beforeEach, afterEach, expect, type Mock } from 'vitest';
 import { mockRequest, stubAuth, stubHeaders, restoreStubs, createMockSession } from '../helpers';
 import { installFakePrisma } from '@/test/support/fake-prisma';
+import { GET, DELETE as DEL } from '@/app/api/ai/search-history/route';
 
-const GET = () => require('@/app/api/ai/search-history/route').GET;
-const DEL = () => require('@/app/api/ai/search-history/route').DELETE;
 
 describe('GET /api/ai/search-history (harness §8 IDOR)', () => {
-  let sinonStubs: import('sinon').SinonStub[] = [];
+  let stubs: Mock[] = [];
   let restorePrisma: () => void = () => {};
 
   beforeEach(() => {
-    sinonStubs.push(stubHeaders());
-    sinonStubs.push(...stubAuth(createMockSession({ id: 'user-A' })));
+    stubs.push(stubHeaders());
+    stubs.push(...stubAuth(createMockSession({ id: 'user-A' })));
   });
 
   afterEach(() => {
-    restoreStubs(...sinonStubs);
-    sinonStubs = [];
+    restoreStubs(...stubs);
+    stubs = [];
     restorePrisma();
     restorePrisma = () => {};
   });
@@ -45,7 +43,7 @@ describe('GET /api/ai/search-history (harness §8 IDOR)', () => {
     }),
     });
 
-    const res = await GET()(
+    const res = await GET(
       mockRequest('/api/ai/search-history?id=sess-1', { method: 'GET' })
     );
 
@@ -59,7 +57,7 @@ describe('GET /api/ai/search-history (harness §8 IDOR)', () => {
   it('returns 404 (not 500) for a session owned by another user — IDOR guard', async () => {
     restorePrisma = installFakePrisma({ 'aiSearchSession.findFirst': async () => null });
 
-    const res = await GET()(
+    const res = await GET(
       mockRequest('/api/ai/search-history?id=sess-foreign', { method: 'GET' })
     );
 
@@ -77,7 +75,7 @@ describe('GET /api/ai/search-history (harness §8 IDOR)', () => {
       },
     });
 
-    const res = await DEL()(
+    const res = await DEL(
       mockRequest('/api/ai/search-history?id=sess-1', { method: 'DELETE' })
     );
 
@@ -89,7 +87,7 @@ describe('GET /api/ai/search-history (harness §8 IDOR)', () => {
   it('returns 404 when deleting a session that is not the user\'s', async () => {
     restorePrisma = installFakePrisma({ 'aiSearchSession.updateMany': async () => ({ count: 0 }) });
 
-    const res = await DEL()(
+    const res = await DEL(
       mockRequest('/api/ai/search-history?id=sess-foreign', { method: 'DELETE' })
     );
 

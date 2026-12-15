@@ -1,12 +1,10 @@
-import { describe, it, beforeEach, afterEach } from 'mocha';
-import { expect } from 'chai';
-import sinon from 'sinon';
+import { describe, it, beforeEach, afterEach, expect, type Mock } from 'vitest';
 import { mockRequest, stubAuth, stubHeaders, restoreStubs } from './helpers';
+import { GET } from '@/app/api/threads/route';
 
-const GET = () => require('@/app/api/threads/route').GET;
 
 describe('GET /api/threads', () => {
-  let stubs: sinon.SinonStub[] = [];
+  let stubs: Mock[] = [];
 
   beforeEach(() => {
     stubs.push(stubHeaders());
@@ -24,7 +22,7 @@ describe('GET /api/threads', () => {
     stubs.push(stubHeaders());
     stubs.push(...stubAuth(null));
 
-    const res = await GET()(mockRequest('/api/threads'));
+    const res = await GET(mockRequest('/api/threads'));
     const body = await res.json();
 
     expect(res.status).to.equal(401);
@@ -32,7 +30,7 @@ describe('GET /api/threads', () => {
   });
 
   it('returns 200 or 500 for authenticated user (depends on DB)', async () => {
-    const res = await GET()(mockRequest('/api/threads'));
+    const res = await GET(mockRequest('/api/threads'));
     const body = await res.json();
 
     expect(res.status).to.be.oneOf([200, 500]);

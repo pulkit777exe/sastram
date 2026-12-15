@@ -1,69 +1,79 @@
-import { describe, it, afterEach } from 'mocha';
-import { expect } from 'chai';
-import sinon from 'sinon';
+import { describe, it, afterEach, expect, vi, type Mock } from 'vitest';
+import { aiService } from '@/lib/ai';
+import { resetEnvCache } from '@/lib/config/env';
+import { moderateImageUpload } from '@/lib/services/image-moderation';
 
-const imageModerationPath = require.resolve('@/lib/services/image-moderation');
-const blobPath = require.resolve('@vercel/blob');
-const aiPath = require.resolve('@/lib/ai');
-const envPath = require.resolve('@/lib/config/env');
-const quotaPath = require.resolve('@/lib/services/daily-quota');
-const spendCapPath = require.resolve('@/lib/services/ai-spend-cap');
+// Hoisted delegator slots for the function imports of image-moderation.
+// (aiService.moderateImageContent is assigned directly on the singleton in
+// load(), matching the message-moderation-gate pattern.)
+const imageModMocks = vi.hoisted(() => ({
+  del: null as Mock | null,
+  consumeQuota: null as Mock | null,
+  consumeSpendCap: null as Mock | null,
+}));
 
-type ImageModerationModule = typeof import('@/lib/services/image-moderation');
+vi.mock('@vercel/blob', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@vercel/blob')>();
+  return {
+    ...actual,
+    del: (...args: unknown[]) => imageModMocks.del!(...args),
+  };
+});
 
-function stubModule(path: string, exports: Record<string, unknown>) {
-  require.cache[path] = {
-    id: path,
-    filename: path,
-    loaded: true,
-    exports,
-  } as NodeModule;
-}
+vi.mock('@/lib/services/daily-quota', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/services/daily-quota')>();
+  return {
+    ...actual,
+    consumeQuota: (...args: unknown[]) => imageModMocks.consumeQuota!(...args),
+  };
+});
+
+vi.mock('@/lib/services/ai-spend-cap', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/services/ai-spend-cap')>();
+  return {
+    ...actual,
+    consumeSpendCap: (...args: unknown[]) => imageModMocks.consumeSpendCap!(...args),
+  };
+});
 
 describe('image moderation', () => {
-  const originals = new Map<string, NodeModule | undefined>();
-
-  function remember(path: string) {
-    if (!originals.has(path)) originals.set(path, require.cache[path]);
-  }
+  const originalModerate = aiService.moderateImageContent;
+  const originalEnabled = process.env.CONTENT_MODERATION_ENABLED;
 
   function load(options: {
-    del: sinon.SinonStub;
-    consumeQuota: sinon.SinonStub;
-    consumeSpendCap: sinon.SinonStub;
-    moderateImageContent: sinon.SinonStub;
+    del: Mock;
+    consumeQuota: Mock;
+    consumeSpendCap: Mock;
+    moderateImageContent: Mock;
     moderationEnabled?: boolean;
-  }): ImageModerationModule {
-    remember(blobPath);
-    remember(aiPath);
-    remember(envPath);
-    remember(quotaPath);
-    remember(spendCapPath);
-    remember(imageModerationPath);
-
-    stubModule(blobPath, { del: options.del });
-    stubModule(aiPath, { aiService: { moderateImageContent: options.moderateImageContent } });
-    stubModule(envPath, { env: { CONTENT_MODERATION_ENABLED: options.moderationEnabled ?? true } });
-    stubModule(quotaPath, { consumeQuota: options.consumeQuota });
-    stubModule(spendCapPath, { consumeSpendCap: options.consumeSpendCap });
-    delete require.cache[imageModerationPath];
-    return require(imageModerationPath) as ImageModerationModule;
+  }) {
+    imageModMocks.del = options.del;
+    imageModMocks.consumeQuota = options.consumeQuota;
+    imageModMocks.consumeSpendCap = options.consumeSpendCap;
+    (aiService as unknown as { moderateImageContent: Mock }).moderateImageContent =
+      options.moderateImageContent;
+    process.env.CONTENT_MODERATION_ENABLED = (options.moderationEnabled ?? true) ? 'true' : 'false';
+    resetEnvCache();
+    return { moderateImageUpload };
   }
 
   afterEach(() => {
-    for (const [path, original] of originals) {
-      if (original) require.cache[path] = original;
-      else delete require.cache[path];
-    }
-    originals.clear();
-    sinon.restore();
+    (aiService as unknown as { moderateImageContent: typeof originalModerate }).moderateImageContent =
+      originalModerate;
+    if (originalEnabled === undefined) delete process.env.CONTENT_MODERATION_ENABLED;
+    else process.env.CONTENT_MODERATION_ENABLED = originalEnabled;
+    resetEnvCache();
+    imageModMocks.del = null;
+    imageModMocks.consumeQuota = null;
+    imageModMocks.consumeSpendCap = null;
+    vi.restoreAllMocks();
   });
 
   it('fails closed and deletes the blob when classification is UNKNOWN', async () => {
-    const del = sinon.stub().resolves();
-    const consumeQuota = sinon.stub().resolves({ allowed: true, remaining: 19 });
-    const consumeSpendCap = sinon.stub().resolves({ allowed: true, remaining: 1 });
-    const moderateImageContent = sinon.stub().resolves({
+    const del = vi.fn().mockResolvedValue(undefined);
+    const consumeQuota = vi.fn().mockResolvedValue({ allowed: true, remaining: 19 });
+    const consumeSpendCap = vi.fn().mockResolvedValue({ allowed: true, remaining: 1 });
+    const moderateImageContent = vi.fn().mockResolvedValue({
       classification: 'UNKNOWN',
       confidence: 0,
       reason: 'provider uncertainty',
@@ -81,15 +91,17 @@ describe('image moderation', () => {
 
     expect(result.allowed).to.equal(false);
     expect(result.reason).to.contain('Image rejected');
-    expect(del.calledOnceWith(url)).to.equal(true);
-    expect(consumeQuota.calledOnceWith('image', { userId: 'user-1' })).to.equal(true);
+    expect(del).toHaveBeenCalledOnce();
+    expect(del).toHaveBeenCalledWith(url);
+    expect(consumeQuota).toHaveBeenCalledOnce();
+    expect(consumeQuota).toHaveBeenCalledWith('image', { userId: 'user-1' });
   });
 
   it('does not call the provider or consume quota when moderation is disabled', async () => {
-    const del = sinon.stub().resolves();
-    const consumeQuota = sinon.stub();
-    const consumeSpendCap = sinon.stub();
-    const moderateImageContent = sinon.stub();
+    const del = vi.fn().mockResolvedValue(undefined);
+    const consumeQuota = vi.fn();
+    const consumeSpendCap = vi.fn();
+    const moderateImageContent = vi.fn();
 
     const { moderateImageUpload } = load({
       del,
@@ -102,8 +114,8 @@ describe('image moderation', () => {
     const result = await moderateImageUpload('https://blob.example/safe.png', 'IMAGE', 'user-1');
 
     expect(result).to.deep.equal({ allowed: true });
-    expect(consumeQuota.called).to.equal(false);
-    expect(moderateImageContent.called).to.equal(false);
-    expect(del.called).to.equal(false);
+    expect(consumeQuota).not.toHaveBeenCalled();
+    expect(moderateImageContent).not.toHaveBeenCalled();
+    expect(del).not.toHaveBeenCalled();
   });
 });

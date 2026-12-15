@@ -1,5 +1,5 @@
 # syntax=docker/dockerfile:1.7
-FROM oven/bun:1.4-alpine AS deps
+FROM oven/bun:1.4.3-alpine AS deps
 WORKDIR /app
 COPY package.json bun.lock ./
 COPY prisma ./prisma
@@ -7,7 +7,7 @@ COPY prisma ./prisma
 # builder runs `prisma generate` explicitly with build-time env.
 RUN bun install --frozen-lockfile --ignore-scripts
 
-FROM node:22-alpine AS builder
+FROM node:22.24.0-alpine AS builder
 WORKDIR /app
 
 # `next build` imports prisma.config.ts and validates the server env while
@@ -59,7 +59,7 @@ COPY lib/utils/sql-statements.ts ./lib/utils/sql-statements.ts
 # same release step so a fresh self-hosted database gets the GIN indexes.
 CMD ["sh", "-c", "./node_modules/.bin/prisma migrate deploy && ./node_modules/.bin/tsx scripts/apply-extensions.ts"]
 
-FROM node:22-alpine AS runner
+FROM node:22.24.0-alpine AS runner
 WORKDIR /app
 ENV NODE_ENV=production
 

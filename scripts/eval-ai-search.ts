@@ -60,7 +60,7 @@ async function main() {
       avgCostUsd: null,
       durationMs: Date.now() - started,
       howToRunOnDemand: 'bunx tsx scripts/eval-ai-search.ts (offline) | bunx tsx scripts/eval-ai-search.ts --live --limit 10 --out eval.json (requires env/keys/wiring)',
-      nightlyCIGate: 'Run deterministic gate in CI: bunx tsx scripts/eval-ai-search.ts (exits non-zero on schema/golden regression).',
+      onDemandGate: 'On-demand only — no scheduled/nightly CI gate runs this. Run manually: bunx tsx scripts/eval-ai-search.ts (exits non-zero on schema/golden regression).',
     };
     const report = { summary, results };
     console.log(JSON.stringify(report, null, 2));

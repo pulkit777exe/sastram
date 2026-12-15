@@ -1,5 +1,4 @@
-import { describe, it, afterEach } from 'mocha';
-import { expect } from 'chai';
+import { describe, it, afterEach, expect } from 'vitest';
 import { installFakePrisma } from '../support/fake-prisma';
 import { prisma } from '@/lib/infrastructure/prisma';
 import { createThread } from '@/modules/threads/write';

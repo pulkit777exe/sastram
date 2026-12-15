@@ -1,5 +1,4 @@
-import { describe, it, afterEach } from 'mocha';
-import { expect } from 'chai';
+import { describe, it, afterEach, expect } from 'vitest';
 import { validateEnv } from '@/lib/config/env';
 
 const original = process.env.CONTENT_MODERATION_ENABLED;

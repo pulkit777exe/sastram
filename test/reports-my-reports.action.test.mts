@@ -1,21 +1,18 @@
-import { describe, it, beforeEach, afterEach } from 'mocha';
-import { expect } from 'chai';
-import sinon from 'sinon';
-import { stubAuth } from '@/test/api/helpers';
+import { describe, it, beforeEach, afterEach, expect, type Mock } from 'vitest';
+import { stubAuth, stubHeaders, restoreStubs } from '@/test/api/helpers';
 import { installFakePrisma } from '@/test/support/fake-prisma';
 
-const nextHeaders = require('next/headers');
-const loadGetMyReports = () => require('@/modules/reports/actions').getMyReports;
+import { getMyReports } from '@/modules/reports/actions';
 
 describe('Reports action: getMyReports', () => {
-  let sessionStubs: sinon.SinonStub[];
-  let headersStub: sinon.SinonStub;
+  let sessionStubs: Mock[];
+  let headersStub: Mock;
   let restorePrisma: () => void;
   let capturedArgs: any;
 
   beforeEach(() => {
     sessionStubs = stubAuth();
-    headersStub = sinon.stub(nextHeaders, 'headers').resolves(new Headers());
+    headersStub = stubHeaders();
     capturedArgs = null;
     restorePrisma = installFakePrisma({
       'report.findMany': async (args: any) => {
@@ -42,14 +39,13 @@ describe('Reports action: getMyReports', () => {
   });
 
   afterEach(() => {
-    sessionStubs.forEach((s) => s.restore());
-    headersStub.restore();
+    restoreStubs(...sessionStubs);
+    headersStub.mockRestore();
     restorePrisma();
-    delete require.cache[require.resolve('@/modules/reports/actions')];
   });
 
   it('returns reporter-safe summaries with pagination and redaction', async () => {
-    const result = await loadGetMyReports()({ limit: 10, offset: 5 });
+    const result = await getMyReports({ limit: 10, offset: 5 });
     expect(result.error).to.equal(null);
     expect(capturedArgs.where).to.deep.equal({ reporterId: 'test-user-id' });
     expect(capturedArgs.take).to.equal(10);
@@ -57,7 +53,7 @@ describe('Reports action: getMyReports', () => {
     expect(capturedArgs.select.resolution).to.equal(undefined);
     expect(capturedArgs.select.resolvedBy).to.equal(undefined);
 
-    const item = result.data[0];
+    const item = result.data![0];
     expect(item).to.include({ id: 'r1', category: 'SPAM', status: 'PENDING' });
     expect(item.target.thread.slug).to.equal('thread-slug');
     expect(item.target.message.excerpt.length).to.equal(160);

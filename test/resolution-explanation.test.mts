@@ -1,5 +1,4 @@
-import { describe, it } from 'mocha';
-import { expect } from 'chai';
+import { describe, it, expect } from 'vitest';
 import { explainResolution, summarizeClaimSignal } from '@/lib/utils/resolution-explanation';
 
 const NOW = new Date('2026-11-15T00:00:00.000Z');

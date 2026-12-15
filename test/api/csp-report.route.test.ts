@@ -1,14 +1,25 @@
-import { describe, it, beforeEach, afterEach } from 'mocha';
-import { expect } from 'chai';
-import sinon from 'sinon';
+import { describe, it, beforeEach, afterEach, expect, vi, type Mock } from 'vitest';
 import { NextRequest } from 'next/server';
 import { mockRequest, stubLogger, restoreStubs } from './helpers';
 
-const rateLimitPath = require.resolve('@/lib/services/rate-limit');
+const rateLimitState = vi.hoisted(() => ({
+  impl: (() => Promise.resolve({ success: true, remaining: 10, reset: 0 })) as (
+    ...args: unknown[]
+  ) => Promise<unknown>,
+}));
+
+vi.mock('@/lib/services/rate-limit', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/services/rate-limit')>();
+  return {
+    ...actual,
+    rateLimit: (...args: unknown[]) => rateLimitState.impl(...args),
+  };
+});
+
+import { POST } from '@/app/api/csp-report/route';
 
 function loadRoute() {
-  delete require.cache[require.resolve('@/app/api/csp-report/route')];
-  return require('@/app/api/csp-report/route') as typeof import('@/app/api/csp-report/route');
+  return { POST };
 }
 
 function cspRequest(body: unknown, headers: Record<string, string> = {}) {
@@ -20,30 +31,27 @@ function cspRequest(body: unknown, headers: Record<string, string> = {}) {
 }
 
 describe('POST /api/csp-report', () => {
-  let stubs: sinon.SinonStub[] = [];
+  let stubs: Mock[] = [];
   let loggerStubs: ReturnType<typeof stubLogger>;
-  let originalRateLimitModule: NodeJS.Module | undefined;
-  let rateLimitStub: sinon.SinonStub;
+  let rateLimitStub: Mock;
   let originalNodeEnv: string | undefined;
 
   beforeEach(() => {
     originalNodeEnv = process.env.NODE_ENV;
     (process.env as Record<string, string | undefined>).NODE_ENV = 'test';
     loggerStubs = stubLogger();
-    rateLimitStub = sinon.stub().resolves({ success: true, remaining: 10, reset: 0 });
-    if (!require.cache[rateLimitPath]) require(rateLimitPath);
-    originalRateLimitModule = require.cache[rateLimitPath];
-    const originalExports = originalRateLimitModule!.exports;
-    require.cache[rateLimitPath] = {
-      ...originalRateLimitModule!,
-      exports: { ...originalExports, rateLimit: rateLimitStub },
-    } as NodeJS.Module;
+    rateLimitStub = vi.fn().mockResolvedValue({ success: true, remaining: 10, reset: 0 });
+    rateLimitState.impl = rateLimitStub as unknown as typeof rateLimitState.impl;
   });
 
   afterEach(() => {
-    if (originalRateLimitModule) require.cache[rateLimitPath] = originalRateLimitModule;
-    else delete require.cache[rateLimitPath];
-    sinon.restore();
+    // Explicitly unwrap logger stubs: vi.restoreAllMocks() only restores stubs
+    // tracked by this file's sinon instance, which can differ from the
+    // instance helpers.ts stubbed through (dual ESM/CJS loading).
+    for (const stub of [loggerStubs.error, loggerStubs.warn, loggerStubs.info, loggerStubs.debug]) {
+      try { stub.mockRestore(); } catch {}
+    }
+    vi.restoreAllMocks();
     restoreStubs(...stubs);
     stubs = [];
     (process.env as Record<string, string | undefined>).NODE_ENV = originalNodeEnv;
@@ -64,14 +72,17 @@ describe('POST /api/csp-report', () => {
     const res = await POST(req);
 
     expect(res.status).to.equal(204);
-    const logStub = loggerStubs.info.called ? loggerStubs.info : loggerStubs.warn;
-    if (logStub.called) {
-      sinon.assert.calledOnce(logStub);
-      sinon.assert.calledWithMatch(logStub, '[csp-report] violation', {
-        blockedUri: 'https://evil.example/script.js',
-        violatedDirective: 'script-src-elem',
-        disposition: 'report',
-      });
+    const logStub = loggerStubs.info.mock.calls.length > 0 ? loggerStubs.info : loggerStubs.warn;
+    if (logStub.mock.calls.length > 0) {
+      expect(logStub).toHaveBeenCalledOnce();
+      expect(logStub).toHaveBeenCalledWith(
+        expect.stringContaining('[csp-report] violation'),
+        expect.objectContaining({
+          blockedUri: 'https://evil.example/script.js',
+          violatedDirective: 'script-src-elem',
+          disposition: 'report',
+        })
+      );
     }
   });
 
@@ -86,8 +97,8 @@ describe('POST /api/csp-report', () => {
     const res = await POST(req);
 
     expect(res.status).to.equal(204);
-    sinon.assert.notCalled(loggerStubs.info);
-    sinon.assert.notCalled(loggerStubs.warn);
+    expect(loggerStubs.info).not.toHaveBeenCalled();
+    expect(loggerStubs.warn).not.toHaveBeenCalled();
   });
 
   it('returns 204 when content-length exceeds the limit', async () => {
@@ -100,8 +111,8 @@ describe('POST /api/csp-report', () => {
     const res = await POST(req);
 
     expect(res.status).to.equal(204);
-    sinon.assert.notCalled(loggerStubs.info);
-    sinon.assert.notCalled(loggerStubs.warn);
+    expect(loggerStubs.info).not.toHaveBeenCalled();
+    expect(loggerStubs.warn).not.toHaveBeenCalled();
   });
 
   it('returns 204 when actual body exceeds the byte limit even without content-length', async () => {
@@ -116,20 +127,20 @@ describe('POST /api/csp-report', () => {
     const res = await POST(req);
 
     expect(res.status).to.equal(204);
-    sinon.assert.notCalled(loggerStubs.info);
-    sinon.assert.notCalled(loggerStubs.warn);
+    expect(loggerStubs.info).not.toHaveBeenCalled();
+    expect(loggerStubs.warn).not.toHaveBeenCalled();
   });
 
   it('returns 204 and skips logging when rate limited', async () => {
-    rateLimitStub.resolves({ success: false, remaining: 0, reset: 60 });
+    rateLimitStub.mockResolvedValue({ success: false, remaining: 0, reset: 60 });
     const { POST } = loadRoute();
     const req = cspRequest({ 'csp-report': { 'blocked-uri': 'https://evil.example' } });
 
     const res = await POST(req);
 
     expect(res.status).to.equal(204);
-    sinon.assert.notCalled(loggerStubs.info);
-    sinon.assert.notCalled(loggerStubs.warn);
+    expect(loggerStubs.info).not.toHaveBeenCalled();
+    expect(loggerStubs.warn).not.toHaveBeenCalled();
   });
 
   it('returns 204 for unsupported content types', async () => {
@@ -143,7 +154,7 @@ describe('POST /api/csp-report', () => {
     const res = await POST(req);
 
     expect(res.status).to.equal(204);
-    sinon.assert.notCalled(loggerStubs.info);
-    sinon.assert.notCalled(loggerStubs.warn);
+    expect(loggerStubs.info).not.toHaveBeenCalled();
+    expect(loggerStubs.warn).not.toHaveBeenCalled();
   });
 });

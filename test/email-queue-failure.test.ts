@@ -1,41 +1,17 @@
-import { describe, it, beforeEach, afterEach } from 'mocha';
-import { expect } from 'chai';
+import { describe, it, afterEach, expect } from 'vitest';
+import { sendEmail } from '@/lib/services/email';
+import { resetEnqueueJobStub, stubEnqueueJob } from '@/test/support/mock-queue-state';
 
-const queueModulePath = require.resolve('@/lib/services/queue');
-const emailModulePath = require.resolve('@/lib/services/email');
-
-type EmailModule = typeof import('@/lib/services/email');
-type QueueModule = typeof import('@/lib/services/queue');
-
-function stubModule(path: string, exports: Record<string, unknown>) {
-  require.cache[path] = {
-    id: path,
-    filename: path,
-    loaded: true,
-    exports,
-  } as NodeModule;
-}
+type EnqueueJobFn = (jobType: string, payload: unknown) => Promise<{ status: string; ok: boolean }>;
 
 describe('sendEmail queue failures', () => {
-  let originalQueueModule: NodeModule | undefined;
-
-  beforeEach(() => {
-    originalQueueModule = require.cache[queueModulePath];
-  });
-
   afterEach(() => {
-    if (originalQueueModule) {
-      require.cache[queueModulePath] = originalQueueModule;
-    } else {
-      delete require.cache[queueModulePath];
-    }
-    delete require.cache[emailModulePath];
+    resetEnqueueJobStub();
   });
 
-  function loadEmail(enqueueJob: QueueModule['enqueueJob']): EmailModule {
-    stubModule(queueModulePath, { enqueueJob });
-    delete require.cache[emailModulePath];
-    return require(emailModulePath) as EmailModule;
+  function loadEmail(enqueueJob: EnqueueJobFn) {
+    stubEnqueueJob(enqueueJob as never);
+    return { sendEmail };
   }
 
   it('throws when the email job was not queued or executed', async () => {

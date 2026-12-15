@@ -1,14 +1,15 @@
-import { describe, it, beforeEach, afterEach } from 'mocha';
-import { expect } from 'chai';
-import sinon from 'sinon';
+import { describe, it, beforeEach, afterEach, expect, type Mock } from 'vitest';
 import { mockRequest, stubAuth, stubHeaders, restoreStubs } from '../helpers';
 import { resetRateLimiters } from '@/lib/services/rate-limit';
 import { installFakePrisma } from '@/test/support/fake-prisma';
+import { POST } from '@/app/api/ai/thread-dna/route';
+import * as guardRoute from '@/lib/middleware/ai-guard-route';
+const guardRouteLoose = guardRoute as unknown as { setGuardDepsForTests: (deps: unknown) => void };
+import { requireReadOrThrow, requireWriteOrThrow } from '@/lib/thread-access';
 
-const POST = () => require('@/app/api/ai/thread-dna/route').POST;
 
 describe('POST /api/ai/thread-dna', () => {
-  let stubs: sinon.SinonStub[] = [];
+  let stubs: Mock[] = [];
 
   beforeEach(() => {
     resetRateLimiters();
@@ -27,7 +28,7 @@ describe('POST /api/ai/thread-dna', () => {
     stubs.push(stubHeaders());
     stubs.push(...stubAuth(null));
 
-    const res = await POST()(mockRequest('/api/ai/thread-dna', {
+    const res = await POST(mockRequest('/api/ai/thread-dna', {
       method: 'POST',
       body: { threadId: 'cklxy00000000000000000000' },
     }));
@@ -51,9 +52,7 @@ describe('POST /api/ai/thread-dna', () => {
       'user.findUnique': async () => ({ email: 'test@example.com' }),
       'userBan.findFirst': async () => null,
     });
-    const guardRoute = require('@/lib/middleware/ai-guard-route');
-    const { requireReadOrThrow, requireWriteOrThrow } = require('@/lib/thread-access');
-    guardRoute.setGuardDepsForTests({
+    guardRouteLoose.setGuardDepsForTests({
       checkGuards: async () => ({ ok: true }),
       checkAccess: (tid: string, sess: { user: { id: string; role: never } }, access: 'read' | 'write') =>
         access === 'write'
@@ -62,7 +61,7 @@ describe('POST /api/ai/thread-dna', () => {
     });
 
     try {
-      const res = await POST()(mockRequest('/api/ai/thread-dna', {
+      const res = await POST(mockRequest('/api/ai/thread-dna', {
         method: 'POST',
         body: { threadId: 'cklxy00000000000000000000' },
       }));

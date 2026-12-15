@@ -1,5 +1,5 @@
-import { describe, it, afterEach } from 'mocha';
-import { expect } from 'chai';
+// @vitest-environment jsdom
+import { describe, it, afterEach, expect } from 'vitest';
 import { fireEvent, render, screen, cleanup } from '@testing-library/react';
 import React from 'react';
 import { MessageReactions } from '@/components/thread/message-reactions';

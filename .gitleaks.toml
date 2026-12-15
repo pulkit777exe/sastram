@@ -1,6 +1,9 @@
+[extend]
+  useDefault = true
+
 [allowlist]
   description = "Allowlisted files: templates and test fixtures only, never a real .env"
-  paths = ['''\.env\.sample$''', '''\.env\.test$''']
+  paths = ['''\.env\.sample$''', '''\.env\.example$''', '''\.env\.test$''']
   # Obviously-fake Gemini fixtures can exceed the rule's length threshold
   # (real keys are random); allowlist the fixture fragments, not the pattern.
   # `.env.example` documents variables with inline `#` comments; the default
@@ -78,3 +81,15 @@
   description = "Tavily search API key"
   regex = '''tvly-dev-[a-zA-Z0-9_-]{20,}'''
   tags = ["secret"]
+
+[[rules]]
+  id = "resend-api-key"
+  description = "Resend API key"
+  regex = '''re_[A-Za-z0-9_-]{20,}'''
+  tags = ["secret", "email"]
+
+[[rules]]
+  id = "openai-api-key"
+  description = "OpenAI API key"
+  regex = '''sk-(proj-)?[A-Za-z0-9_-]{20,}'''
+  tags = ["secret", "ai"]

@@ -1,16 +1,6 @@
-import { describe, it, afterEach } from 'mocha';
-import { expect } from 'chai';
-import sinon from 'sinon';
+import { describe, it, afterEach, expect, vi, type Mock } from 'vitest';
 import type { NextRequest } from 'next/server';
 import { mockRequest } from '../helpers';
-
-const routeModulePath = require.resolve('@/app/api/cron/cleanup-blobs/route');
-const prismaModulePath = require.resolve('@/lib/infrastructure/prisma');
-const blobModulePath = require.resolve('@vercel/blob');
-const cronAuthModulePath = require.resolve('@/lib/middleware/cron-auth');
-const loggerModulePath = require.resolve('@/lib/infrastructure/logger');
-
-type RouteModule = { GET: (req: NextRequest) => Promise<Response> };
 
 interface AttachmentRow {
   id: string;
@@ -18,43 +8,57 @@ interface AttachmentRow {
   messageId: string;
 }
 
-function stubModule(path: string, exports: Record<string, unknown>) {
-  require.cache[path] = {
-    id: path,
-    filename: path,
-    loaded: true,
-    exports,
-  } as NodeModule;
-}
+// Hoisted delegator slots: vi.mock factories read these on every call, so
+// loadRoute() can swap per-test fakes without reloading the route module.
+const blobMocks = vi.hoisted(() => ({
+  findMany: null as Mock | null,
+  deleteMany: null as Mock | null,
+  del: null as Mock | null,
+}));
+
+vi.mock('@/lib/infrastructure/prisma', () => ({
+  prisma: {
+    attachment: {
+      findMany: (...args: unknown[]) => blobMocks.findMany!(...args),
+      deleteMany: (...args: unknown[]) => blobMocks.deleteMany!(...args),
+    },
+  },
+}));
+
+vi.mock('@vercel/blob', () => ({
+  del: (...args: unknown[]) => blobMocks.del!(...args),
+}));
+
+vi.mock('@/lib/middleware/cron-auth', () => ({
+  verifyCronAuth: () => null,
+}));
+
+vi.mock('@/lib/infrastructure/logger', () => ({
+  logger: { info: () => undefined, warn: () => undefined, error: () => undefined, debug: () => undefined },
+}));
+
+import { GET } from '@/app/api/cron/cleanup-blobs/route';
 
 function loadRoute(options: {
   attachments?: AttachmentRow[];
-  findMany?: sinon.SinonStub;
-  del: sinon.SinonStub;
-}): { GET: (req: NextRequest) => Promise<Response>; findMany: sinon.SinonStub; deleteMany: sinon.SinonStub } {
+  findMany?: Mock;
+  del: Mock;
+}): { GET: (req: NextRequest) => Promise<Response>; findMany: Mock; deleteMany: Mock } {
   const attachments = options.attachments ?? [];
-  const findMany = options.findMany ?? sinon.stub().resolves(attachments);
-  const deleteMany = sinon.stub().resolves({ count: attachments.length });
+  const findMany = options.findMany ?? vi.fn().mockResolvedValue(attachments);
+  const deleteMany = vi.fn().mockResolvedValue({ count: attachments.length });
 
-  stubModule(prismaModulePath, { prisma: { attachment: { findMany, deleteMany } } });
-  stubModule(blobModulePath, { del: options.del });
-  stubModule(cronAuthModulePath, { verifyCronAuth: () => null });
-  stubModule(loggerModulePath, {
-    logger: { info: () => undefined, warn: () => undefined, error: () => undefined, debug: () => undefined },
-  });
-
-  delete require.cache[routeModulePath];
-  const route = require(routeModulePath) as RouteModule;
-  return { GET: route.GET, findMany, deleteMany };
+  blobMocks.findMany = findMany;
+  blobMocks.deleteMany = deleteMany;
+  blobMocks.del = options.del;
+  return { GET, findMany, deleteMany };
 }
 
 describe('GET /api/cron/cleanup-blobs', () => {
   afterEach(() => {
-    delete require.cache[routeModulePath];
-    delete require.cache[prismaModulePath];
-    delete require.cache[blobModulePath];
-    delete require.cache[cronAuthModulePath];
-    delete require.cache[loggerModulePath];
+    blobMocks.findMany = null;
+    blobMocks.deleteMany = null;
+    blobMocks.del = null;
   });
 
   it('deletes only the rows whose blob removal succeeded', async () => {
@@ -62,9 +66,10 @@ describe('GET /api/cron/cleanup-blobs', () => {
       { id: 'att-fail', url: 'https://blob.example/fail.png', messageId: 'msg-1' },
       { id: 'att-ok', url: 'https://blob.example/ok.png', messageId: 'msg-1' },
     ];
-    const del = sinon.stub();
-    del.withArgs(rows[0].url).rejects(new Error('blob store unavailable'));
-    del.withArgs(rows[1].url).resolves(undefined);
+    const del = vi.fn().mockImplementation(async (url: string) => {
+      if (url === rows[0].url) throw new Error('blob store unavailable');
+      return undefined;
+    });
 
     const { GET, findMany, deleteMany } = loadRoute({ attachments: rows, del });
     const res = await GET(mockRequest('/api/cron/cleanup-blobs'));
@@ -72,15 +77,15 @@ describe('GET /api/cron/cleanup-blobs', () => {
 
     expect(res.status).to.equal(500);
     expect(body.error?.code).to.equal('INTERNAL_ERROR');
-    sinon.assert.calledOnce(deleteMany);
-    sinon.assert.calledWith(deleteMany, { where: { id: { in: ['att-ok'] } } });
-    sinon.assert.calledOnce(findMany);
-    sinon.assert.calledTwice(del);
+    expect(deleteMany).toHaveBeenCalledOnce();
+    expect(deleteMany).toHaveBeenCalledWith({ where: { id: { in: ['att-ok'] } } });
+    expect(findMany).toHaveBeenCalledOnce();
+    expect(del).toHaveBeenCalledTimes(2);
   });
 
   it('keeps every record and returns non-200 when all blob removals fail', async () => {
     const rows: AttachmentRow[] = [{ id: 'att-1', url: 'https://blob.example/1.png', messageId: 'msg-1' }];
-    const del = sinon.stub().rejects(new Error('blob store unavailable'));
+    const del = vi.fn().mockRejectedValue(new Error('blob store unavailable'));
 
     const { GET, deleteMany } = loadRoute({ attachments: rows, del });
     const res = await GET(mockRequest('/api/cron/cleanup-blobs'));
@@ -88,7 +93,7 @@ describe('GET /api/cron/cleanup-blobs', () => {
 
     expect(res.status).to.equal(500);
     expect(body.error?.code).to.equal('INTERNAL_ERROR');
-    sinon.assert.notCalled(deleteMany);
+    expect(deleteMany).not.toHaveBeenCalled();
   });
 
   it('removes records and returns 200 when every blob removal succeeds', async () => {
@@ -96,7 +101,7 @@ describe('GET /api/cron/cleanup-blobs', () => {
       { id: 'att-1', url: 'https://blob.example/1.png', messageId: 'msg-1' },
       { id: 'att-2', url: 'https://blob.example/2.png', messageId: 'msg-1' },
     ];
-    const del = sinon.stub().resolves(undefined);
+    const del = vi.fn().mockResolvedValue(undefined);
 
     const { GET, deleteMany } = loadRoute({ attachments: rows, del });
     const res = await GET(mockRequest('/api/cron/cleanup-blobs'));
@@ -105,12 +110,12 @@ describe('GET /api/cron/cleanup-blobs', () => {
     expect(res.status).to.equal(200);
     expect(body.success).to.equal(true);
     expect(body.data).to.deep.equal({ deleted: 2, blobsRemoved: 2 });
-    sinon.assert.calledWith(deleteMany, { where: { id: { in: ['att-1', 'att-2'] } } });
+    expect(deleteMany).toHaveBeenCalledWith({ where: { id: { in: ['att-1', 'att-2'] } } });
   });
 
   it('returns non-200 when the attachment query itself fails', async () => {
-    const del = sinon.stub();
-    const findMany = sinon.stub().rejects(new Error('db down'));
+    const del = vi.fn();
+    const findMany = vi.fn().mockRejectedValue(new Error('db down'));
 
     const { GET } = loadRoute({ del, findMany });
     const res = await GET(mockRequest('/api/cron/cleanup-blobs'));
@@ -118,6 +123,6 @@ describe('GET /api/cron/cleanup-blobs', () => {
 
     expect(res.status).to.equal(500);
     expect(body.error?.code).to.equal('INTERNAL_ERROR');
-    sinon.assert.notCalled(del);
+    expect(del).not.toHaveBeenCalled();
   });
 });

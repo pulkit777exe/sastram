@@ -1,38 +1,30 @@
-import { describe, it, beforeEach, afterEach } from 'mocha';
-import { expect } from 'chai';
-import sinon from 'sinon';
+import { describe, it, beforeEach, afterEach, expect, vi, type Mock } from 'vitest';
 import { mockRequest, stubAuth, stubHeaders, restoreStubs } from '../helpers';
 import { resetRateLimiters } from '@/lib/services/rate-limit';
 import { installFakePrisma } from '@/test/support/fake-prisma';
+import { POST } from '@/app/api/ai/deep-research/route';
+import * as guardRouteModule from '@/lib/middleware/ai-guard-route';
+import { stubEnqueueJob, resetEnqueueJobStub } from '@/test/support/mock-queue-state';
+
 import { AiCallPath } from '@/lib/services/ai-cost-classification';
 import { AIJobType } from '@/lib/queue/config';
 
-const POST = () => require('@/app/api/ai/deep-research/route').POST;
 
-const queueModulePath = require.resolve('@/lib/services/queue');
 
-function installGuardDeps(checkGuards: sinon.SinonStub) {
-  const guardRoute = require('@/lib/middleware/ai-guard-route');
-  guardRoute.setGuardDepsForTests({
+function installGuardDeps(checkGuards: Mock) {
+  guardRouteModule.setGuardDepsForTests({
     checkGuards,
     checkAccess: async (threadId: string) => ({ threadId, createdBy: null, visibility: 'PUBLIC' }),
   });
-  return guardRoute;
+  return guardRouteModule;
 }
 
 function installEnqueueJobStub() {
-  const enqueueJob = sinon.stub().resolves({ status: 'published', ok: true });
-  require.cache[queueModulePath] = {
-    id: queueModulePath,
-    filename: queueModulePath,
-    loaded: true,
-    exports: { enqueueJob },
-  } as NodeModule;
-  return enqueueJob;
+  return stubEnqueueJob();
 }
 
 describe('POST /api/ai/deep-research', () => {
-  let stubs: sinon.SinonStub[] = [];
+  let stubs: Mock[] = [];
 
   beforeEach(() => {
     resetRateLimiters();
@@ -43,7 +35,7 @@ describe('POST /api/ai/deep-research', () => {
   afterEach(() => {
     restoreStubs(...stubs);
     stubs = [];
-    delete require.cache[queueModulePath];
+    resetEnqueueJobStub();
   });
 
   it('returns 401 when unauthenticated', async () => {
@@ -52,7 +44,7 @@ describe('POST /api/ai/deep-research', () => {
     stubs.push(stubHeaders());
     stubs.push(...stubAuth(null));
 
-    const res = await POST()(mockRequest('/api/ai/deep-research', {
+    const res = await POST(mockRequest('/api/ai/deep-research', {
       method: 'POST',
       body: { query: 'valid query' },
     }));
@@ -63,11 +55,11 @@ describe('POST /api/ai/deep-research', () => {
   });
 
   it('rejects an invalid body without consuming quota/spend', async () => {
-    const checkGuards = sinon.stub().resolves({ ok: true });
+    const checkGuards = vi.fn().mockResolvedValue({ ok: true });
     const guardRoute = installGuardDeps(checkGuards);
 
     try {
-      const res = await POST()(mockRequest('/api/ai/deep-research', {
+      const res = await POST(mockRequest('/api/ai/deep-research', {
         method: 'POST',
         body: { query: 'x' },
       }));
@@ -75,7 +67,7 @@ describe('POST /api/ai/deep-research', () => {
 
       expect(res.status).to.equal(400);
       expect(body.error?.code).to.equal('VALIDATION_ERROR');
-      sinon.assert.notCalled(checkGuards);
+      expect(checkGuards).not.toHaveBeenCalled();
     } finally {
       guardRoute.setGuardDepsForTests(null);
     }
@@ -85,12 +77,12 @@ describe('POST /api/ai/deep-research', () => {
     const restorePrisma = installFakePrisma({
       'user.findUnique': async () => null,
     });
-    const checkGuards = sinon.stub().resolves({ ok: true });
+    const checkGuards = vi.fn().mockResolvedValue({ ok: true });
     const guardRoute = installGuardDeps(checkGuards);
     const enqueueJob = installEnqueueJobStub();
 
     try {
-      const res = await POST()(mockRequest('/api/ai/deep-research', {
+      const res = await POST(mockRequest('/api/ai/deep-research', {
         method: 'POST',
         body: { query: 'valid research question' },
       }));
@@ -98,10 +90,10 @@ describe('POST /api/ai/deep-research', () => {
 
       expect(res.status).to.equal(200);
       expect(body.success).to.equal(true);
-      sinon.assert.calledOnce(checkGuards);
-      expect(checkGuards.firstCall.args[0]).to.equal(AiCallPath.DEEP_RESEARCH);
-      sinon.assert.calledOnce(enqueueJob);
-      const [jobType, payload] = enqueueJob.firstCall.args;
+      expect(checkGuards).toHaveBeenCalledOnce();
+      expect(checkGuards.mock.calls[0][0]).to.equal(AiCallPath.DEEP_RESEARCH);
+      expect(enqueueJob).toHaveBeenCalledOnce();
+      const [jobType, payload] = enqueueJob.mock.calls[0];
       expect(jobType).to.equal(AIJobType.GENERATE_DEEP_RESEARCH);
       expect(payload.query).to.equal('valid research question');
       expect(payload.userId).to.equal('test-user-id');

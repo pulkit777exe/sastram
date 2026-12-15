@@ -11,9 +11,11 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 # Sastram Agent Guide
 
 ## What this repo is
+
 Sastram is a community-verified AI answer engine (Next.js 16, React 19, TypeScript, Bun, Prisma + Postgres/pgvector, Better Auth, Upstash Redis/QStash, Sentry).
 
 ## Read first (canonical)
+
 - `README.md` — setup and quick commands
 - `ROADMAP.md` — shipped/next/gated work
 - `shared/ARCHITECTURE.md` — architecture, data model, routes, jobs
@@ -24,6 +26,7 @@ Sastram is a community-verified AI answer engine (Next.js 16, React 19, TypeScri
 - `docs/DEPLOYMENT.md` — release/probes/crons/rollback
 
 ## Working rules
+
 - Use Bun (`bun`/`bun run ...`), not npm/yarn/pnpm.
 - Prefer small, reviewable changes; keep docs truthful when behavior changes.
 - Do not claim security/legal/compliance guarantees. No fake evidence.
@@ -31,10 +34,12 @@ Sastram is a community-verified AI answer engine (Next.js 16, React 19, TypeScri
 - Investigate unfamiliar files before deleting/overwriting; do not revert user work.
 
 ## Verification gates
+
 Run the smallest relevant gate first, then broader gates before claiming done:
+
 - `bun typecheck`
 - `bun run lint`
-- `bun run test` (Mocha suite; use `bun run test`, not `bun test`)
+- `bun run test` (Vitest suite; use `bun run test`, not `bun test`)
 - `bun run build`
 - `bun run audit:gate` (when relevant)
 - `bun run check:docs` (canonical harness docs present/not ignored)
@@ -44,6 +49,7 @@ Run the smallest relevant gate first, then broader gates before claiming done:
 Local convenience only (not CI-equivalent): `bun run verify:fast` (check:docs+typecheck+lint) and `bun run verify` (check:docs+typecheck+lint+build+test). They skip secrets scan, audit, DB deploy+extensions, prod-readiness, Docker boot smoke, and e2e, and assume local env/prereqs where applicable. CI is the source of truth.
 
 ## Database / migrations (safety critical)
+
 - No schema/migration changes for feature work unless necessary.
 - Migrations must be forward-only and idempotent.
 - Never edit applied migrations.
@@ -51,15 +57,17 @@ Local convenience only (not CI-equivalent): `bun run verify:fast` (check:docs+ty
 - Check `docs/MIGRATION-RUNBOOK.md` before applying.
 
 ## Code map (high level)
+
 - `app/` — Next.js routes (public/protected/api)
 - `components/` — UI components
 - `modules/` — domain modules/actions/services
 - `lib/` — shared services/config/utils
 - `prisma/` — schema, migrations, seed
-- `test/` — Mocha tests; `test/e2e/` — Playwright
+- `test/` — Vitest tests (`vitest.config.mts`); `test/e2e/` — Playwright
 - `scripts/` — operational/dev scripts
 
 ## Change discipline
+
 - For UI changes: consider mobile + keyboard/a11y + inline error states (not toast-only). Run Playwright e2e when the flow/env allows.
 - For server actions/APIs: validate inputs, preserve auth/rate-limit/abuse controls, return safe errors.
 - For docs: update canonical docs or log mismatch in `docs/DOC-MISMATCHES.md`.

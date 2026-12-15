@@ -1,23 +1,31 @@
-import { describe, it, afterEach } from 'mocha';
-import { expect } from 'chai';
+import { describe, it, afterEach, expect, vi } from 'vitest';
+import { consumeQuota, refundDailyQuota } from '@/lib/services/daily-quota';
 
-type DailyQuotaModule = typeof import('@/lib/services/daily-quota');
+// Hoisted delegator slot for the fake Redis (same pattern as
+// test/queue-enqueue.test.ts): daily-quota binds to the delegator module,
+// and loadQuota() swaps the slot per test without reloading it.
+const quotaMocks = vi.hoisted(() => ({
+  redis: null as unknown,
+}));
 
-// Same require.cache stubbing pattern as test/queue-enqueue.test.ts and
-// test/cron-spend-caps.test.ts: swap the redis-upstash + logger modules for
-// fakes, then load daily-quota fresh so it binds to the fake Redis.
-const redisModulePath = require.resolve('@/lib/infrastructure/redis-upstash');
-const loggerModulePath = require.resolve('@/lib/infrastructure/logger');
-const quotaModulePath = require.resolve('@/lib/services/daily-quota');
+vi.mock('@/lib/infrastructure/redis-upstash', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/infrastructure/redis-upstash')>();
+  return {
+    ...actual,
+    getUpstashRedis: () => quotaMocks.redis,
+    getSecondsUntilUtcMidnight: () => 3600,
+    CHECK_AND_INCR_EXPIRE_LUA: 'check-and-incr-placeholder',
+    withRedisTimeout: (promise: Promise<unknown>) => promise,
+  };
+});
 
-function stubModule(path: string, exports: Record<string, unknown>) {
-  require.cache[path] = {
-    id: path,
-    filename: path,
-    loaded: true,
-    exports,
-  } as NodeModule;
-}
+vi.mock('@/lib/infrastructure/logger', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/infrastructure/logger')>();
+  return {
+    ...actual,
+    logger: { info: () => undefined, warn: () => undefined, error: () => undefined, debug: () => undefined },
+  };
+});
 
 // Minimal stateful fake Redis: eval emulates the two quota Lua scripts by
 // shape. The consume script (CHECK_AND_INCR_EXPIRE_LUA, stubbed below as a
@@ -51,18 +59,9 @@ class FakeRedis {
   }
 }
 
-function loadQuota(fake: FakeRedis): DailyQuotaModule {
-  stubModule(loggerModulePath, {
-    logger: { info: () => undefined, warn: () => undefined, error: () => undefined, debug: () => undefined },
-  });
-  stubModule(redisModulePath, {
-    getUpstashRedis: () => fake,
-    getSecondsUntilUtcMidnight: () => 3600,
-    CHECK_AND_INCR_EXPIRE_LUA: 'check-and-incr-placeholder',
-    withRedisTimeout: (promise: Promise<unknown>) => promise,
-  });
-  delete require.cache[quotaModulePath];
-  return require(quotaModulePath) as DailyQuotaModule;
+function loadQuota(fake: FakeRedis) {
+  quotaMocks.redis = fake;
+  return { consumeQuota, refundDailyQuota };
 }
 
 function today(): string {
@@ -71,9 +70,7 @@ function today(): string {
 
 describe('refundDailyQuota (fake redis)', () => {
   afterEach(() => {
-    delete require.cache[quotaModulePath];
-    delete require.cache[redisModulePath];
-    delete require.cache[loggerModulePath];
+    quotaMocks.redis = null;
   });
 
   it('consume then refund brings the inline count back down', async () => {

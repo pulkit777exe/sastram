@@ -1,11 +1,9 @@
-import { describe, it, beforeEach, afterEach } from 'mocha';
-import { expect } from 'chai';
-import sinon from 'sinon';
+import { describe, it, beforeEach, afterEach, expect, type Mock } from 'vitest';
 import { mockRequest, stubAuth, stubHeaders, restoreStubs } from '../helpers';
 import { resetRateLimiters } from '@/lib/services/rate-limit';
 import { installFakePrisma } from '@/test/support/fake-prisma';
+import { POST } from '@/app/api/threads/[threadId]/fork/route';
 
-const POST = () => require('@/app/api/threads/[threadId]/fork/route').POST;
 
 const THREAD_ID = 'cklxy00000000000000000000';
 
@@ -21,7 +19,7 @@ function buildContext() {
 }
 
 describe('POST /api/threads/[threadId]/fork', () => {
-  let stubs: sinon.SinonStub[] = [];
+  let stubs: Mock[] = [];
 
   beforeEach(() => {
     resetRateLimiters();
@@ -40,7 +38,7 @@ describe('POST /api/threads/[threadId]/fork', () => {
     });
 
     try {
-      const res = await POST()(buildRequest(), buildContext());
+      const res = await POST(buildRequest(), buildContext());
       const body = await res.json();
 
       expect(res.status).to.equal(404);
@@ -59,7 +57,7 @@ describe('POST /api/threads/[threadId]/fork', () => {
     });
 
     try {
-      const res = await POST()(buildRequest(), buildContext());
+      const res = await POST(buildRequest(), buildContext());
       const body = await res.json();
 
       expect(res.status).to.equal(403);

@@ -1,5 +1,4 @@
-import { describe, it } from 'mocha';
-import { expect } from 'chai';
+import { describe, it, expect } from 'vitest';
 import { computeClaimStatus, buildClaimRowsFromEvidence, toPublicClaimSummary } from '@/modules/claims';
 import type { ResearchEvidence, Source } from '@/modules/ai-search/types';
 

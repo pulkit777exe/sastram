@@ -1,5 +1,5 @@
-import { describe, it, before, afterEach } from 'mocha';
-import { expect } from 'chai';
+// @vitest-environment jsdom
+import { describe, it, beforeAll, afterEach, expect } from 'vitest';
 import { render, cleanup, act } from '@testing-library/react';
 import React, { startTransition, useState } from 'react';
 import { SaiViewTransition } from '@/components/ui/view-transition';
@@ -37,7 +37,7 @@ describe('SaiViewTransition', () => {
   });
 
   describe('when browser supports View Transitions', () => {
-    before(() => {
+    beforeAll(() => {
       (document as unknown as Record<string, unknown>).startViewTransition = (cb: () => void) => cb();
     });
 

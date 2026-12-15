@@ -1,5 +1,4 @@
-import { describe, it } from 'mocha';
-import { expect } from 'chai';
+import { describe, it, expect } from 'vitest';
 import '../api/helpers'; // Loads prisma, which auto-loads .env so getEnv() validates.
 import { executeAISearch } from '@/modules/ai-search/service';
 import { AbortError } from '@/lib/utils/retry';

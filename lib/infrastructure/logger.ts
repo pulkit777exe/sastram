@@ -1,10 +1,10 @@
 import crypto from 'crypto';
+import pino from 'pino';
 import { getRequestId } from '@/lib/observability/request-context';
 
 type LogLevel = 'debug' | 'info' | 'warn' | 'error';
 
 const isDevelopment = process.env.NODE_ENV === 'development';
-const LEVEL_ORDER: Record<LogLevel, number> = { debug: 10, info: 20, warn: 30, error: 40 };
 
 export function generateRequestId(): string {
   return `req_${crypto.randomBytes(12).toString('base64url')}`;
@@ -193,13 +193,6 @@ export function safeContext(args: unknown[]): unknown {
   }
 }
 
-const CONSOLE_BY_LEVEL: Record<LogLevel, (...args: unknown[]) => void> = {
-  debug: console.log,
-  info: console.info,
-  warn: console.warn,
-  error: console.error,
-};
-
 function configuredLevel(): LogLevel {
   const raw = process.env.LOG_LEVEL;
   if (raw === 'debug' || raw === 'info' || raw === 'warn' || raw === 'error') {
@@ -208,21 +201,62 @@ function configuredLevel(): LogLevel {
   return isDevelopment ? 'debug' : 'info';
 }
 
-class Logger {
-  private readonly level = configuredLevel();
+// Values reaching pino have already passed through `scrub`/`safeContext`.
+// Scrubbing again in the serializer is idempotent for those values and also
+// covers raw Error instances passed under an `err` key: `scrub(Error)` runs
+// the `errorRecord` serialization + redaction above.
+function serializeErr(value: unknown): unknown {
+  return scrub(value);
+}
 
-  private log(level: LogLevel, message: string, ...args: unknown[]) {
-    if (LEVEL_ORDER[level] < LEVEL_ORDER[this.level]) return;
-
-    const prefix = `[${new Date().toISOString()}] [${level.toUpperCase()}]`;
-    // The message is often interpolated (e.g. recipients, thread titles), so
-    // it must go through the same scrubber as structured context.
-    const context = safeContext(args);
+const pinoLogger = pino({
+  level: configuredLevel(),
+  base: {},
+  timestamp: pino.stdTimeFunctions.isoTime,
+  serializers: { err: serializeErr },
+  // Preserves the previous AsyncLocalStorage request-id injection.
+  mixin: () => {
     const requestId = getRequestId();
-    if (requestId && context && typeof context === 'object' && !Array.isArray(context)) {
+    return requestId ? { requestId } : {};
+  },
+});
+// Default destination is process.stdout (synchronous SonicBoom in Node);
+// no worker transport / pretty printer is configured.
+
+class Logger {
+  private log(level: LogLevel, message: string, ...args: unknown[]) {
+    // The message is often interpolated (e.g. recipients, thread titles), so
+    // it must go through the same scrubber as structured context. A bare
+    // Error arg is routed under `err` so pino's err serializer applies.
+    const scrubbedMessage = scrubString(message);
+    const context = safeContext(args.map((arg) => (arg instanceof Error ? { err: arg } : arg)));
+    // Pino object keys win over the mixin, so restore the previous
+    // overwrite semantics for an explicit context `requestId`.
+    const requestId = getRequestId();
+    if (requestId && context && typeof context === 'object') {
       (context as Record<string, unknown>).requestId = requestId;
     }
-    CONSOLE_BY_LEVEL[level](prefix, scrubString(message), context);
+    const obj: Record<string, unknown> =
+      context && typeof context === 'object' && Object.keys(context).length > 0
+        ? (context as Record<string, unknown>)
+        : context && typeof context !== 'object'
+          ? { context }
+          : {};
+    // Call through pinoLogger so its methods keep their `this` binding.
+    switch (level) {
+      case 'debug':
+        pinoLogger.debug(obj, scrubbedMessage);
+        break;
+      case 'info':
+        pinoLogger.info(obj, scrubbedMessage);
+        break;
+      case 'warn':
+        pinoLogger.warn(obj, scrubbedMessage);
+        break;
+      case 'error':
+        pinoLogger.error(obj, scrubbedMessage);
+        break;
+    }
   }
 
   debug(message: string, ...args: unknown[]) {

@@ -1,5 +1,4 @@
-import { describe, it, afterEach } from 'mocha';
-import { expect } from 'chai';
+import { describe, it, afterEach, expect } from 'vitest';
 import { prisma } from '@/lib/infrastructure/prisma';
 import { counted, installFakePrisma } from '@/test/support/fake-prisma';
 import {

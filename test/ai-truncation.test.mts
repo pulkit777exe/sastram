@@ -1,5 +1,4 @@
-import { describe, it } from 'mocha';
-import { expect } from 'chai';
+import { describe, it, expect } from 'vitest';
 import { MAX_CONTENT_CHARS, buildIndexedContent, buildMessageContent } from '@/lib/ai/helpers';
 import type { MessageInput } from '@/lib/ai/types';
 

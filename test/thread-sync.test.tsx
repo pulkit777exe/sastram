@@ -1,5 +1,5 @@
-import { describe, it, beforeEach, afterEach } from 'mocha';
-import { expect } from 'chai';
+// @vitest-environment jsdom
+import { describe, it, beforeEach, afterEach, expect } from 'vitest';
 import React from 'react';
 import { render, screen, cleanup, act } from '@testing-library/react';
 import { useThreadSync } from '@/hooks/thread/use-thread-sync';

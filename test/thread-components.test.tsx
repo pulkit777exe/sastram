@@ -1,5 +1,5 @@
-import { describe, it, beforeEach, afterEach } from 'mocha';
-import { expect } from 'chai';
+// @vitest-environment jsdom
+import { describe, it, beforeEach, afterEach, expect } from 'vitest';
 import { render, screen, cleanup } from '@testing-library/react';
 import React from 'react';
 import {

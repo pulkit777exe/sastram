@@ -1,77 +1,105 @@
-import { describe, it, afterEach } from 'mocha';
-import { expect } from 'chai';
-import sinon from 'sinon';
+import { describe, it, afterEach, expect, vi, type Mock } from 'vitest';
 import { AiCallPath } from '@/lib/services/ai-cost-classification';
 
-type GuardModule = typeof import('@/lib/ai/guard');
-type SpendCapModule = typeof import('@/lib/services/ai-spend-cap');
+// Hoisted delegator slots for the modules guard/spend-cap import. The
+// vi.mock factories read these on every call, replacing the old
+// require.cache stubbing (which cannot intercept Vitest's ESM graph).
+const spendMocks = vi.hoisted(() => ({
+  readTodayAiSpend: null as Mock | null,
+  enforceAiSpendCap: null as Mock | null,
+  consumeSpendCap: null as Mock | null,
+  consumeQuota: null as Mock | null,
+  getAiSpendDailyLimit: (() => 5) as () => number,
+  redisClient: null as unknown,
+}));
 
-const guardModulePath = require.resolve('@/lib/ai/guard');
-const spendCapModulePath = require.resolve('@/lib/services/ai-spend-cap');
-const quotaModulePath = require.resolve('@/lib/services/daily-quota');
-const loggerModulePath = require.resolve('@/lib/infrastructure/logger');
-const redisModulePath = require.resolve('@/lib/infrastructure/redis-upstash');
+vi.mock('@/lib/services/ai-spend-cap', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/services/ai-spend-cap')>();
+  return {
+    ...actual,
+    readTodayAiSpend: (...args: unknown[]) => spendMocks.readTodayAiSpend!(...args),
+    enforceAiSpendCap: (...args: unknown[]) => spendMocks.enforceAiSpendCap!(...args),
+    consumeSpendCap: (...args: unknown[]) => spendMocks.consumeSpendCap!(...args),
+    getAiSpendDailyLimit: () => spendMocks.getAiSpendDailyLimit(),
+  };
+});
 
-function stubModule(path: string, exports: Record<string, unknown>) {
-  require.cache[path] = {
-    id: path,
-    filename: path,
-    loaded: true,
-    exports,
-  } as NodeModule;
+vi.mock('@/lib/services/daily-quota', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/services/daily-quota')>();
+  return {
+    ...actual,
+    consumeQuota: (...args: unknown[]) => spendMocks.consumeQuota!(...args),
+  };
+});
+
+vi.mock('@/lib/infrastructure/redis-upstash', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/infrastructure/redis-upstash')>();
+  return {
+    ...actual,
+    getUpstashRedis: () => spendMocks.redisClient,
+    getSecondsUntilUtcMidnight: () => 3600,
+    CHECK_AND_INCRBY_FLOAT_EXPIRE_LUA: 'return 1',
+    withRedisTimeout: (promise: Promise<unknown>) => promise,
+  };
+});
+
+vi.mock('@/lib/infrastructure/logger', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/infrastructure/logger')>();
+  return {
+    ...actual,
+    logger: { info: () => undefined, warn: () => undefined, error: () => undefined, debug: () => undefined },
+  };
+});
+
+import { checkCronSpendCaps } from '@/lib/ai/guard';
+import * as spendCapModule from '@/lib/services/ai-spend-cap';
+
+function resetSpendMocks() {
+  spendMocks.readTodayAiSpend = null;
+  spendMocks.enforceAiSpendCap = null;
+  spendMocks.consumeSpendCap = null;
+  spendMocks.consumeQuota = null;
+  spendMocks.redisClient = null;
 }
 
 describe('checkCronSpendCaps (read-only)', () => {
   afterEach(() => {
-    delete require.cache[guardModulePath];
-    delete require.cache[spendCapModulePath];
-    delete require.cache[quotaModulePath];
-    delete require.cache[loggerModulePath];
-    delete require.cache[redisModulePath];
+    resetSpendMocks();
   });
 
-  function stubSpendCap(readTodayAiSpend: sinon.SinonStub, limit = 5) {
-    stubModule(spendCapModulePath, {
-      readTodayAiSpend,
-      getAiSpendDailyLimit: () => limit,
-      enforceAiSpendCap: sinon.stub(),
-      consumeSpendCap: sinon.stub(),
-    });
-    stubModule(quotaModulePath, { consumeQuota: sinon.stub() });
-    stubModule(loggerModulePath, {
-      logger: { info: () => undefined, warn: () => undefined, error: () => undefined, debug: () => undefined },
-    });
-    delete require.cache[guardModulePath];
+  function stubSpendCap(readTodayAiSpend: Mock, limit = 5) {
+    spendMocks.readTodayAiSpend = readTodayAiSpend;
+    spendMocks.enforceAiSpendCap = vi.fn();
+    spendMocks.consumeSpendCap = vi.fn();
+    spendMocks.consumeQuota = vi.fn();
+    spendMocks.getAiSpendDailyLimit = () => limit;
   }
 
   it('shares one read across every expensive path and never calls the consuming seam', async () => {
-    const readStub = sinon.stub().resolves(5);
+    const readStub = vi.fn().mockResolvedValue(5);
 
     stubSpendCap(readStub);
-    const { checkCronSpendCaps } = require(guardModulePath) as GuardModule;
     const caps = await checkCronSpendCaps([AiCallPath.DAILY_DIGEST, AiCallPath.QUERY_WARMING]);
 
     expect(caps[AiCallPath.DAILY_DIGEST]).to.deep.equal({ allowed: false, remaining: 0 });
     expect(caps[AiCallPath.QUERY_WARMING]).to.deep.equal({ allowed: false, remaining: 0 });
-    sinon.assert.calledOnce(readStub);
+    expect(readStub).toHaveBeenCalledOnce();
   });
 
   it('does not read Redis when every path is cheap', async () => {
-    const readStub = sinon.stub().resolves(5);
+    const readStub = vi.fn().mockResolvedValue(5);
 
     stubSpendCap(readStub);
-    const { checkCronSpendCaps } = require(guardModulePath) as GuardModule;
     const caps = await checkCronSpendCaps([AiCallPath.THREAD_DNA]);
 
     expect(caps[AiCallPath.THREAD_DNA]).to.deep.equal({ allowed: true, remaining: -1 });
-    sinon.assert.notCalled(readStub);
+    expect(readStub).not.toHaveBeenCalled();
   });
 
   it('fails open for expensive paths when the read throws outside production', async () => {
-    const readStub = sinon.stub().rejects(new Error('redis down'));
+    const readStub = vi.fn().mockRejectedValue(new Error('redis down'));
 
     stubSpendCap(readStub);
-    const { checkCronSpendCaps } = require(guardModulePath) as GuardModule;
     const caps = await checkCronSpendCaps([AiCallPath.DAILY_DIGEST]);
 
     expect(caps[AiCallPath.DAILY_DIGEST]).to.deep.equal({ allowed: true, remaining: -1 });
@@ -83,8 +111,7 @@ describe('checkCronSpendCaps (read-only)', () => {
     mutableEnv.NODE_ENV = 'production';
 
     try {
-      stubSpendCap(sinon.stub().rejects(new Error('redis down')));
-      const { checkCronSpendCaps } = require(guardModulePath) as GuardModule;
+      stubSpendCap(vi.fn().mockRejectedValue(new Error('redis down')));
       const caps = await checkCronSpendCaps([AiCallPath.DAILY_DIGEST]);
 
       expect(caps[AiCallPath.DAILY_DIGEST]).to.deep.equal({ allowed: false, remaining: 0 });
@@ -97,27 +124,16 @@ describe('checkCronSpendCaps (read-only)', () => {
 
 describe('checkAiSpendCap (no consumption)', () => {
   afterEach(() => {
-    delete require.cache[spendCapModulePath];
-    delete require.cache[loggerModulePath];
-    delete require.cache[redisModulePath];
+    resetSpendMocks();
   });
 
-  function loadSpendCap(spend: number | null): { mod: SpendCapModule; getStub: sinon.SinonStub; consumeStub: sinon.SinonStub } {
-    const getStub = sinon.stub().resolves(spend);
-    const consumeStub = sinon.stub();
+  function loadSpendCap(spend: number | null): { mod: typeof spendCapModule; getStub: Mock; consumeStub: Mock } {
+    const getStub = vi.fn().mockResolvedValue(spend);
+    const consumeStub = vi.fn();
 
-    stubModule(loggerModulePath, {
-      logger: { info: () => undefined, warn: () => undefined, error: () => undefined, debug: () => undefined },
-    });
-    stubModule(redisModulePath, {
-      getUpstashRedis: () => ({ get: getStub, eval: consumeStub }),
-      getSecondsUntilUtcMidnight: () => 3600,
-      CHECK_AND_INCRBY_FLOAT_EXPIRE_LUA: 'return 1',
-      withRedisTimeout: (promise: Promise<unknown>) => promise,
-    });
-    delete require.cache[spendCapModulePath];
+    spendMocks.redisClient = { get: getStub, eval: consumeStub };
 
-    return { mod: require(spendCapModulePath) as SpendCapModule, getStub, consumeStub };
+    return { mod: spendCapModule, getStub, consumeStub };
   }
 
   it('allows when spend is under the cap and reports remaining without incrementing', async () => {
@@ -127,8 +143,8 @@ describe('checkAiSpendCap (no consumption)', () => {
 
     expect(result.allowed).to.equal(true);
     expect(result.remaining).to.be.closeTo(3.5, 1e-9);
-    sinon.assert.calledOnce(getStub);
-    sinon.assert.notCalled(consumeStub);
+    expect(getStub).toHaveBeenCalledOnce();
+    expect(consumeStub).not.toHaveBeenCalled();
   });
 
   it('denies when spend is at the cap without incrementing (fail-closed over-cap verdict)', async () => {
@@ -137,23 +153,13 @@ describe('checkAiSpendCap (no consumption)', () => {
     const result = await mod.checkAiSpendCap(AiCallPath.DAILY_DIGEST);
 
     expect(result).to.deep.equal({ allowed: false, remaining: 0 });
-    sinon.assert.notCalled(consumeStub);
+    expect(consumeStub).not.toHaveBeenCalled();
   });
 
   it('fails open when Redis is unavailable', async () => {
-    stubModule(loggerModulePath, {
-      logger: { info: () => undefined, warn: () => undefined, error: () => undefined, debug: () => undefined },
-    });
-    stubModule(redisModulePath, {
-      getUpstashRedis: () => null,
-      getSecondsUntilUtcMidnight: () => 3600,
-      CHECK_AND_INCRBY_FLOAT_EXPIRE_LUA: 'return 1',
-      withRedisTimeout: (promise: Promise<unknown>) => promise,
-    });
-    delete require.cache[spendCapModulePath];
+    spendMocks.redisClient = null;
 
-    const { checkAiSpendCap } = require(spendCapModulePath) as SpendCapModule;
-    const result = await checkAiSpendCap(AiCallPath.DAILY_DIGEST);
+    const result = await spendCapModule.checkAiSpendCap(AiCallPath.DAILY_DIGEST);
 
     expect(result).to.deep.equal({ allowed: true, remaining: -1 });
   });
@@ -164,19 +170,9 @@ describe('checkAiSpendCap (no consumption)', () => {
     mutableEnv.NODE_ENV = 'production';
 
     try {
-      stubModule(loggerModulePath, {
-        logger: { info: () => undefined, warn: () => undefined, error: () => undefined, debug: () => undefined },
-      });
-      stubModule(redisModulePath, {
-        getUpstashRedis: () => null,
-        getSecondsUntilUtcMidnight: () => 3600,
-        CHECK_AND_INCRBY_FLOAT_EXPIRE_LUA: 'return 1',
-        withRedisTimeout: (promise: Promise<unknown>) => promise,
-      });
-      delete require.cache[spendCapModulePath];
+      spendMocks.redisClient = null;
 
-      const { checkAiSpendCap } = require(spendCapModulePath) as SpendCapModule;
-      const result = await checkAiSpendCap(AiCallPath.DAILY_DIGEST);
+      const result = await spendCapModule.checkAiSpendCap(AiCallPath.DAILY_DIGEST);
 
       expect(result).to.deep.equal({ allowed: false, remaining: 0 });
     } finally {
@@ -191,6 +187,6 @@ describe('checkAiSpendCap (no consumption)', () => {
     const result = await mod.checkAiSpendCap(AiCallPath.THREAD_DNA);
 
     expect(result).to.deep.equal({ allowed: true, remaining: -1 });
-    sinon.assert.notCalled(getStub);
+    expect(getStub).not.toHaveBeenCalled();
   });
 });

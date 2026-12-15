@@ -1,5 +1,4 @@
-import { describe, it } from 'mocha';
-import { expect } from 'chai';
+import { describe, it, expect } from 'vitest';
 import { resolvePublicAddress, UnsafeUrlError } from '@/lib/services/safe-fetch';
 
 function resolver(addresses: Array<{ address: string; family: number }>) {
