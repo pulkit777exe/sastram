@@ -17,19 +17,19 @@ Environment variables, permissions, routes, constants.
 - `env.ts` - Zod-validated environment variables (`serverEnvSchema` + `fullyClientSafeSchema`)
 - `permissions.ts` - Role-based access control single seam (`canModerate`, `isAdmin`, `requireAdmin`, `requireModerator`, `assertAdminOrThrow`)
 - `routes.ts` - API route definitions (`ROUTES.THREAD(slug)` → `/dashboard/threads/${slug}`)
-- `constants.ts` - Shared constants (`FILE_LIMITS`)
+- `constants.ts` - Shared constants (`FILE_LIMITS`, `DEFAULT_PAGE_SIZE=50`, `MAX_PAGE_SIZE=100`; `MS_PER_DAY`/`MS_PER_WEEK` removed — zero importers)
 - `resend.ts` - Resend email client
 
 ### `lib/services/`
 
 Business logic services.
 
-- `ai-langchain.ts` - Hand-rolled map-reduce summarization (filename/exports kept; LangChain itself removed — no LangChain dependency)
+- `ai-langchain.ts` - **Deleted (wave-6)** → `lib/ai/summarize.ts` (hand-rolled map-reduce now takes the caller's `AIService`; no LangChain dependency remains)
 - `ai-spend-cap.ts` - Dollar-based daily AI spend limit ($5.00 via Redis `INCRBYFLOAT`, `enforceAiSpendCap` checks AND increments)
 - `ai-usage-logger.ts` - Per-request token/cost logging (`AiUsageLog`)
 - `ai-cost-classification.ts` - Request cost tiering (CHEAP/EXPENSIVE)
 - `ai-sentinel.ts` - AI-not-configured guard
-- `daily-quota.ts` - `consumeQuota(kind)` + `refundDailyQuota` (floor-0, never throws) over the QUOTAS table (analysis, search, inline, image_moderation)
+- `daily-quota.ts` - `consumeQuota(kind)` + `refundDailyQuota` (floor-0, never throws) over the QUOTAS table: inline 3/user/thread/day, analysis 30/user/day, image_moderation 20/user/day, search 20/user/day
 - `outbox.ts` - Transactional outbox (`enqueueOutbox` in-tx + `relayPendingOutbox`: query-level exhausted exclusion, deferred≠attempt-burn, conditional stamp, 45s deadline). Integrated for thread creation (in-tx rows) and the message `@sai` fallback path (post-time billing, then `infra-effects` writes the `generate-ai-inline` row in its own small transaction; relay publishes ≤5 min, dedup by `messageId`; worker unchanged)
 - `data-retention.ts` - Retention purge helpers
 - `digest.ts` - Email digest generation/sending (daily-digest cron route)
@@ -44,7 +44,7 @@ Business logic services.
 - `moderation-sla.ts` - SLA metrics only — pending report counts (24h/72h buckets) + average first-response time (`getSlaMetrics`)
 - `content-safety.ts` - HTML sanitization, file validation, SSRF `isSafePublicUrl`
 - `rate-limit.ts` - Redis rate limiting with in-memory fallback (buckets: auth, api, upload, message, newsletter, report)
-- `queue.ts` - QStash job enqueueing (`CRITICAL_JOBS = email` → 3 retries, default 1)
+- `queue.ts` - QStash job enqueueing (`CRITICAL_JOBS = email` → 3 retries, default 1); generic `enqueueJob<T extends JobType>(jobType, JobPayloadMap[T])`
 - `job-dedup.ts` - Job deduplication
 - `idempotency.ts` - Idempotency keys
 - `counter-reconciliation.ts` - Denormalized counter repair (`likeCount`, `messageCount`)
@@ -67,12 +67,15 @@ Provider-agnostic AI layer (there is no `lib/services/ai.ts`).
 
 - `embedding-config.ts` - Embedding model/caps + backfill pacing constants (`EMBEDDING_BACKFILL_MAX_PER_RUN=100`)
 - `embeddings.ts` - Embedding helpers (`embedText`, `isEmbeddingConfigured`)
-- `index.ts` - `createAiService()` provider selection (Gemini / OpenAI / NoOp) + barrel exports
+- `index.ts` - `createAiService()` provider selection (Gemini / OpenAI / NoOp) + barrel exports; `aiService` is a lazy Proxy singleton (constructs on first access)
 - `gemini.ts` / `openai.ts` / `noop.ts` - Providers (summaries, DNA, resolution scores, conflicts, streaming, image NSFW)
 - `prompts.ts` - Prompt templates
 - `prompt-boundary.ts` - LLM prompt injection defense delimiters
 - `helpers.ts` - AI helpers (`cleanJsonText`, `withRetry`, timeouts)
-- `text.ts` - Raw-text seam (`createKeyedLlm`, Gemini→OpenAI failover)
+- `transport.ts` - Shared provider plumbing (SSE reading, stream-error formatting, usage logging, error status)
+- `schemas.ts` - Single Zod source for structured-output schemas + converters to Gemini/OpenAI formats
+- `summarize.ts` - Map-reduce thread summarizer (`generateThreadSummaryWithService(service, …)`; formerly `lib/services/ai-langchain.ts`)
+- `keyed-llm.ts` - Keyed raw-text seam (`createKeyedLlm`/`generateText`, Gemini→OpenAI failover; replaces deleted `text.ts`)
 - `guard.ts` - `checkAiGuards` / `runGuardedAi` / `checkCronSpendCaps` (quota→spend→gate, one order)
 - `types.ts` - AI types
 
@@ -80,7 +83,7 @@ Provider-agnostic AI layer (there is no `lib/services/ai.ts`).
 
 Genuinely shared utility functions.
 
-- `server-action.ts` - `createServerAction`, `withValidation` wrappers (standard `{ data, error, ok, errorCode }` envelope)
+- `server-action.ts` - `createServerAction`, `withValidation` wrappers (standard envelope: `ok`/`data`/`error`/`errorCode` always present; `fieldErrors` only on validation failure; shared `toActionErrorCode` exported here)
 - `api-response.ts` - `ok()`, `fail()` API response helpers + `withErrorHandling`
 - `errors.ts` - Error types (`AppError`, `handleError`, `prismaErrorMessage`)
 - `slug.ts` - Generic `slugify()` (thread slugs live in `modules/threads/slug.ts`)
@@ -112,8 +115,8 @@ Zod validation schemas.
 
 Background job definitions and handlers (AI job types in `config.ts` plus the `email` job).
 
-- `config.ts` - `AIJobType` enum
-- `types.ts` - Job data interfaces (discriminated union, incl. `EmailJobData`)
+- `config.ts` - `AIJobType` enum (10 values)
+- `types.ts` - Job data interfaces + keyed `JobPayloadMap` (incl. `email: EmailJobData`); `JobType = keyof JobPayloadMap`. Payloads carry ids (`messageIds`/`messageId`), workers refetch rows
 - `registry.ts` - `jobHandlers` map — the single registration seam
 - `workers/ai-jobs.ts` - Coalesced AI job handlers (summary, DNA, score, conflicts, digest, staleness, insight notifications, deep research)
 - `workers/ai-inline.worker.ts` - Streaming @sai handler
@@ -157,6 +160,8 @@ Background job definitions and handlers (AI job types in `config.ts` plus the `e
 
 The following files no longer exist (removed during refactor):
 
+- `lib/ai/text.ts` - Raw-text seam (deleted wave-6; callers migrated to `aiService.generateText` / `lib/ai/keyed-llm.ts`)
+- `lib/services/ai-langchain.ts` - Map-reduce summarizer (deleted wave-6 → `lib/ai/summarize.ts`)
 - `lib/services/blob.ts` - Vercel Blob wrapper (removed; see `lib/attachments/`)
 - `lib/infrastructure/redis-connection.ts` + `redis-pubsub.ts` - Consolidated (only `redis-upstash.ts` remains; no TCP pub/sub)
 - `lib/infrastructure/redis.ts` - Does not exist (Upstash REST only)

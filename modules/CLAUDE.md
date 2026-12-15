@@ -16,8 +16,8 @@ Domain modules implementing business logic, organized by feature (one directory 
 - `modules/threads/` - Thread CRUD, slug routing, relations, confidence decay (flat: `list.ts` queries, `read.ts` SQL read models, `write.ts` mutations, `relations.ts` relation graph, `mutations.ts` domain ops, `service.ts` DTOs)
 - `modules/messages/` - Messages with tree threading (post, edit, delete, mentions, AI inline, moderation processor; `side-effects.ts` / `infra-effects.ts` seams)
 - `modules/claims/` - Claim/ClaimVote/ClaimSet trust loop (`service.ts` builds claim rows from AI-search evidence, `status.ts` derives vote status, `actions.ts` voting/rematerialization)
-- `modules/search/` - Full-text thread/message/user search (visibility- and privacy-filtered)
-- `modules/ai-search/` - AI search: source registry (`source-registry.ts`, `adapters.ts`), reciprocal-rank fusion, cache, citations, query warming, LLM, synthesis, legacy search providers
+- `modules/search/` - Full-text thread/message/user search (visibility- and privacy-filtered; `index.ts` barrel for app-layer consumers)
+- `modules/ai-search/` - AI search: source registry (`source-registry.ts`, `adapters.ts`), reciprocal-rank fusion, cache, citations, query warming, LLM (`llm.ts` shim → `lib/ai/keyed-llm.ts`), synthesis, legacy search providers, boundary parse helpers (`schemas.ts`, Zod-parsed at read-back)
 - `modules/ai-reply/` - @sai inline reply service
 
 ### Social Features
@@ -35,7 +35,7 @@ Domain modules implementing business logic, organized by feature (one directory 
 - `modules/tags/` - Thread tags
 - `modules/activity/` - Activity tracking (sole `UserActivity` writer; `audit/` folded in)
 - `modules/feedback/` - User feedback submissions
-- `modules/collections/` - Workspace collections (always enabled; `enabled.ts` only keeps a compatibility check)
+- `modules/collections/` - Workspace collections (always enabled; `enabled.ts` only keeps a compatibility check; `index.ts` barrel for app-layer consumers)
 - `modules/bounties/` - Thread bounties
 
 ### Communication
@@ -92,13 +92,13 @@ export type FeatureType = { ... }
 
 ### Action Envelope
 
-All server actions return a standardized envelope:
+All server actions return a standardized envelope (`ActionEnvelope<T>` in `lib/utils/server-action.ts`):
 
 ```typescript
-{ ok: boolean, data?: T, error?: string, errorCode?: ActionErrorCode, fieldErrors?: Record<string, string[]> }
+{ ok: boolean, data: T | null, error: string | null, errorCode: ActionErrorCode | null, fieldErrors?: Record<string, string[]> }
 ```
 
-Use `actionSuccess(data)` and `actionFailure(errorCode, message)` from `lib/utils/server-action.ts` (the `lib/actions/result.ts` shim was removed). Optional `fieldErrors` carries per-field validation messages (dotted Zod paths; `_root` for root errors) while the legacy top-level `error` string is preserved.
+`ok`/`data`/`error`/`errorCode` are **always present** (`data` is null on failure, `error`/`errorCode` are null on success); `fieldErrors` is present **only on Zod validation failure**. Use `actionSuccess(data)` and `actionFailure(errorCode, message)` from `lib/utils/server-action.ts` (the `lib/actions/result.ts` shim was removed; `toActionErrorCode` is likewise exported there — do not copy it locally). `fieldErrors` carries per-field validation messages (dotted Zod paths; `_root` for root errors) while the legacy top-level `error` string is preserved.
 
 ## Testing Notes
 

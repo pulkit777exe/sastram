@@ -103,8 +103,9 @@ Prisma migrations are forward-only; never edit a migration that has already
 run in production. In particular, apply `20261214180000_add_outbox_events`
 **before** deploying code containing the thread-creation outbox transaction
 (`modules/threads/write.ts`) or thread creation breaks — see
-`docs/MIGRATION-RUNBOOK.md` for the full order of the three unapplied
-migrations.
+`docs/MIGRATION-RUNBOOK.md` for the full order of the four unapplied
+migrations (the fourth, `20261215101121_claimset_active_unique_and_pin_unique`,
+must land before deploying code relying on the claim-set/pin invariants).
 
 **Local/self-hosted PostgreSQL prerequisite:** migrations (including retrieval/vector foundation) require PostgreSQL extensions to be available, notably **`pgvector`** (`vector` type/HNSW indexes) and `pg_trgm`. A stock `postgres` image may not include `pgvector`; use a pgvector-capable image/build for local/test databases that run `prisma migrate deploy`, and ensure the DB role can `CREATE EXTENSION`. Both Compose files (`docker-compose.yml`, `docker-compose.e2e.yml`) use `pgvector/pgvector:pg17`. **Version skew:** CI services still run `pgvector/pgvector:pg16` — migrations must stay compatible with PG16 unless CI is bumped deliberately.
 
@@ -195,10 +196,10 @@ still required before claiming Docker+Neon is verified.
 
 ## 3. Probes
 
-| Endpoint | Purpose | Expected |
-| --- | --- | --- |
-| `GET /api/health/live` | Liveness / container restart | Always cheap, no DB or Redis calls, `200`, `no-store` |
-| `GET /api/health` | Readiness / rotation | `200` when all configured services respond, `503` with `status: "degraded"` otherwise, `no-store` |
+| Endpoint               | Purpose                      | Expected                                                                                          |
+| ---------------------- | ---------------------------- | ------------------------------------------------------------------------------------------------- |
+| `GET /api/health/live` | Liveness / container restart | Always cheap, no DB or Redis calls, `200`, `no-store`                                             |
+| `GET /api/health`      | Readiness / rotation         | `200` when all configured services respond, `503` with `status: "degraded"` otherwise, `no-store` |
 
 Use liveness for restart decisions. A transient database outage must remove an
 instance from rotation, not restart it. Do not point a load balancer at
@@ -214,13 +215,13 @@ load balancer must never act on a cached healthy result.
 
 Vercel schedules five cron paths from `vercel.json`:
 
-| Job | UTC | Purpose |
-| --- | --- | --- |
-| `update-threads` | 03:00 | AI refresh, retention/purge, counter reconciliation |
-| `cleanup-blobs` | 04:00 | Delete orphaned uploads |
-| `promote-knowledge` | 05:00 | Promote verified high-confidence public threads |
-| `daily-digest` | 09:00 | Newsletter/digest delivery, paged with per-subscription checkpoints |
-| `relay-outbox` | every 5 minutes (`*/5 * * * *`) | Publish pending transactional-outbox rows to QStash (thread-creation DNA/score jobs; see `lib/services/outbox.ts`). Returns 500 harmlessly-but-noisily until migration `20261214180000_add_outbox_events` is applied |
+| Job                 | UTC                             | Purpose                                                                                                                                                                                                              |
+| ------------------- | ------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `update-threads`    | 03:00                           | AI refresh, retention/purge, counter reconciliation                                                                                                                                                                  |
+| `cleanup-blobs`     | 04:00                           | Delete orphaned uploads                                                                                                                                                                                              |
+| `promote-knowledge` | 05:00                           | Promote verified high-confidence public threads                                                                                                                                                                      |
+| `daily-digest`      | 09:00                           | Newsletter/digest delivery, paged with per-subscription checkpoints                                                                                                                                                  |
+| `relay-outbox`      | every 5 minutes (`*/5 * * * *`) | Publish pending transactional-outbox rows to QStash (thread-creation DNA/score jobs; see `lib/services/outbox.ts`). Returns 500 harmlessly-but-noisily until migration `20261214180000_add_outbox_events` is applied |
 
 > **Plan constraint:** the four daily jobs above are daily, which suits
 > Vercel Hobby's one-run-per-path-per-day limit. `relay-outbox` is the
