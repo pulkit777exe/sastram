@@ -36,7 +36,7 @@ import { enforceNewAccountWriteLimitOrThrow } from '@/lib/services/new-account-l
 import { createThreadSchema } from './schemas';
 import { buildClaimRowsFromEvidence, computeClaimStatus, toClaimSummary } from '@/modules/claims';
 import { getKnowledgePromotionDiagnostic, reconcileKnowledgePageForThread } from '@/lib/services/knowledge-promotion';
-import type { ResearchEvidence, Source } from '@/modules/ai-search/types';
+import { parseAiSearchEvidence, parseAiSearchSources } from '@/modules/ai-search/schemas';
 
 const PAGE_SIZE = 50;
 const BACKFILL_LIMIT = 100;
@@ -105,7 +105,7 @@ export const createThreadAction = createServerAction(
       content: [safeTitle, safeDesc, safeInitial, safePollQ, ...(safePollOpts ?? [])]
         .filter(Boolean)
         .join('\n\n'),
-      authorId: session.user.id,
+      userId: session.user.id,
     });
     if (!moderation.success) {
       throw new AppError(moderation.reason ?? 'Thread blocked by content filter', 'FORBIDDEN', 403);
@@ -185,10 +185,21 @@ export const updateThreadAction = createServerAction(
     const safeTitle = sanitizeUserContent(title).sanitized.trim().slice(0, 120);
     const safeDesc = description ? sanitizeUserContent(description).sanitized.trim().slice(0, 480) : null;
 
+    // Reduced-context history for the shared pipeline (ML prompt + contextual
+    // escalation): last 10 message contents, chronological.
+    const recentRows = await prisma.message.findMany({
+      where: { threadId, deletedAt: null },
+      orderBy: { createdAt: 'desc' },
+      take: 10,
+      select: { content: true },
+    });
+    const recentHistory = recentRows.reverse().map((m) => m.content);
+
     const moderation = await moderateThreadContent({
       content: [safeTitle, safeDesc].filter(Boolean).join('\n\n'),
-      authorId: session.user.id,
+      userId: session.user.id,
       threadId,
+      recentHistory,
     });
     if (!moderation.success) {
       throw new AppError(moderation.reason ?? 'Thread blocked by content filter', 'FORBIDDEN', 403);
@@ -340,14 +351,19 @@ export const backfillThreadMessages = createServerAction(
     await requireReadOrThrow(threadId, session.user.id, session.user.role);
 
     // Single canonical read path: read.ts owns the row→DTO mapping
-    // (reactions, polls, attachments included). Filter by updatedAt, not just
-    // createdAt: streamed AI placeholders are updated in place when generation
-    // finishes or fails, and a createdAt-only window never sees that content.
+    // (reactions, polls, attachments included). The since filter runs in SQL
+    // (updatedAt, so in-place-updated AI placeholders are caught — a
+    // createdAt-only window never sees that content). Bounded to the newest
+    // BACKFILL_LIMIT matching rows: if more than that updated since, the
+    // middle is skipped (same bound as the previous latest-100 load).
     const sinceDate = new Date(since);
-    const page = await getThreadMessagesPaginated(threadId, undefined, BACKFILL_LIMIT, session.user.id);
-    const messages = page.messages
-      .filter((m) => m.updatedAt >= sinceDate)
-      .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime() || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+    const page = await getThreadMessagesPaginated(threadId, undefined, BACKFILL_LIMIT, session.user.id, {
+      since: sinceDate,
+      skipCount: true,
+    });
+    const messages = page.messages.sort(
+      (a, b) => a.createdAt.getTime() - b.createdAt.getTime() || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
+    );
 
     return actionSuccess({ messages });
   }
@@ -398,8 +414,8 @@ export const createVerificationThreadAction = createServerAction(
       throw new AppError('This answer is only available for a private discussion.', 'FORBIDDEN', 403);
     }
 
-    const evidence = (result.evidence as unknown as ResearchEvidence[] | null) ?? [];
-    const sources = (result.sources as unknown as Source[] | null) ?? [];
+    const evidence = parseAiSearchEvidence(result.evidence);
+    const sources = parseAiSearchSources(result.sources);
     const claimRows = purpose === 'verify' ? buildClaimRowsFromEvidence(evidence, sources) : [];
     if (purpose === 'verify' && claimRows.length === 0) {
       throw new AppError('No claimable evidence available for this answer. Start a plain verification thread instead.', 'VALIDATION_ERROR', 400);
@@ -412,7 +428,7 @@ export const createVerificationThreadAction = createServerAction(
 
     const moderation = await moderateThreadContent({
       content: [safeTitle, safeInitial].filter(Boolean).join('\n\n'),
-      authorId: session.user.id,
+      userId: session.user.id,
     });
     if (!moderation.success) {
       throw new AppError(moderation.reason ?? 'Thread blocked by content filter', 'FORBIDDEN', 403);
@@ -540,8 +556,8 @@ export const rematerializeClaimSetAction = createServerAction(
     if (thread.visibility === 'PUBLIC' && !latestResult.publicSourceOnly) {
       throw new AppError('The latest answer is only available for private discussion.', 'FORBIDDEN', 403);
     }
-    const evidence = (latestResult.evidence as unknown as ResearchEvidence[] | null) ?? [];
-    const sources = (latestResult.sources as unknown as Source[] | null) ?? [];
+    const evidence = parseAiSearchEvidence(latestResult.evidence);
+    const sources = parseAiSearchSources(latestResult.sources);
     const claimRows = buildClaimRowsFromEvidence(evidence, sources);
     if (claimRows.length === 0) {
       throw new AppError('No claimable evidence available in the latest AI result', 'VALIDATION_ERROR', 400);
@@ -738,9 +754,14 @@ export const voteClaimAction = createServerAction(
       });
       const current = await tx.claim.findFirst({
         where: { id: claimId, OR: [{ claimSet: { status: 'ACTIVE' } }, { claimSetId: null }] },
-        select: { confirmCount: true, disputeCount: true },
+        select: {
+          confirmCount: true,
+          disputeCount: true,
+          message: { select: { deletedAt: true } },
+        },
       });
       if (!current) throw new AppError('Claim not found', 'NOT_FOUND', 404);
+      if (current.message?.deletedAt) throw new AppError('Claim not found', 'NOT_FOUND', 404);
 
       let confirmCount = current.confirmCount;
       let disputeCount = current.disputeCount;

@@ -317,48 +317,6 @@ export class ContextualAnalyzer {
   }
 }
 
-/**
- * Synchronous moderation for content that is not a Message yet (thread title,
- * description, initial post). Reuses the regex + ML classifiers but skips the
- * rate-limit filter, which callers already apply. Returns success=false only
- * for terminal blocks; REVIEW/FLAG remain allowed until a pending-thread state
- * exists in the schema.
- */
-export async function moderateThreadContent(args: {
-  content: string;
-  authorId: string;
-  threadId?: string;
-}): Promise<ModerationResult> {
-  const message: MessageLike = {
-    content: args.content,
-    authorId: args.authorId,
-    threadId: args.threadId ?? 'new-thread',
-  };
-  const context: ConversationContext = {
-    threadId: message.threadId,
-    participantIds: [args.authorId],
-    recentHistory: [],
-  };
-
-  const regexResult = await new RegexFilter().check(message);
-  if (!regexResult.success && regexResult.action === 'BLOCK') {
-    return regexResult;
-  }
-
-  const mlResult = await new MLClassifier().analyze(message, context);
-  if (mlResult.action === 'BLOCK') {
-    return {
-      success: false,
-      action: 'BLOCK',
-      severity: mlResult.severity,
-      confidence: mlResult.confidence,
-      reason: `ML analysis: ${mlResult.categories.join(', ')}`,
-    };
-  }
-
-  return { success: true, action: 'ALLOW' };
-}
-
 export class MessageModerationPipeline {
   private rateLimitFilter = new RateLimitFilter();
   private regexFilter = new RegexFilter();
@@ -422,4 +380,43 @@ export class MessageModerationPipeline {
       degradedMl,
     };
   }
+}
+
+export type ModerateThreadContentArgs = {
+  content: string;
+  /** Legacy alias kept for existing callers (e.g. the fork-external route). */
+  authorId?: string;
+  userId?: string | null;
+  threadId?: string | null;
+  /** Chronological (oldest first); consumed by the ML prompt + contextual analyzer. */
+  recentHistory?: string[];
+};
+
+/**
+ * Moderates thread-level text (title/description/initial post) through the
+ * SAME pipeline as messages — rate limit → regex → ML → contextual — in
+ * reduced-context mode: a brand-new thread has no threadId or history yet, so
+ * context carries only the author (the rate limiter buckets by authorId alone,
+ * so the synthetic 'new-thread' id needs no special bucket) plus whatever
+ * history the caller supplies when editing. Degraded ML REVIEWs fail open
+ * exactly as on the message path; evidence verdicts and contextual escalation
+ * reject, matching posts.
+ */
+export async function moderateThreadContent(
+  args: ModerateThreadContentArgs
+): Promise<ModerationResult> {
+  const authorId = args.authorId ?? args.userId ?? '';
+  const threadId = args.threadId ?? 'new-thread';
+  const message: MessageLike = { content: args.content, authorId, threadId };
+  const context: ConversationContext = {
+    threadId,
+    participantIds: authorId ? [authorId] : [],
+    recentHistory: (args.recentHistory ?? []).map((content, i) => ({
+      id: `thread-history-${i}`,
+      content,
+      senderId: authorId || null,
+      createdAt: new Date(0),
+    })),
+  };
+  return new MessageModerationPipeline().process(message, context);
 }

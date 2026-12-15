@@ -66,5 +66,51 @@ describe('toClientMessage reaction mapping', () => {
       { emoji: '👍', count: 2, hasReacted: false },
       { emoji: '🔥', count: 1, hasReacted: true },
     ]);
+    expect(mapped.poll).to.equal(null);
+    expect(mapped.factCheckStatus).to.equal(null);
+  });
+
+  it('maps poll (with threadId) and factCheckStatus through', () => {
+    const message = {
+      id: 'm2',
+      content: 'poll post',
+      threadId: 't1',
+      senderId: 'u1',
+      parentId: null,
+      depth: 0,
+      createdAt: new Date('2026-01-01T00:00:00Z'),
+      updatedAt: new Date('2026-01-01T00:00:00Z'),
+      isEdited: false,
+      isPinned: false,
+      isAI: false,
+      deletedAt: null,
+      factCheckStatus: 'VERIFIED',
+      likeCount: 0,
+      replyCount: 0,
+      author: { id: 'u1', name: 'User', image: null },
+      reactions: [],
+      attachments: [],
+      poll: {
+        id: 'p1',
+        question: 'Pick one',
+        options: ['a', 'b'],
+        isActive: true,
+        expiresAt: null,
+        createdAt: new Date('2026-01-01T00:00:00Z'),
+      },
+    } as unknown as Parameters<typeof toClientMessage>[0];
+
+    const mapped = toClientMessage(message, { id: 't1', name: 'Thread', slug: 'thread' });
+
+    expect(mapped.factCheckStatus).to.equal('VERIFIED');
+    expect(mapped.poll).to.deep.equal({
+      id: 'p1',
+      threadId: 't1',
+      question: 'Pick one',
+      options: ['a', 'b'],
+      isActive: true,
+      expiresAt: null,
+      createdAt: new Date('2026-01-01T00:00:00Z'),
+    });
   });
 });

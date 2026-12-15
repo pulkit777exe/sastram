@@ -23,7 +23,7 @@ async function buildIncomingMessageContext(args: IncomingMessageArgs) {
     args.parentId
       ? prisma.message.findUnique({
           where: { id: args.parentId },
-          select: { threadId: true },
+          select: { threadId: true, deletedAt: true },
         })
       : Promise.resolve(null),
     prisma.message.findMany({
@@ -37,6 +37,9 @@ async function buildIncomingMessageContext(args: IncomingMessageArgs) {
       select: { id: true, name: true, slug: true, visibility: true, createdBy: true },
     }),
   ]);
+  if (parent?.deletedAt) {
+    throw new AppError('Parent message not found', 'VALIDATION_ERROR', 400);
+  }
   if (parent && parent.threadId !== args.threadId) {
     throw new AppError('Parent message belongs to a different thread', 'VALIDATION_ERROR', 400);
   }

@@ -1,5 +1,5 @@
 import { prisma } from '@/lib/infrastructure/prisma';
-import { type Prisma, type ThreadVisibility } from '@prisma/client';
+import { type FactCheckStatus, type Prisma, type ThreadVisibility } from '@prisma/client';
 import { cache } from 'react';
 import { threadAccessPolicy } from '@/lib/thread-access';
 
@@ -35,6 +35,7 @@ export type ThreadMessage = {
   isPinned: boolean;
   isAI: boolean;
   deletedAt: Date | null;
+  factCheckStatus?: FactCheckStatus | null;
   likeCount: number;
   replyCount: number;
   author: {
@@ -244,7 +245,9 @@ function mapPoll(
   return {
     id: poll.id,
     question: poll.question,
-    options: poll.options as string[],
+    options: Array.isArray(poll.options)
+      ? poll.options.filter((o): o is string => typeof o === 'string')
+      : [],
     isActive: poll.isActive,
     expiresAt: poll.expiresAt,
     createdAt: poll.createdAt,
@@ -265,6 +268,7 @@ function mapDbMessageToThreadMessage(
     isPinned: boolean;
     isAiResponse: boolean;
     deletedAt: Date | null;
+    factCheckStatus?: FactCheckStatus | null;
     likeCount: number;
     replyCount: number;
     sender: { id: string; name: string | null; image: string | null } | null;
@@ -309,6 +313,7 @@ function mapDbMessageToThreadMessage(
     isPinned: m.isPinned,
     isAI: m.isAiResponse,
     deletedAt: m.deletedAt,
+    factCheckStatus: m.factCheckStatus ?? null,
     likeCount: m.likeCount,
     replyCount: m.replyCount,
     author: resolveAuthor(m.sender, m.senderId),
@@ -360,9 +365,14 @@ function formatMessageCursor(message: { id: string; createdAt: Date }): string {
 
 async function buildMessageWhereClause(
   threadId: string,
-  cursor?: string | null
+  cursor?: string | null,
+  since?: Date
 ): Promise<Prisma.MessageWhereInput> {
-  const where: Prisma.MessageWhereInput = { threadId, ...IS_NOT_DELETED };
+  const where: Prisma.MessageWhereInput = {
+    threadId,
+    ...IS_NOT_DELETED,
+    ...(since ? { updatedAt: { gte: since } } : {}),
+  };
   if (!cursor) return where;
 
   const parsed = parseMessageCursor(cursor);
@@ -431,14 +441,18 @@ async function fetchUserReactionsByMessage(
   return byMessage;
 }
 
+// With `options.since`, only rows updated at/after `since` match (SQL-side),
+// newest-first capped at `limit` — if more than `limit` rows updated since,
+// the newest `limit` are returned and the middle is skipped.
 export async function getThreadMessagesPaginated(
   threadId: string,
   cursor?: string | null,
   limit: number = 50,
-  userId?: string
+  userId?: string,
+  options?: { since?: Date; skipCount?: boolean }
 ): Promise<PaginatedMessagesResult> {
   const effectiveLimit = Math.min(Math.max(limit, 1), 100);
-  const where = await buildMessageWhereClause(threadId, cursor);
+  const where = await buildMessageWhereClause(threadId, cursor, options?.since);
 
   const messagesPromise = prisma.message.findMany({
     where,
@@ -469,10 +483,13 @@ export async function getThreadMessagesPaginated(
     take: effectiveLimit + 1,
   });
   // KISS: count messages directly instead of relying on denormalized thread.messageCount
-  // which requires an extra thread lookup and fails when prisma.thread is mocked
-  const totalCountPromise = prisma.message.count({
-    where: { threadId, deletedAt: null },
-  });
+  // which requires an extra thread lookup and fails when prisma.thread is mocked.
+  // Since-mode (backfill) skips the count entirely — callers there discard it.
+  const totalCountPromise = options?.skipCount
+    ? Promise.resolve(0)
+    : prisma.message.count({
+        where: { threadId, deletedAt: null },
+      });
   const [messages, totalCount] = await Promise.all([messagesPromise, totalCountPromise]);
 
   const hasMore = messages.length > effectiveLimit;

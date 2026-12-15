@@ -5,6 +5,7 @@ import { aiService } from '@/lib/ai';
 import { GeminiService } from '@/lib/ai/gemini';
 import { OpenAIService } from '@/lib/ai/openai';
 import { MessageService } from '@/modules/messages/moderation-processor';
+import { moderateThreadContent } from '@/lib/services/moderation';
 import { resetEnvCache } from '@/lib/config/env';
 
 describe('MessageService moderation gate-then-write', () => {
@@ -27,7 +28,7 @@ describe('MessageService moderation gate-then-write', () => {
 
   // Enable ML moderation and stub the provider seam (aiService singleton used
   // by MLClassifier). providerKey:false exercises the missing-key short-circuit.
-  function enableMlWithToxicity(impl: () => Promise<number>, opts: { providerKey?: boolean } = {}) {
+  function enableMlWithToxicity(impl: (text: string) => Promise<number>, opts: { providerKey?: boolean } = {}) {
     process.env.CONTENT_MODERATION_ENABLED = 'true';
     process.env.AI_PROVIDER = 'gemini';
     if (opts.providerKey === false) {
@@ -212,5 +213,58 @@ describe('MessageService moderation gate-then-write', () => {
     expect(result.messageId).to.equal(undefined);
     expect(transactionCalls).to.equal(0);
     expect(messageCreateCalls).to.equal(0);
+  });
+
+  it('moderateThreadContent (thread path) runs the same pipeline: regex BLOCK', async () => {
+    const result = await moderateThreadContent({
+      content: 'a blockedword title',
+      userId: 'gate-user-t1',
+    });
+    expect(result.success).to.equal(false);
+    expect(result.action).to.equal('BLOCK');
+    expect(result.reason).to.include('Matched rule');
+  });
+
+  it('moderateThreadContent: degraded ML fail-opens as ALLOW-through', async () => {
+    enableMlWithToxicity(async () => {
+      throw new Error('provider down');
+    });
+    const result = await moderateThreadContent({
+      content: 'a perfectly civil title',
+      userId: 'gate-user-t2',
+    });
+    expect(result.success).to.equal(true);
+    expect(result.action).to.equal('REVIEW');
+    expect(result.degradedMl).to.equal(true);
+  });
+
+  it('moderateThreadContent: evidence REVIEW rejects like the message path', async () => {
+    enableMlWithToxicity(async () => 0.8);
+    const result = await moderateThreadContent({
+      content: 'a perfectly civil title',
+      userId: 'gate-user-t3',
+    });
+    expect(result.success).to.equal(false);
+    expect(result.action).to.equal('REVIEW');
+    expect(result.degradedMl).to.not.equal(true);
+  });
+
+  it('moderateThreadContent: caller history reaches ML prompt + contextual escalation applies', async () => {
+    const prompts: string[] = [];
+    enableMlWithToxicity(async (text: string) => {
+      prompts.push(text);
+      return 0;
+    });
+    const result = await moderateThreadContent({
+      content: 'THIS IS ALL CAPS SHOUTING TEXT',
+      userId: 'gate-user-t4',
+      threadId: 'thread-1',
+      recentHistory: ['short one', 'short two', 'short three'],
+    });
+    expect(prompts[0]).to.include('short one');
+    expect(prompts[0]).to.include('THIS IS ALL CAPS SHOUTING TEXT');
+    expect(result.success).to.equal(false);
+    expect(result.action).to.equal('REVIEW');
+    expect(result.reason).to.include('Contextual escalation');
   });
 });

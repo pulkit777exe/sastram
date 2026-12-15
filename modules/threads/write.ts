@@ -49,20 +49,8 @@ export async function createThread(payload: {
         content: payload.initialMessage,
         createdAt: thread.messages[0].createdAt,
       };
-      // Same payload the post-commit enqueue carried (see actions.ts history):
-      // partial message with sender stub { id, name: null, image: null }.
-      const outboxPayload = {
-        threadId: thread.id,
-        messages: [
-          {
-            id: thread.messages[0].id,
-            content: payload.initialMessage,
-            senderId: payload.createdBy,
-            sender: { id: payload.createdBy, name: null, image: null },
-            createdAt: thread.messages[0].createdAt,
-          },
-        ],
-      };
+      // Slim payload: workers refetch message/sender by id.
+      const outboxPayload = { threadId: thread.id, messageId: thread.messages[0].id };
       await enqueueOutbox(tx, AIJobType.GENERATE_THREAD_DNA, outboxPayload);
       await enqueueOutbox(tx, AIJobType.CALCULATE_RESOLUTION_SCORE, outboxPayload);
     }

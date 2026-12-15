@@ -7,18 +7,20 @@ import { loadThreadMessages, backfillThreadMessages } from '@/modules/threads/ac
 const THREAD_ID = 'ctestthreadid0001';
 const MESSAGE_ID = 'ctestmessageid0001';
 
-type PaginatedArgs = { where?: { OR?: unknown } };
+type PaginatedArgs = { where?: { OR?: unknown; updatedAt?: { gte: Date } } };
 
 describe('loadThreadMessages cursor contract', () => {
   let sessionStubs: Mock[];
   let headersStub: Mock;
   let restorePrisma: () => void;
   let findManyArgs: PaginatedArgs | undefined;
+  let countCalls: number;
 
   beforeEach(() => {
     sessionStubs = stubAuth();
     headersStub = stubHeaders();
     findManyArgs = undefined;
+    countCalls = 0;
     restorePrisma = installFakePrisma({
       // PUBLIC thread: read gate passes with no invitation lookup.
       'thread.findUnique': async () => ({
@@ -32,7 +34,10 @@ describe('loadThreadMessages cursor contract', () => {
         findManyArgs = args;
         return [];
       },
-      'message.count': async () => 0,
+      'message.count': async () => {
+        countCalls += 1;
+        return 0;
+      },
     });
   });
 
@@ -67,5 +72,8 @@ describe('loadThreadMessages cursor contract', () => {
     });
     expect(result.error).to.be.null;
     expect(result.data!.messages).to.deep.equal([]);
+    // Since filter runs in SQL and the discarded count query is skipped.
+    expect(findManyArgs?.where?.updatedAt).to.deep.equal({ gte: new Date('2026-01-01T00:00:00.000Z') });
+    expect(countCalls).to.equal(0);
   });
 });

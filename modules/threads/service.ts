@@ -42,14 +42,14 @@ function resolveClientSender(message: ReadThreadMessage): { id: string; name: st
  */
 export function toClientMessage(
   message: ReadThreadMessage,
-  thread: { id: string; name: string; slug: string }
+  thread?: { id: string; name?: string; slug?: string }
 ): Message {
   const sender = resolveClientSender(message);
   const attachments = (message.attachments ?? []).map(mapAttachment);
   return {
     id: message.id,
     content: message.content,
-    threadId: thread.id,
+    threadId: thread?.id ?? message.threadId,
     senderId: message.senderId,
     parentId: message.parentId,
     depth: message.depth,
@@ -58,13 +58,25 @@ export function toClientMessage(
     likeCount: message.likeCount,
     replyCount: message.replyCount,
     isAiResponse: message.isAI,
+    factCheckStatus: message.factCheckStatus ?? null,
     isLiked: message.likedByUser ?? false,
     createdAt: message.createdAt,
     updatedAt: message.updatedAt,
     deletedAt: message.deletedAt,
     sender,
-    thread,
     attachments,
+    poll: message.poll
+      ? {
+          id: message.poll.id,
+          threadId: message.threadId,
+          question: message.poll.question,
+          options: [...message.poll.options],
+          isActive: message.poll.isActive,
+          expiresAt: message.poll.expiresAt,
+          createdAt: message.poll.createdAt,
+          ...(message.poll.votes ? { votes: message.poll.votes } : {}),
+        }
+      : null,
     reactions: (message.reactions ?? []).map((reaction) => ({
       emoji: reaction.type,
       count: reaction._count,
