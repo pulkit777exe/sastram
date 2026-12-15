@@ -18,6 +18,7 @@ import { AppError } from '@/lib/utils/errors';
 import { resolveReport as resolveReportService } from './service';
 import { rateLimit } from '@/lib/services/rate-limit';
 import type { MyReportListItem } from './types';
+import { buildReportStats, calculateTrustScore } from './stats';
 
 
 // ── Shared select constants ────────────────────────────────────────────────
@@ -402,15 +403,6 @@ export const getReports = createServerAction(
   }
 );
 
-// Category drives severity; there is no separate priority column on Report.
-const CATEGORY_SEVERITY: Record<string, 'critical' | 'high' | 'medium' | 'low'> = {
-  SPAM: 'low',
-  HARASSMENT: 'high',
-  MISINFORMATION: 'high',
-  ADULT_CONTENT: 'medium',
-  OTHER: 'low',
-};
-
 export const getReportStats = createServerAction(
   { schema: emptyActionSchema, actionName: 'getReportStats' },
   async () => {
@@ -429,28 +421,9 @@ export const getReportStats = createServerAction(
       prisma.report.count({ where: { status: 'PENDING', reporterId: null } }),
     ]);
 
-    const bySeverity = buildSeverityBreakdown(pendingByCategory);
-
-    return actionSuccess({
-      total,
-      pending,
-      ...bySeverity,
-      resolvedToday,
-      autoModActions: autoModCount,
-    });
+    return actionSuccess(buildReportStats({ total, pending, resolvedToday, pendingByCategory, autoModCount }));
   }
 );
-
-function buildSeverityBreakdown(
-  pendingByCategory: Array<{ category: string; _count: number }>
-): Record<'critical' | 'high' | 'medium' | 'low', number> {
-  const bySeverity = { critical: 0, high: 0, medium: 0, low: 0 };
-  for (const cat of pendingByCategory) {
-    const severity = CATEGORY_SEVERITY[cat.category] ?? 'low';
-    bySeverity[severity] += cat._count;
-  }
-  return bySeverity;
-}
 
 // ── getReportWithContext helpers ───────────────────────────────────────────
 async function fetchReportWithRelations(reportId: string) {
@@ -504,11 +477,6 @@ async function fetchReportContext(report: NonNullable<Awaited<ReturnType<typeof 
       ? violationHistory.length
       : await prisma.userBan.count({ where: { userId: senderId } });
   return [surroundingMessages, violationHistory, similarReports, userBanCount, userReportCount, reporterTotalReports] as const;
-}
-
-function calculateTrustScore(accountAgeDays: number, banCount: number, reportCount: number): number {
-  const raw = 50 + accountAgeDays * 0.5 - banCount * 20 - reportCount * 5;
-  return Math.max(0, Math.min(100, raw));
 }
 
 function mapSurroundingMessages(
