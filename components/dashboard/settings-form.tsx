@@ -13,7 +13,9 @@ import {
   updateProfilePrivacyAction,
   updateUserPreferencesAction,
 } from '@/modules/users/actions';
-import { useFormStatus } from 'react-dom';
+import { useForm } from 'react-hook-form';
+import { zodResolver } from '@hookform/resolvers/zod';
+import { profileUpdateSchema, type ProfileUpdateInput } from '@/modules/users/schemas';
 import { toasts } from '@/lib/utils/toast';
 import { useState, useRef } from 'react';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
@@ -45,8 +47,7 @@ interface SettingsFormProps {
   };
 }
 
-function SubmitButton() {
-  const { pending } = useFormStatus();
+function SubmitButton({ pending }: { pending: boolean }) {
   return (
     <Button
       type="submit"
@@ -59,12 +60,23 @@ function SubmitButton() {
 }
 
 export function SettingsForm({ user }: SettingsFormProps) {
-  const [name, setName] = useState(user.name || '');
-  const [bio, setBio] = useState(user.bio || '');
-  const [location, setLocation] = useState(user.location || '');
-  const [website, setWebsite] = useState(user.website || '');
-  const [twitter, setTwitter] = useState(user.twitter || '');
-  const [github, setGithub] = useState(user.github || '');
+  const {
+    register,
+    handleSubmit,
+    setError,
+    clearErrors,
+    formState: { errors, isSubmitting },
+  } = useForm<ProfileUpdateInput>({
+    resolver: zodResolver(profileUpdateSchema),
+    defaultValues: {
+      name: user.name || '',
+      bio: user.bio || '',
+      location: user.location || '',
+      website: user.website || '',
+      twitter: user.twitter || '',
+      github: user.github || '',
+    },
+  });
   const [avatarUrl, setAvatarUrl] = useState(user.image || '');
   const [bannerUrl, setBannerUrl] = useState(user.bannerUrl || '');
   const [uploadingAvatar, setUploadingAvatar] = useState(false);
@@ -72,25 +84,15 @@ export function SettingsForm({ user }: SettingsFormProps) {
   const [avatarError, setAvatarError] = useState<string | null>(null);
   const [bannerError, setBannerError] = useState<string | null>(null);
   const [profilePrivacy, setProfilePrivacy] = useState(user.profilePrivacy || 'PUBLIC');
-  const [fieldErrors, setFieldErrors] = useState<Record<string, string[]>>({});
-  const [formError, setFormError] = useState<string | null>(null);
   const [notifError, setNotifError] = useState<string | null>(null);
   const [privacyError, setPrivacyError] = useState<string | null>(null);
-  const nameError = fieldErrors.name?.[0];
-  const bioError = fieldErrors.bio?.[0];
-  const locationError = fieldErrors.location?.[0];
-  const websiteError = fieldErrors.website?.[0];
-  const twitterError = fieldErrors.twitter?.[0];
-  const githubError = fieldErrors.github?.[0];
-
-  const clearFieldError = (field: string) => {
-    setFieldErrors((prev) => {
-      if (!prev[field]) return prev;
-      const next = { ...prev };
-      delete next[field];
-      return next;
-    });
-  };
+  const nameError = errors.name?.message;
+  const bioError = errors.bio?.message;
+  const locationError = errors.location?.message;
+  const websiteError = errors.website?.message;
+  const twitterError = errors.twitter?.message;
+  const githubError = errors.github?.message;
+  const formError = errors.root?.message;
 
   const preferences = parseUserPreferences(user.preferences);
   const avatarInputRef = useRef<HTMLInputElement>(null);
@@ -164,18 +166,24 @@ export function SettingsForm({ user }: SettingsFormProps) {
     toasts.saved();
   }
 
-  async function handleSubmit(formData: FormData) {
-    setFieldErrors({});
-    setFormError(null);
-    const result = await updateUserProfile(formData);
+  const onSubmit = handleSubmit(async (values) => {
+    clearErrors();
+    const result = await updateUserProfile(values);
     if (result?.error) {
       const { _root, ...fieldLevel } = result.fieldErrors ?? {};
-      setFieldErrors(fieldLevel);
-      setFormError(_root?.[0] ?? (Object.keys(fieldLevel).length === 0 ? result.error : null));
+      for (const [field, messages] of Object.entries(fieldLevel)) {
+        if (messages?.[0]) {
+          setError(field as keyof ProfileUpdateInput, { type: 'server', message: messages[0] });
+        }
+      }
+      const rootMessage = _root?.[0] ?? (Object.keys(fieldLevel).length === 0 ? result.error : null);
+      if (rootMessage) {
+        setError('root', { type: 'server', message: rootMessage });
+      }
     } else {
       toasts.saved();
     }
-  }
+  });
 
   async function handleAvatarUpload(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
@@ -244,7 +252,7 @@ export function SettingsForm({ user }: SettingsFormProps) {
           </div>
         </div>
 
-        <form action={handleSubmit} className="space-y-4">
+        <form noValidate onSubmit={onSubmit} className="space-y-4">
           {formError && (
             <p id="profile-form-error" role="alert" className="text-sm text-destructive">
               {formError}
@@ -372,12 +380,7 @@ export function SettingsForm({ user }: SettingsFormProps) {
             </Label>
             <Input
               id="name"
-              name="name"
-              value={name}
-              onChange={(e) => {
-                setName(e.target.value);
-                if (nameError) clearFieldError('name');
-              }}
+              {...register('name')}
               aria-invalid={!!nameError}
               aria-describedby={nameError ? 'name-error' : undefined}
               className="h-11 rounded-card border-line bg-background text-ink focus-visible:ring-2 focus-visible:ring-brand/50 transition-all"
@@ -394,13 +397,8 @@ export function SettingsForm({ user }: SettingsFormProps) {
             </Label>
             <Textarea
               id="bio"
-              name="bio"
               rows={3}
-              value={bio}
-              onChange={(e) => {
-                setBio(e.target.value);
-                if (bioError) clearFieldError('bio');
-              }}
+              {...register('bio')}
               placeholder="Tell us about yourself..."
               aria-invalid={!!bioError}
               aria-describedby={bioError ? 'bio-error' : undefined}
@@ -418,12 +416,7 @@ export function SettingsForm({ user }: SettingsFormProps) {
             </Label>
             <Input
               id="location"
-              name="location"
-              value={location}
-              onChange={(e) => {
-                setLocation(e.target.value);
-                if (locationError) clearFieldError('location');
-              }}
+              {...register('location')}
               placeholder="City, Country"
               aria-invalid={!!locationError}
               aria-describedby={locationError ? 'location-error' : undefined}
@@ -441,13 +434,8 @@ export function SettingsForm({ user }: SettingsFormProps) {
             </Label>
             <Input
               id="website"
-              name="website"
               type="url"
-              value={website}
-              onChange={(e) => {
-                setWebsite(e.target.value);
-                if (websiteError) clearFieldError('website');
-              }}
+              {...register('website')}
               placeholder="https://example.com"
               aria-invalid={!!websiteError}
               aria-describedby={websiteError ? 'website-error' : undefined}
@@ -465,12 +453,7 @@ export function SettingsForm({ user }: SettingsFormProps) {
             </Label>
             <Input
               id="twitter"
-              name="twitter"
-              value={twitter}
-              onChange={(e) => {
-                setTwitter(e.target.value);
-                if (twitterError) clearFieldError('twitter');
-              }}
+              {...register('twitter')}
               placeholder="@username"
               aria-invalid={!!twitterError}
               aria-describedby={twitterError ? 'twitter-error' : undefined}
@@ -488,12 +471,7 @@ export function SettingsForm({ user }: SettingsFormProps) {
             </Label>
             <Input
               id="github"
-              name="github"
-              value={github}
-              onChange={(e) => {
-                setGithub(e.target.value);
-                if (githubError) clearFieldError('github');
-              }}
+              {...register('github')}
               placeholder="username"
               aria-invalid={!!githubError}
               aria-describedby={githubError ? 'github-error' : undefined}
@@ -517,7 +495,7 @@ export function SettingsForm({ user }: SettingsFormProps) {
             />
           </div>
           <div className="pt-2">
-            <SubmitButton />
+            <SubmitButton pending={isSubmitting} />
           </div>
         </form>
       </div>

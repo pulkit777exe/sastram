@@ -129,7 +129,7 @@ export function InlineReplyBox({
         <div className="flex gap-2.5">
           <Avatar className="w-7 h-7 shrink-0 mt-0.5">
             <AvatarImage src={currentUser.image || ''} />
-            <AvatarFallback className="text-xs bg-brand/15 text-brand">
+            <AvatarFallback className="text-xs bg-brand/15 text-[#2159cd]">
               {currentUser.name?.substring(0, 2).toUpperCase() || 'ME'}
             </AvatarFallback>
           </Avatar>

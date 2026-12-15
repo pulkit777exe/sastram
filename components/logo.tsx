@@ -84,14 +84,13 @@ export function LogoLoader({ theme = 'light', size = 64, duration = 2.4, classNa
   const fill = resolved === 'dark' ? THEME_COLORS.dark : 'var(--brand)';
 
   return (
-    <span
+    <output
       className={`sastram-loader ${className ?? ''}`}
       style={{
         '--sastram-loader-size': `${size}px`,
         '--sastram-loader-duration': `${Math.max(duration, 0.8)}s`,
         '--sastram-loader-color': fill,
       } as CSSProperties}
-      role="status"
       aria-label="Loading Sastram"
     >
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" aria-hidden="true">
@@ -114,6 +113,6 @@ export function LogoLoader({ theme = 'light', size = 64, duration = 2.4, classNa
         <rect className="sastram-loader-trace trace-a" x="11" y="11" width="50" height="50" rx="19" />
         <rect className="sastram-loader-trace trace-b" x="39" y="39" width="50" height="50" rx="19" />
       </svg>
-    </span>
+    </output>
   );
 }

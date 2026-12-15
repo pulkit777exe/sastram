@@ -71,7 +71,7 @@ export const InlineReplyThread = React.memo(function InlineReplyThread({ replies
               className="w-5 h-5 ring-2 ring-card"
             >
               <AvatarImage src={sender.image || ''} />
-              <AvatarFallback className="bg-brand/15 text-brand text-xs font-bold">
+              <AvatarFallback className="bg-brand/15 text-[#2159cd] text-xs font-bold">
                 {sender.name?.substring(0, 1).toUpperCase() || 'U'}
               </AvatarFallback>
             </Avatar>
@@ -193,7 +193,7 @@ function ReplyItem({
     >
       <Avatar className="w-4 h-4 mt-0.5 shrink-0">
         <AvatarImage src={reply.sender?.image || ''} />
-        <AvatarFallback className="bg-brand/10 text-brand text-xs font-bold">
+        <AvatarFallback className="bg-brand/10 text-[#2159cd] text-xs font-bold">
           {reply.sender?.name?.substring(0, 1).toUpperCase() || 'U'}
         </AvatarFallback>
       </Avatar>

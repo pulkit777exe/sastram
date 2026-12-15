@@ -4,15 +4,15 @@ import { SerifHeading } from '@/components/layout/serif-heading';
 
 export function PublicFooter() {
   return (
-    <footer className="bg-brand text-white">
+    <footer className="bg-[#2159cd] text-white">
       <div className="max-w-5xl mx-auto px-6 pt-20 pb-10">
         <SerifHeading as="h2" className="text-4xl md:text-6xl tracking-tight mb-16 leading-[1.1] block">
           Imagine a world with better discussions
         </SerifHeading>
         <div className="grid grid-cols-2 md:grid-cols-4 gap-8 mb-16 text-sm">
           <div>
-            <p className="font-semibold mb-3 text-white/90">Product</p>
-            <div className="space-y-2 text-white/60">
+            <p className="font-semibold mb-3 text-white">Product</p>
+            <div className="space-y-2 text-white/80">
               <Link href="/#features" className="block hover:text-white transition-colors">
                 Features
               </Link>
@@ -25,8 +25,8 @@ export function PublicFooter() {
             </div>
           </div>
           <div>
-            <p className="font-semibold mb-3 text-white/90">Platform</p>
-            <div className="space-y-2 text-white/60">
+            <p className="font-semibold mb-3 text-white">Platform</p>
+            <div className="space-y-2 text-white/80">
               <a
                 href="https://github.com/pulkit777exe/sastram"
                 target="_blank"
@@ -41,8 +41,8 @@ export function PublicFooter() {
             </div>
           </div>
           <div>
-            <p className="font-semibold mb-3 text-white/90">Legal</p>
-            <div className="space-y-2 text-white/60">
+            <p className="font-semibold mb-3 text-white">Legal</p>
+            <div className="space-y-2 text-white/80">
               <Link href="/privacy" className="block hover:text-white transition-colors">
                 Privacy
               </Link>
@@ -61,8 +61,8 @@ export function PublicFooter() {
             </div>
           </div>
           <div>
-            <p className="font-semibold mb-3 text-white/90">Stack</p>
-            <div className="space-y-2 text-white/60">
+            <p className="font-semibold mb-3 text-white">Stack</p>
+            <div className="space-y-2 text-white/80">
               <span className="block">Next.js 16</span>
               <span className="block">Prisma + PostgreSQL</span>
               <span className="block">Upstash Redis + QStash</span>
@@ -74,7 +74,7 @@ export function PublicFooter() {
             <Logo className="h-4 w-4 shrink-0" />
             <span className="font-semibold text-sm">Sastram</span>
           </div>
-          <p className="text-xs text-white/50">&copy; 2026 Sastram. Open source.</p>
+          <p className="text-xs text-white/80">&copy; 2026 Sastram. Open source.</p>
         </div>
       </div>
     </footer>

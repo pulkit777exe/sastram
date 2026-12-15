@@ -172,9 +172,7 @@ export function SkeletonSwap({
       </AnimatePresence>
 
       {label ? (
-        <span role="status" className="sr-only">
-          {ready ? `${label} loaded` : ""}
-        </span>
+        <output className="sr-only">{ready ? `${label} loaded` : ""}</output>
       ) : null}
     </div>
     /* eslint-enable jsx-a11y/no-noninteractive-tabindex */

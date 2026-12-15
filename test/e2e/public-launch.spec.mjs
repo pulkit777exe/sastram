@@ -3,10 +3,10 @@ import AxeBuilder from "@axe-core/playwright";
 
 test.use({ storageState: { cookies: [], origins: [] } });
 
-// Axe gates structural WCAG 2.0/2.1 A+AA regressions on key pages. Known debt excluded:
-// - color-contrast: muted ink tokens pending a design-token contrast audit (palette decision, not a markup fix).
-const AXE_EXCLUDED_RULES = new Set(["color-contrast"]);
-const axeFailures = (violations) => violations.filter((v) => !AXE_EXCLUDED_RULES.has(v.id));
+// Axe gates WCAG 2.0/2.1 A+AA on key pages with no exclusions: color-contrast
+// tokens were audited (wave-4) to >=4.5 computed; rendered-opacity instances
+// are fixed at the call site instead of excluded.
+const axeFailures = (violations) => violations;
 
 test("landing page supports keyboard navigation and boots its theme under CSP", async ({ page }) => {
   const response = await page.goto("/");
@@ -27,7 +27,7 @@ test("landing page supports keyboard navigation and boots its theme under CSP", 
   await expect(page.locator('video[aria-label="Sastram product demo"]')).toHaveJSProperty("controls", true);
 });
 
-test("landing page has no axe WCAG 2.0/2.1 A+AA violations (excl. known color-contrast debt)", async ({ page }) => {
+test("landing page has no axe WCAG 2.0/2.1 A+AA violations", async ({ page }) => {
   await page.goto("/");
   await expect(page.locator("h1").first()).toBeVisible();
   const results = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa"]).analyze();

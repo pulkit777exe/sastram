@@ -222,7 +222,7 @@ function CompactTimestamp({ time }: { time: Date | string }) {
     hour12: false,
   });
   return (
-    <span className="absolute left-2 top-2.5 text-xs text-muted-foreground/40 opacity-0 group-hover:opacity-100 select-none w-8 text-right font-mono transition-opacity">
+    <span className="absolute left-2 top-2.5 text-xs text-muted-foreground opacity-0 group-hover:opacity-100 select-none w-8 text-right font-mono transition-opacity">
       {timeStr}
     </span>
   );
@@ -458,7 +458,7 @@ const MessageRow = React.memo(function MessageRow({
   return (
     <>
       {isFirstUnread && (
-        <div className="flex items-center gap-2.5 my-3" role="separator" aria-label="New messages indicator">
+        <div className="flex items-center gap-2.5 my-3">
           <div className="flex-1 h-px bg-brand/30" />
           <span className="text-xs text-brand font-bold uppercase tracking-wider whitespace-nowrap bg-surface px-2.5">
             New messages
@@ -480,7 +480,7 @@ const MessageRow = React.memo(function MessageRow({
         ) : (
           <Avatar className="w-8 h-8 mt-0.5 shrink-0 ring-1 ring-line/30">
             <AvatarImage src={message.sender?.image || ''} />
-            <AvatarFallback className="bg-brand/10 text-brand text-xs font-bold">
+            <AvatarFallback className="bg-brand/10 text-[#2159cd] text-xs font-bold">
               {message.sender?.name?.substring(0, 2).toUpperCase() || 'U'}
             </AvatarFallback>
           </Avatar>
@@ -513,7 +513,7 @@ const MessageRow = React.memo(function MessageRow({
                 </Badge>
               )}
               {message.truncated && (
-                <span className="text-xs text-ink-3/60 italic">
+                <span className="text-xs text-ink-2 italic">
                   (truncated)
                 </span>
               )}
@@ -523,7 +523,7 @@ const MessageRow = React.memo(function MessageRow({
                   Pinned
                 </span>
               )}
-              <span className="text-xs text-ink-3/60 font-medium">
+              <span className="text-xs text-ink-2 font-medium">
                 <TimeAgo date={message.createdAt} />
               </span>
               {message.isEdited && (

@@ -193,9 +193,9 @@ export function SynthesisCard({
       {!isStreaming && (
         <div className="space-y-3 border-t border-line px-4 py-3 sm:px-5">
           {saveFailed ? (
-            <p role="status" className="text-sm text-ink-2">
+            <output className="block text-sm text-ink-2">
               This answer is visible here, but it couldn’t be saved to history. Start a new search to try saving another answer.
-            </p>
+            </output>
           ) : (
             <>
               <p className="text-sm text-ink-2">

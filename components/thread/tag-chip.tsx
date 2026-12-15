@@ -27,7 +27,7 @@ function getTagStyle(tag: TagChipProps['tag']): React.CSSProperties {
   }
   return {
     backgroundColor: 'color-mix(in srgb, var(--brand) 12%, transparent)',
-    color: 'var(--brand)',
+    color: 'var(--brand-hover)',
     borderColor: 'color-mix(in srgb, var(--brand) 25%, transparent)',
   };
 }

@@ -237,9 +237,7 @@ export function TaskSteps({
           );
         })}
       </ol>
-      <span role="status" className="sr-only">
-        {spoken}
-      </span>
+      <output className="sr-only">{spoken}</output>
       <span className="sr-only" aria-live={complete || failed ? "polite" : "off"}>
         {getLiveStatus(complete, failed)}
       </span>

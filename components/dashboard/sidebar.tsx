@@ -553,7 +553,7 @@ function NavItem({ icon: Icon, label, href, active = false, collapsed, badge, on
       className={cn(
         'group flex items-center gap-3 px-3 py-2 rounded-control cursor-pointer transition-all duration-200',
         active
-          ? 'bg-brand/5 text-brand shadow-card border-r-2 border-brand'
+          ? 'bg-brand/5 text-[#2159cd] shadow-card border-r-2 border-brand'
           : 'text-ink-3 hover:text-ink hover:bg-hover',
         collapsed && 'justify-center'
       )}
@@ -564,7 +564,7 @@ function NavItem({ icon: Icon, label, href, active = false, collapsed, badge, on
         size={18}
         className={cn(
           'transition-colors shrink-0',
-          active ? 'text-brand' : 'text-ink-3 group-hover:text-ink'
+          active ? 'text-[#2159cd]' : 'text-ink-3 group-hover:text-ink'
         )}
         animateOnHover
       />

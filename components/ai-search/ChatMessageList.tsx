@@ -203,9 +203,9 @@ export function ChatMessageList({
             )}
 
             {slowHint && (
-              <p role="status" className="text-xs text-ink-2 motion-safe:animate-pulse">
+              <output className="block text-xs text-ink-2 motion-safe:animate-pulse">
                 This is taking longer than usual — still working on it…
-              </p>
+              </output>
             )}
 
             {onAbort && (

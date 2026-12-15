@@ -51,7 +51,7 @@ export function NotificationList({ notifications: initial }: NotificationListPro
   const [hasMore, setHasMore] = useState(initial.length >= 20);
   const router = useRouter();
   const { decrementNotificationCount, setNotificationCount } = useNotification();
-  const sentinelRef = useRef<HTMLDivElement | null>(null);
+  const sentinelRef = useRef<HTMLOutputElement | null>(null);
 
   const handleClick = async (notification: NotificationItem) => {
     if (!notification.isRead) {
@@ -334,13 +334,13 @@ export function NotificationList({ notifications: initial }: NotificationListPro
       </div>
 
       {hasMore && (
-        <div ref={sentinelRef} className="h-8 flex items-center justify-center" role="status" aria-live="polite">
+        <output ref={sentinelRef} className="h-8 flex items-center justify-center" aria-live="polite">
           {isLoadingMore && <span className="text-xs text-ink-3">Loading more...</span>}
-        </div>
+        </output>
       )}
 
       {!hasMore && notifications.length > 20 && (
-        <div className="text-center text-xs text-ink-3 py-2" role="status" aria-live="polite">No more notifications</div>
+        <output className="block text-center text-xs text-ink-3 py-2" aria-live="polite">No more notifications</output>
       )}
     </div>
   );

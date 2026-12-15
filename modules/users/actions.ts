@@ -16,7 +16,8 @@ import { createServerAction, withValidation } from '@/lib/utils/server-action';
 import { actionFailure, actionSuccess, type ActionErrorCode } from '@/lib/utils/server-action';
 import { paginationSchema, userIdSchema } from '@/lib/utils/validation-common';
 import { verifyPassword } from 'better-auth/crypto';
-import { sanitizeUserContent, isSafePublicUrl } from '@/lib/services/content-safety';
+import { sanitizeUserContent } from '@/lib/services/content-safety';
+import { profileUpdateSchema } from './schemas';
 import { rateLimit } from '@/lib/services/rate-limit';
 
 const fileSchema = z.object({
@@ -137,6 +138,7 @@ async function uploadProfileImage(
     }
     const kind = resolveAttachmentKind(folder);
     const [stored] = await store([file], { kind, userId: session.user.id });
+    if (!stored) throw new Error('Profile image storage returned no result');
 
     await prisma.user.update({
       where: { id: session.user.id },
@@ -156,14 +158,7 @@ async function uploadProfileImage(
 }
 
 export const updateUserProfile = withValidation(
-  z.object({
-    name: z.string().trim().max(50).optional().or(z.literal('')),
-    bio: z.string().trim().max(500).optional().or(z.literal('')),
-    location: z.string().trim().max(100).optional().or(z.literal('')),
-    website: z.string().url().or(z.literal('')).optional().or(z.literal('')).refine((v) => !v || isSafePublicUrl(v), { message: 'Invalid or unsafe URL' }),
-    twitter: z.string().trim().max(50).optional().or(z.literal('')),
-    github: z.string().trim().max(50).optional().or(z.literal('')),
-  }),
+  profileUpdateSchema,
   'updateUserProfile',
   async (data) => {
     const session = await requireSession();

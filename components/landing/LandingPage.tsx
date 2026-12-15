@@ -315,9 +315,9 @@ export function LandingPage({ user }: LandingPageProps) {
     <div className="min-h-screen bg-background text-foreground">
       {/* Announcement banner */}
       <div className="bg-brand/8 border-b border-brand/15 text-center py-2 px-4">
-        <p className="text-xs text-muted-foreground">
+        <p className="text-xs text-foreground">
           Open source discussion and research platform. MIT licensed.{' '}
-          <Link href="#features" className="text-brand font-medium hover:underline">
+          <Link href="#features" className="text-[#2159cd] font-medium hover:underline">
             See what&apos;s included →
           </Link>
         </p>

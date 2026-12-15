@@ -28,9 +28,8 @@ export function BanAppealForm({ hasPendingAppeal }: BanAppealFormProps) {
 
   if (status.type === 'success') {
     return (
-      <div
-        className="rounded-card border border-green-500/30 bg-green-500/10 p-4 text-left text-sm"
-        role="status"
+      <output
+        className="block rounded-card border border-green-500/30 bg-green-500/10 p-4 text-left text-sm"
         aria-live="polite"
       >
         <p className="font-medium text-green-700 dark:text-green-400">Appeal submitted</p>
@@ -38,7 +37,7 @@ export function BanAppealForm({ hasPendingAppeal }: BanAppealFormProps) {
           Your appeal is pending review. Moderators will evaluate it and you&apos;ll be notified of
           the decision. Submitting an appeal does not guarantee reinstatement.
         </p>
-      </div>
+      </output>
     );
   }
 

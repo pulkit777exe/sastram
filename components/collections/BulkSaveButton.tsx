@@ -124,9 +124,9 @@ export const BulkSaveButton = memo(function BulkSaveButton({ items, label }: { i
           )}
           <div className="max-h-40 overflow-y-auto space-y-0.5">
             {loading ? (
-              <p className="flex items-center gap-2 px-2 py-2 text-xs text-ink-3" role="status" aria-live="polite">
+              <output className="flex items-center gap-2 px-2 py-2 text-xs text-ink-3" aria-live="polite">
                 <Loader2 size={12} className="animate-spin" /> Loading...
-              </p>
+              </output>
             ) : (
               collections.map((c) => (
                 <button
