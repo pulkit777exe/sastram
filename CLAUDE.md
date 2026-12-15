@@ -11,6 +11,7 @@ Canonical agent/coding-harness guide: [`AGENTS.md`](./AGENTS.md). Follow it for 
 - [`docs/DOC-MISMATCHES.md`](./docs/DOC-MISMATCHES.md) — doc-vs-code mismatch log
 - [`docs/MIGRATION-RUNBOOK.md`](./docs/MIGRATION-RUNBOOK.md) — migration safety/apply status
 - [`docs/DEPLOYMENT.md`](./docs/DEPLOYMENT.md) — release/probes/crons/rollback
+- [`docs/PROJECT-STATE.md`](./docs/PROJECT-STATE.md) — current-state entry point for humans/agents
 - [`CONTRIBUTING.md`](./CONTRIBUTING.md) — contribution workflow
 
 For current commands, conventions, and module/layout details, use `AGENTS.md` and the canonical docs above (do not treat this file as a second source of truth).

@@ -1,6 +1,6 @@
 # Migration Runbook
 
-## Migration status (as of 2026-12-04)
+## Migration status (as of 2026-12-15)
 
 Applied to the configured Neon development DB (`ep-gentle-king-aoowzin1.../neondb`, direct endpoint via Prisma config) on 2026-12-04 using `bunx prisma migrate deploy`. Smoke check confirmed new tables queryable (`claim_sets`, `report_appeals`, supersession columns). Other environments/staging/production must still be applied separately using their own direct URLs.
 
@@ -29,6 +29,7 @@ These objects exist in migrated databases but are not expressible (or not fully 
 - **HNSW vector indexes** (migration `20261111000000_phase3_retrieval_foundation`): `threads_embedding_hnsw_idx`, `knowledge_pages_embedding_hnsw_idx` (`USING hnsw ... vector_cosine_ops`).
 - **Partial indexes** (migration `20260712000200_phase_1_3_4_hardening_baseline`): `threads_deletedAt_idx`, `communities_deletedAt_idx` (`WHERE "deletedAt" IS NOT NULL`).
 - **pg_trgm GIN indexes** (`prisma/extensions/pg-trgm.sql`, applied by `bun run db:extensions` outside Prisma migration history; Prisma cannot express GIN opclasses): `threads_name/description/aiSummary_trgm_idx`, `messages_content_trgm_idx`, `users_name/bio_trgm_idx`.
+- **`embeddingModel` indexes are NOT DB-only unknowns (2026-12-15):** `@@index([embeddingModel])` on `Thread` and `KnowledgePage` is now declared in `prisma/schema.prisma`, aligning the schema with the existing DB indexes (`threads_embeddingModel_idx`, `knowledge_pages_embeddingModel_idx` from `20261111000000_phase3_retrieval_foundation`). No new migration is needed or should be generated for this alignment.
 - **CHECK constraints** (DB-only in Prisma 7 schema): `moderation_rules_action/severity/category_check` (`20260712000200`), and `user_activities_type_check` — 14 values after `20261119000000_expand_user_activity_types`, **15 values** (`AI_SEARCH`, `APPEAL_JURY_ASSIGNED`, `APPEAL_RESOLVED`, `APPEAL_SUBMITTED`, `APPEAL_VOTE_CAST`, `CLAIM_SET_REMATERIALIZED`, `MESSAGE_DELETED`, `MESSAGE_POSTED`, `MESSAGE_UPDATED`, `REACTION_ADDED`, `REACTION_REMOVED`, `REPORT_CREATED`, `REPORT_RESOLVED`, `REPORT_STATUS_UPDATED`, `THREAD_JOINED`) once `20261214162356` is applied.
 
 ## Pre-flight
@@ -66,6 +67,7 @@ If `bun run db:deploy` / `bun run db:extensions` are unavailable, run `bunx pris
 ## Rollback strategy
 
 No destructive down migrations. If issue occurs:
+
 - Roll back app code to previous compatible version if needed.
 - Do not drop columns/tables in panic; assess data impact.
 - For claim sets, legacy claims have `claimSetId` backfilled to `legacy_<messageId>`; reads treat null as active for safety.

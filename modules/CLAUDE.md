@@ -7,9 +7,11 @@ Domain modules implementing business logic, organized by feature (one directory 
 ## Module List
 
 ### Authentication
+
 - `modules/auth/` - Session management, OAuth (`session.ts`)
 
 ### Core Features
+
 - `modules/users/` - User CRUD, profiles, account actions (`actions.ts`, `account-actions.ts`)
 - `modules/threads/` - Thread CRUD, slug routing, relations, confidence decay (flat: `list.ts` queries, `read.ts` SQL read models, `write.ts` mutations, `relations.ts` relation graph, `mutations.ts` domain ops, `service.ts` DTOs)
 - `modules/messages/` - Messages with tree threading (post, edit, delete, mentions, AI inline, moderation processor; `side-effects.ts` / `infra-effects.ts` seams)
@@ -19,6 +21,7 @@ Domain modules implementing business logic, organized by feature (one directory 
 - `modules/ai-reply/` - @sai inline reply service
 
 ### Social Features
+
 - `modules/reactions/` - Emoji reactions
 - `modules/follows/` - User following
 - `modules/bookmarks/` - Saved threads
@@ -27,6 +30,7 @@ Domain modules implementing business logic, organized by feature (one directory 
 - `modules/invitations/` - Thread invitations (sole owner; `members/` folded in, `getThreadRole` lives here)
 
 ### Engagement
+
 - `modules/polls/` - Embedded polls (incl. prediction markets `isMarket`)
 - `modules/tags/` - Thread tags
 - `modules/activity/` - Activity tracking (sole `UserActivity` writer; `audit/` folded in)
@@ -35,16 +39,20 @@ Domain modules implementing business logic, organized by feature (one directory 
 - `modules/bounties/` - Thread bounties
 
 ### Communication
+
 - `modules/newsletter/` - Email digests
 
 ### Moderation
+
 - `modules/moderation/` - Moderation rules, policy, executors, dashboard
 - `modules/appeals/` - Moderation appeals (3-jury votes)
 - `modules/reports/` - Report management (actions + service for transactional logic)
 - `modules/policy/` - Policy lookups
 
 ## Removed Modules
+
 The following modules no longer exist (removed during refactor):
+
 - `modules/ws/` - WebSocket layer (removed; replaced by SSE streaming)
 - `modules/chat/` - Chat module (removed; functionality in `components/chat/` and `modules/messages/`)
 - `modules/topics/` - Duplicate thread-creation path (removed; canonical flow is `CreateThreadDialog` → `createThreadAction`)
@@ -58,6 +66,7 @@ Note: there is no `modules/admin/` — admin UI lives in `components/admin/` + `
 ## Key Patterns
 
 ### Actions Pattern
+
 ```typescript
 // modules/[feature]/actions.ts
 'use server'
@@ -68,25 +77,29 @@ export const actionName = createServerAction(...)
 ```
 
 ### Repository Pattern
+
 ```typescript
 // modules/[feature]/repository.ts
 export const findById = async (id: string) => prisma.xxx.findUnique(...)
 ```
 
 ### Types Pattern
+
 ```typescript
 // modules/[feature]/types.ts
 export type FeatureType = { ... }
 ```
 
 ### Action Envelope
+
 All server actions return a standardized envelope:
+
 ```typescript
-{ ok: boolean, data?: T, error?: string, errorCode?: ActionErrorCode }
+{ ok: boolean, data?: T, error?: string, errorCode?: ActionErrorCode, fieldErrors?: Record<string, string[]> }
 ```
 
-Use `actionSuccess(data)` and `actionFailure(errorCode, message)` from `lib/utils/server-action.ts` (the `lib/actions/result.ts` shim was removed).
+Use `actionSuccess(data)` and `actionFailure(errorCode, message)` from `lib/utils/server-action.ts` (the `lib/actions/result.ts` shim was removed). Optional `fieldErrors` carries per-field validation messages (dotted Zod paths; `_root` for root errors) while the legacy top-level `error` string is preserved.
 
 ## Testing Notes
 
-Unit tests use Mocha + Chai and run with `bun run test`. Tests live in `test/`, including `test/bookmarks.action.test.mts` and API route tests.
+Unit tests use Vitest (Chai-compatible `expect` chains kept verbatim) and run with `bun run test`. Tests live in `test/`, including `test/bookmarks.action.test.mts` and API route tests.

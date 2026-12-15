@@ -6,12 +6,12 @@ services:
       POSTGRES_PASSWORD: sastram_dev
       POSTGRES_DB: sastram
     ports:
-      - "5432:5432"
+      - '5432:5432'
     volumes:
       - pgdata:/var/lib/postgresql/data
     restart: unless-stopped
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U sastram"]
+      test: ['CMD-SHELL', 'pg_isready -U sastram']
       interval: 5s
       timeout: 5s
       retries: 5
@@ -22,10 +22,10 @@ services:
     # service does not depend on it and no code connects to it.
     image: redis:7-alpine
     ports:
-      - "6379:6379"
-    profiles: ["tools"]
+      - '6379:6379'
+    profiles: ['tools']
     healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
+      test: ['CMD', 'redis-cli', 'ping']
       interval: 5s
       timeout: 5s
       retries: 5
@@ -40,7 +40,7 @@ services:
     depends_on:
       db:
         condition: service_healthy
-    restart: "no"
+    restart: 'no'
 
   app:
     build:
@@ -54,7 +54,7 @@ services:
         SENTRY_ORG: ${SENTRY_ORG:-}
         SENTRY_PROJECT: ${SENTRY_PROJECT:-}
     ports:
-      - "3001:3000"
+      - '3001:3000'
     init: true
     restart: unless-stopped
     # Pass integration keys from .env (Upstash, QStash, AI, OAuth, Sentry,
@@ -64,11 +64,11 @@ services:
         required: false
     environment:
       NODE_ENV: production
-      PORT: "3000"
+      PORT: '3000'
       # The local developer .env often sets QSTASH_DEV=true for `bun dev`.
       # Production runtime rejects that flag; jobs here use QStash when
-      # configured, otherwise they run inline.
-      QSTASH_DEV: "false"
+      # configured, otherwise they are dropped in production (unless ALLOW_INLINE_JOB_FALLBACK_IN_PRODUCTION=true).
+      QSTASH_DEV: 'false'
       DATABASE_URL: postgresql://sastram:sastram_dev@db:5432/sastram
       BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:?BETTER_AUTH_SECRET must be set}
       BETTER_AUTH_URL: ${DOCKER_APP_URL:-http://localhost:3001}
@@ -95,9 +95,9 @@ services:
       # Liveness, not readiness: a database blip must not restart the app.
       test:
         [
-          "CMD",
-          "node",
-          "-e",
+          'CMD',
+          'node',
+          '-e',
           "fetch('http://127.0.0.1:3000/api/health/live').then((r) => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))",
         ]
       interval: 10s

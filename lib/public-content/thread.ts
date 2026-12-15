@@ -176,11 +176,13 @@ export const PUBLIC_REPORT_SOFT_HIDE_THRESHOLD = 2;
 
 /**
  * Reporter emails excluded from distinct-reporter suppression counting.
- * Decision (2026-12-01): auto-mod system reports are system signals, not
- * distinct human reporters. Excluding them prevents a single automated flag
- * from contributing to public noindex/soft-hide thresholds while still keeping
- * the report visible in moderation queues. Revisit if auto-mod severity weighting
- * is introduced. See docs/DECISION-RESEARCH.md.
+ * Decision (2026-12-01, retained): any system reporter is a system signal, not
+ * a distinct human reporter, so excluding it prevents a single automated flag
+ * from contributing to public noindex/soft-hide thresholds. Auto-mod attempts
+ * no longer create Report rows or a system user — blocked attempts are
+ * log-only in modules/messages/moderation-processor.ts — so this list now only
+ * guards legacy/system reports; thresholds/noindex logic is unchanged.
+ * See docs/DECISION-RESEARCH.md.
  */
 export const SUPPRESSION_EXCLUDED_REPORTER_EMAILS: string[] = ['system@sastram.com'];
 

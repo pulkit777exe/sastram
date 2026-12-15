@@ -45,7 +45,7 @@ function getQstashClient(): Client | null {
     client = new Client({ token, baseUrl });
   } catch (error) {
     logger.error(
-      '[queue] QSTASH_URL or QSTASH_TOKEN is invalid — Client initialization failed. All jobs will run inline in degraded mode.',
+      '[queue] QSTASH_URL or QSTASH_TOKEN is invalid — Client initialization failed. Jobs are dropped in production unless ALLOW_INLINE_JOB_FALLBACK_IN_PRODUCTION=true; see enqueueJob.',
       error,
     );
     return null;

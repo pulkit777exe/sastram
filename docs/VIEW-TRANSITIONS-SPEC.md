@@ -4,6 +4,7 @@ Status: implemented (2026-10-11 re-audit). Shipped behind `NEXT_PUBLIC_VIEW_TRAN
 
 Scope: thread page (`/dashboard/threads/[slug]`) and SaiSearch (`/dashboard/sai-search`).
 Source skills (summary-only, per your instruction):
+
 - `vercel-react-view-transitions` (anchor)
 - `vercel-composition-patterns` (SaiSearch already follows these conventions)
 - `vercel-react-best-practices` (perf guardrails for new transitions)
@@ -18,18 +19,21 @@ Honesty note: I do not have the full text of these skills in front of me. The im
 ## Inventory of surfaces (read)
 
 ### Thread page (`components/thread/`)
+
 - `thread-live-wrapper.tsx:341-549` — root layout; pinned banner, message stream, scroll-to-bottom button, composer.
 - `thread-details-panel.tsx:74-121` — drawer panel (trigger, overlay, slide-in-from-right `animate-in`).
 - `thread-page-header.tsx` — no transitions today; green pulse already animates.
 - Composer lives in `components/chat/post-message-form.tsx`.
 
 ### SaiSearch (`components/ai-search/`)
+
 - `SearchPage.tsx` — renders the idle/active `SearchComposer` variants. The idle→active flip uses the View Transition wrapper when available; there is no `framer-motion` wrapper.
 - `SearchInputBar.tsx` — sticks to bottom of active chat.
 - `ChatMessageList.tsx:107-153` — message bubbles + streaming reveal.
 - `search-provider.tsx`, `use-search-conversation.ts` — state lift; state-decoupled from UI per composition patterns.
 
 ### Stack
+
 - React `^19.3.1`, Next `^16.4.5`; the animation package is `motion ^14.10.1` (imported as `motion/react`), not `framer-motion` directly.
 - React 19.3.1 exports `ViewTransition` (runtime type is a symbol, not a component). `<ViewTransition>` is still rendered through the `components/ui/view-transition.tsx` (`SaiViewTransition`) wrapper because stable TypeScript types do not expose it and the wrapper owns the flag/browser/SSR gating. There is no `react@canary` in `package.json`.
 - Zod-validated env in `lib/config/env.ts`; feature flags go through `serverEnvSchema` / `fullyClientSafeSchema` and use `NEXT_PUBLIC_` for client access.
@@ -45,31 +49,33 @@ Single flag, server + client read:
   - `isViewTransitionsEnabled()` — SSR-safe boolean from `clientEnv.NEXT_PUBLIC_VIEW_TRANSITIONS_ENABLED` (client-safe default `'true'`).
   - `supportsViewTransitions()` — runtime browser check (`typeof document !== 'undefined' && 'startViewTransition' in document`); used at the call site, never on the server.
 
-SSR safety: gate all `<ViewTransition>` rendering on a `useEffect`-set `enabled` boolean so server output and first client render match (no hydration mismatch). On unsupported browsers the component renders plain children with no view-transition name.
+SSR safety: the `components/ui/view-transition.tsx` wrapper (`SaiViewTransition`) gates on `useSyncExternalStore` (server snapshot vs client snapshot) so server output and first client render match (no hydration mismatch) — not a `useEffect`-set boolean. On unsupported browsers the component renders plain children with no view-transition name.
 
 ## Patterns shipped
 
 ### SaiSearch
+
 - **#6 shared element — idle composer → active input bar** (`name="ai-search-composer-idle"` on the idle `SearchField`, `name="ai-search-composer-active"` on the active `InputBar`). Implemented. The first user bubble does NOT share a name (initial design did; that created a name-collision across three elements where Chromium's "last in wins" gave undefined morph targets — fixed by giving each pair a distinct name).
 - **#7 Suspense reveal — first synthesis card** (`name="ai-search-first-synthesis"` on the streaming `SynthesisCard` root, with `update="none"` to prevent the transition from re-firing on every SSE chunk). Implemented.
 - Removed the former single-fade wrapper in `SearchPage.tsx`; the View Transition wrapper handles idle→active now.
 
 ### Thread page
+
 - **#1 shared element — empty-state card** (`name="thread-empty-state"` on the visible styled card root, not the outer `py-10` wrapper). Shipped as a single-element exit fade (no bubble morph; deferred because the first message lives inside `CommentTree`). The 220ms fade-out is a deliberate "the empty state yields" beat before the message bubble's normal mount.
 - **#3 state change — detail drawer** — was wired with `document.startViewTransition` + `view-transition-name` on the dialog, but the trigger button had no name and the geometry was too different for a clean shared-element morph. Dropped the morph entirely; the existing `animate-in slide-in-from-right duration-200` + `fade-in duration-150` on the backdrop already do the right thing visually.
 
 ## Patterns explicitly dropped
 
-| Pattern | Reason |
-|---|---|
-| Thread #2 pinned banner | Already animates tastefully; View Transition adds a single-frame fade for no spatial story. |
-| Thread #4 scroll-to-bottom FAB | Too short to register; would be motion noise. |
-| Thread #5 optimistic → confirmed | Reconciliation is correct as-is; visual swap adds fragility for a benefit most users won't notice. |
-| SaiSearch #8 list reorder | Needs `useDeferredValue` rewriting of `messages` array; cost > benefit at current counts. |
-| SaiSearch #9 error/blocked | `appState === 'error'` should be instant. Animating errors is hostile. |
-| SaiSearch #10 route change | `next/view-transitions` not in Next 16 stable. Revisit later. |
-| Thread #1 bubble-morph half | First message lives inside `CommentTree`; wrapping it adds gating logic for a benefit users feel as "instant" today. |
-| Thread #3 drawer morph | The browser's view-transition-name system needs a same-name source AND target. Trigger is 40×40 in the corner; dialog is 320px full-height. Geometry rules out a clean shared-element morph. `animate-in` was already doing the right thing. |
+| Pattern                          | Reason                                                                                                                                                                                                                                       |
+| -------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Thread #2 pinned banner          | Already animates tastefully; View Transition adds a single-frame fade for no spatial story.                                                                                                                                                  |
+| Thread #4 scroll-to-bottom FAB   | Too short to register; would be motion noise.                                                                                                                                                                                                |
+| Thread #5 optimistic → confirmed | Reconciliation is correct as-is; visual swap adds fragility for a benefit most users won't notice.                                                                                                                                           |
+| SaiSearch #8 list reorder        | Needs `useDeferredValue` rewriting of `messages` array; cost > benefit at current counts.                                                                                                                                                    |
+| SaiSearch #9 error/blocked       | `appState === 'error'` should be instant. Animating errors is hostile.                                                                                                                                                                       |
+| SaiSearch #10 route change       | `next/view-transitions` not in Next 16 stable. Revisit later.                                                                                                                                                                                |
+| Thread #1 bubble-morph half      | First message lives inside `CommentTree`; wrapping it adds gating logic for a benefit users feel as "instant" today.                                                                                                                         |
+| Thread #3 drawer morph           | The browser's view-transition-name system needs a same-name source AND target. Trigger is 40×40 in the corner; dialog is 320px full-height. Geometry rules out a clean shared-element morph. `animate-in` was already doing the right thing. |
 
 ## Eng review fix log
 
@@ -114,10 +120,12 @@ mod  package.json                       # react + react-dom pinned `^19.3.1` (ca
   ```css
   @media (prefers-reduced-motion: reduce) {
     ::view-transition-old(*),
-    ::view-transition-new(*) { animation-duration: 0.01ms !important; }
+    ::view-transition-new(*) {
+      animation-duration: 0.01ms !important;
+    }
   }
   ```
-- **Hydration safety:** every gated render path uses `useEffect` to flip a local `enabled` boolean after mount. No SSR/client diff.
+- **Hydration safety:** every gated render path goes through the `useSyncExternalStore` wrapper in `components/ui/view-transition.tsx`. No SSR/client diff.
 - **Forced colors / high-contrast:** the `::view-transition-group` pseudo-elements inherit text color; no background-color set so `forced-colors` media-query users see the system palette.
 
 ## Files to add / change
@@ -134,8 +142,8 @@ mod  components/chat/post-message-form.tsx
 mod  components/ai-search/SearchPage.tsx
 mod  components/ai-search/SearchInputBar.tsx
 mod  components/ai-search/ChatMessageList.tsx
-add  test/components/view-transition.test.tsx  # mocha unit: enabled+supported / disabled / unsupported
-add  test/e2e/thread-transitions.spec.ts        # playwright smoke: empty→first message morph + drawer
+add  test/view-transition.test.tsx             # Vitest unit: enabled+supported / disabled / unsupported (shipped path; there is no test/components/ copy)
+# no e2e spec for transitions exists (test/e2e has no thread-transitions spec)
 ```
 
 Estimated diff: ~250 lines added, ~60 lines changed.
@@ -144,7 +152,7 @@ Estimated diff: ~250 lines added, ~60 lines changed.
 
 1. `bun typecheck` — must pass; we add a generic `SaiViewTransitionProps` so TS catches misuse.
 2. `bun lint` — must pass.
-3. `bun run test` — mocha covers the three branches of the wrapper (flag on+supported, flag on+unsupported, flag off).
+3. `bun run test` — Vitest covers the three branches of the wrapper (flag on+supported, flag on+unsupported, flag off).
 4. `bun run build` — must pass; flag is bundled into client env, no runtime branching surprise.
 5. Manual smoke (not automatable in this session): empty thread → submit first message; open detail drawer; send message in SaiSearch idle → see composer morph into bubble.
 

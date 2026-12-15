@@ -9,6 +9,9 @@ const canonicalDocs = [
   "docs/DOC-MISMATCHES.md",
   "docs/MIGRATION-RUNBOOK.md",
   "docs/DEPLOYMENT.md",
+  "ROADMAP.md",
+  "shared/ARCHITECTURE.md",
+  "UBIQUITOUS_LANGUAGE.md",
 ];
 
 const errors: string[] = [];

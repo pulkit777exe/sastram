@@ -30,12 +30,13 @@ A thread is promoted only while **all** of these are true:
    were marked outdated, lost verification, dropped to/below the threshold,
    have missing or blank `aiSummary` after trimming, or have disputed/contested
    claims on non-deleted messages.
-   Public rendering (`getPublicKnowledgeBySlug`) requires `status=ACTIVE`,
-   `visibility=PUBLIC`, `deletedAt=null`, `isOutdated=false`,
-   `verifiedAt != null`, and no `DISPUTED` or `CONTESTED` claims on non-deleted
-   messages (only `ACTIVE` claim sets or legacy `claimSetId=null` count). It
-   does **not** recheck `resolutionScore`, current `aiSummary`, or any
-   score/summary threshold at read time.
+   Public rendering (`getPublicKnowledgeBySlug`, `lib/public-content/thread.ts`)
+   rechecks the full eligibility gate at read time: `status=ACTIVE` plus
+   `knowledgeEligibleThreadWhere` (`resolutionScore > 85`, `verifiedAt != null`,
+   not outdated, `visibility=PUBLIC`, not deleted, no `DISPUTED`/`CONTESTED`
+   claims on non-deleted messages in `ACTIVE` claim sets or legacy
+   `claimSetId=null`), and additionally requires the thread's current trimmed
+   `aiSummary` to equal the page's `synthesizedContent`.
 2. It then queries `prisma.thread.findMany` with cursor batches of 100, ordered
    by `id`, using the promotion eligibility predicates (claim-ineligible threads
    excluded); blank/missing `aiSummary` candidates are skipped.
@@ -56,7 +57,7 @@ A thread is promoted only while **all** of these are true:
    do not prevent promotion.
 
 The result reports `candidates`, `created`, `updated`, `unchanged`, `demoted`,
-and `skipped`.
+`skipped`, and `failed`.
 
 ## Scheduling
 
@@ -87,8 +88,9 @@ curl -H "Authorization: Bearer $CRON_SECRET" https://sastram.wtfpulkit.dev/api/c
 `prisma/schema.prisma` `model KnowledgePage { id, threadId @unique, status, version, synthesizedContent, embedding, embeddingModel, demotedAt, demotedReason, createdAt, updatedAt }` FK `threadId → Thread` `onDelete: Cascade`.
 
 Ineligibility uses `status=DEMOTED`, not row deletion. Public rendering checks
-`status=ACTIVE` plus the current public/live/not-outdated/verified and
-no-blocking-claims conditions listed above; it does not recheck score or summary.
+`status=ACTIVE` plus the full `knowledgeEligibleThreadWhere` gate (including
+`resolutionScore > 85` and no blocking claims) and that the current `aiSummary`
+still equals `synthesizedContent`, as described in Flow step 1.
 Public/sitemap/embedding reads filter `status=ACTIVE`. Ineligibility does not
 delete a row or lose history; `onDelete: Cascade` applies only if the parent
 thread itself is hard-deleted.
