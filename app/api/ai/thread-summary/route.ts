@@ -48,26 +48,14 @@ async function validateThreadEligibility(threadId: string): Promise<NextResponse
   return null;
 }
 
-/** The guard already resolved the thread — only its messages are needed here. */
+/** The guard already resolved the thread — only message ids leave this
+ * process; the summary worker refetches bodies by id. */
 async function fetchSummaryMessages(threadId: string) {
   return prisma.message.findMany({
     where: { threadId, deletedAt: null },
     take: getEnv().AI_ANALYSIS_MESSAGE_LIMIT,
     orderBy: { createdAt: 'asc' },
-    // The queue payload leaves the process. Never forward full sender rows
-    // (email, role, status, preferences) to QStash for a summarization prompt.
-    select: {
-      id: true,
-      content: true,
-      senderId: true,
-      threadId: true,
-      parentId: true,
-      depth: true,
-      isAiResponse: true,
-      createdAt: true,
-      updatedAt: true,
-      sender: { select: { id: true, name: true, image: true } },
-    },
+    select: { id: true },
   });
 }
 
@@ -99,7 +87,7 @@ const handler = withErrorHandling(async (req: NextRequest) => {
   try {
     enqueueResult = await enqueueJob(AIJobType.GENERATE_THREAD_SUMMARY, {
       threadId,
-      messages,
+      messageIds: messages.map((m) => m.id),
       userId: guard.session.user.id,
       // The guard above consumed the THREAD_SUMMARY estimate — stamp the
       // request-scoped key so the worker skips re-consumption (ADR-0001).
@@ -129,7 +117,7 @@ export const GET = withErrorHandling(async (req: NextRequest) => {
   if (!parsed.success) {
     return NextResponse.json(fail('VALIDATION_ERROR', 'Invalid threadId'), { status: HTTP_STATUS.BAD_REQUEST });
   }
-  await requireReadOrThrow(parsed.data.threadId, session.user.id, session.user.role as never);
+  await requireReadOrThrow(parsed.data.threadId, session.user.id, session.user.role);
 
   const thread = await prisma.thread.findUnique({
     where: { id: parsed.data.threadId, deletedAt: null },

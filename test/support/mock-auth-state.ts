@@ -29,6 +29,14 @@ const globalState = globalThis as unknown as {
 globalState.__sastramMockAuthState ??= { payload: null };
 export const authState: { payload: MockSessionPayload | null } = globalState.__sastramMockAuthState;
 
+const MOCK_ROLES = ['USER', 'MODERATOR', 'ADMIN'] as const;
+
+function validMockRole(value: unknown): MockSessionUser['role'] {
+  return (MOCK_ROLES as readonly string[]).includes(value as string)
+    ? (value as MockSessionUser['role'])
+    : 'USER';
+}
+
 export function setMockSession(session: { user: Record<string, unknown> } | null): void {
   if (session === null) {
     authState.payload = null;
@@ -40,7 +48,7 @@ export function setMockSession(session: { user: Record<string, unknown> } | null
       email: session.user.email as string,
       name: (session.user.name as string) ?? null,
       image: (session.user.image as string) ?? null,
-      role: ((session.user.role as string) ?? 'USER') as MockSessionUser['role'],
+      role: validMockRole(session.user.role),
       status: ((session.user.status as string) ?? 'ACTIVE') as MockSessionUser['status'],
     },
   };

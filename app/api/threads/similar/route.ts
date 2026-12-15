@@ -50,7 +50,7 @@ export const GET = withErrorHandling(async (_req: NextRequest) => {
   const { rateLimit } = await import('@/lib/services/rate-limit');
   const rl = await rateLimit({ key: `similar:${session.user.id}`, type: 'api' });
   if (!rl.success) return NextResponse.json(fail('RATE_LIMITED', 'Too many requests'), { status: HTTP_STATUS.RATE_LIMITED });
-  const filter = await visibilityFilter(session.user.id, session.user.role as never);
+  const filter = await visibilityFilter(session.user.id, session.user.role);
   const baseFilter: Prisma.ThreadWhereInput = Object.keys(filter).length === 0 ? { deletedAt: null } : { ...filter, deletedAt: null };
   const relations = await prisma.threadRelation.findMany({
     where: { source: baseFilter, target: baseFilter },
@@ -100,7 +100,7 @@ export const POST = withErrorHandling(async (req: NextRequest) => {
     return NextResponse.json(fail('AI_ERROR', 'Failed to analyze thread similarity.'), { status: HTTP_STATUS.INTERNAL });
   }
 
-  const filter = await visibilityFilter(guard.session.user.id, guard.session.user.role as never);
+  const filter = await visibilityFilter(guard.session.user.id, guard.session.user.role);
   const whereClause: Prisma.ThreadWhereInput = {
     threadDna: { not: Prisma.DbNull },
     deletedAt: null,

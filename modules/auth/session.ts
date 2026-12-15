@@ -13,8 +13,42 @@ import { canModerate, isAdmin } from '@/lib/config/permissions';
 import { safeRedirectPath } from '@/lib/utils/safe-redirect';
 import { requireReadOrThrow, requireWriteOrThrow } from '@/lib/thread-access';
 import { getSessionCookie } from 'better-auth/cookies';
+import { z } from 'zod';
+import { parseUserPreferences, type UserPreferences } from '@/lib/schemas/user-preferences';
 
-export type SessionUser = Pick<User, 'id' | 'email' | 'name' | 'image' | 'role' | 'status' | 'preferences'>;
+export type SessionUser = Omit<Pick<User, 'id' | 'email' | 'name' | 'image' | 'role' | 'status' | 'preferences'>, 'preferences'> & {
+  preferences: UserPreferences;
+};
+
+const sessionRoleSchema = z.enum(['USER', 'MODERATOR', 'ADMIN']);
+
+/** DB role is enum-typed, but session construction must not blind-cast: an
+ * unrecognized stored value degrades to USER (least privilege) with a warn. */
+function parseSessionRole(value: unknown): Role {
+  const parsed = sessionRoleSchema.safeParse(value);
+  if (parsed.success) {
+    return { USER: Role.USER, MODERATOR: Role.MODERATOR, ADMIN: Role.ADMIN }[parsed.data];
+  }
+  logger.warn('[auth] Unrecognized user role — falling back to USER', {
+    role: typeof value === 'string' ? value.slice(0, 32) : typeof value,
+  });
+  return Role.USER;
+}
+
+function toSessionUser(
+  base: { id: string; email: string; name: string | null; image?: string | null },
+  profile: Pick<User, 'role' | 'status' | 'preferences'>
+): SessionUser {
+  return {
+    id: base.id,
+    email: base.email,
+    name: base.name,
+    image: base.image ?? null,
+    role: parseSessionRole(profile.role),
+    status: profile.status,
+    preferences: parseUserPreferences(profile.preferences),
+  };
+}
 
 export interface SessionPayload {
   user: SessionUser;
@@ -101,17 +135,7 @@ export const getSession = cache(async (): Promise<SessionPayload | null> => {
               if (dbSession && dbSession.expiresAt > new Date() && !dbSession.user.deletedAt) {
                 const fullUser = await getActiveSessionProfile(dbSession.user.id);
                 if (fullUser && fullUser.status !== 'BANNED' && fullUser.status !== 'SUSPENDED') {
-                  return {
-                    user: {
-                      id: dbSession.user.id,
-                      email: dbSession.user.email,
-                      name: dbSession.user.name,
-                      image: dbSession.user.image ?? null,
-                      role: fullUser.role as Role,
-                      status: fullUser.status,
-                      preferences: (fullUser as unknown as { preferences: unknown }).preferences ?? {},
-                    },
-                  };
+                  return { user: toSessionUser(dbSession.user, fullUser) };
                 }
               }
             }
@@ -145,17 +169,7 @@ export const getSession = cache(async (): Promise<SessionPayload | null> => {
         if (dbSession && dbSession.expiresAt > new Date() && !dbSession.user.deletedAt) {
           const fullUser = await getActiveSessionProfile(dbSession.user.id);
           if (fullUser && fullUser.status !== 'BANNED' && fullUser.status !== 'SUSPENDED') {
-            return {
-              user: {
-                id: dbSession.user.id,
-                email: dbSession.user.email,
-                name: dbSession.user.name,
-                image: dbSession.user.image ?? null,
-                role: fullUser.role as Role,
-                status: fullUser.status,
-                preferences: (fullUser as unknown as { preferences: unknown }).preferences ?? {},
-              },
-            };
+            return { user: toSessionUser(dbSession.user, fullUser) };
           }
         }
       }
@@ -194,17 +208,7 @@ export const getSession = cache(async (): Promise<SessionPayload | null> => {
     return null;
   }
 
-  return {
-    user: {
-      id: user.id,
-      email: user.email,
-      name: user.name,
-      image: user.image ?? null,
-      role: fullUser.role as Role,
-      status: fullUser.status,
-      preferences: (fullUser as unknown as { preferences: unknown }).preferences ?? {},
-    },
-  };
+  return { user: toSessionUser(user, fullUser) };
 });
 
 export async function requireSession(checkBanStatus = true): Promise<SessionPayload> {

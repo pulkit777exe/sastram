@@ -13,8 +13,8 @@ export const GET = withErrorHandling(async (_request: NextRequest, context?: { p
   const zid = z.string().cuid().safeParse(threadId);
   if (!zid.success) return NextResponse.json(fail('BAD_REQUEST', 'Invalid threadId'), { status: HTTP_STATUS.BAD_REQUEST });
 
-  await requireReadOrThrow(threadId, session.user.id, session.user.role as never);
-  const filter = await visibilityFilter(session.user.id, session.user.role as never);
+  await requireReadOrThrow(threadId, session.user.id, session.user.role);
+  const filter = await visibilityFilter(session.user.id, session.user.role);
 
   const visited = new Set<string>();
   const nodeMap = new Map<string, { id: string; name: string; slug: string; forkKind: string | null; supersedeStatus: string }>();

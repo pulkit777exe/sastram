@@ -70,7 +70,7 @@ describe('lib/services/queue enqueue result', () => {
   it('returns published and calls QStash for a non-critical job under the cap', async () => {
     const { enqueueJob } = await loadQueue(10);
 
-    const result = await enqueueJob('generate-thread-dna', { threadId: 'thread-1' });
+    const result = await enqueueJob('generate-thread-dna', { threadId: 'thread-1', messageIds: ['msg-1'] });
 
     expect(result).to.deep.equal({ status: 'published', ok: true });
     expect(publishStub).toHaveBeenCalledOnce();
@@ -82,7 +82,7 @@ describe('lib/services/queue enqueue result', () => {
   it('returns dropped and does not publish a non-critical job over the cap', async () => {
     const { enqueueJob } = await loadQueue(451);
 
-    const result = await enqueueJob('generate-thread-dna', { threadId: 'thread-1' });
+    const result = await enqueueJob('generate-thread-dna', { threadId: 'thread-1', messageIds: ['msg-1'] });
 
     expect(result).to.deep.equal({ status: 'dropped', ok: false });
     expect(publishStub).not.toHaveBeenCalled();

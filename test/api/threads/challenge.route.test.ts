@@ -115,10 +115,16 @@ describe('POST /api/threads/[threadId]/challenge', () => {
       expect(conflictJobType).to.equal(AIJobType.DETECT_CONFLICTS);
       expect(conflictPayload.alreadyBilled).to.be.a('string');
       expect(conflictPayload.alreadyBilled.length).to.be.greaterThan(0);
+      expect(conflictPayload.messageIds).to.deep.equal([]);
+      expect(conflictPayload.messages).to.equal(undefined);
+      expect(conflictPayload.extraMessages).to.have.length(1);
+      expect(conflictPayload.extraMessages[0].content).to.contain('https://example.com/source');
 
       const [scoreJobType, scorePayload] = enqueueJob.mock.calls[1];
       expect(scoreJobType).to.equal(AIJobType.CALCULATE_RESOLUTION_SCORE);
       expect(scorePayload.alreadyBilled).to.equal(undefined);
+      expect(scorePayload.messageIds).to.deep.equal([]);
+      expect(scorePayload.extraMessages).to.have.length(1);
     } finally {
       guardRoute.setGuardDepsForTests(null);
       restorePrisma();

@@ -82,7 +82,7 @@ describe('AI job marking writes only isOutdated', () => {
         },
       });
 
-      const result = await handleConflictDetectionJob({ threadId: 't1', messages: [] } as never);
+      const result = await handleConflictDetectionJob({ threadId: 't1', messageIds: [] });
 
       expect(result.conflictResult?.hasConflict).to.equal(true);
       expect(updates).to.deep.equal([{ where: { id: 't1' }, data: { isOutdated: true } }]);

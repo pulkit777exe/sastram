@@ -59,10 +59,11 @@ export async function runGuardedWorker<T>(
   }
 }
 
-export function assertThreadJob(jobData: { threadId?: string; messages?: unknown }) {
+export function assertThreadJob(jobData: { threadId?: string; messageIds?: unknown; messageId?: unknown }) {
   const hasThreadId = jobData.threadId !== undefined && jobData.threadId !== null && jobData.threadId.length > 0;
-  const hasMessages = jobData.messages !== undefined && jobData.messages !== null;
+  const hasMessages =
+    (jobData.messageIds !== undefined && jobData.messageIds !== null) || Boolean(jobData.messageId);
   if (!hasThreadId || !hasMessages) {
-    throw new Error('Missing required fields: threadId and messages');
+    throw new Error('Missing required fields: threadId and messageIds');
   }
 }

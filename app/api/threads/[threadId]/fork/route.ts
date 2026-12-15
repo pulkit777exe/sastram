@@ -30,8 +30,8 @@ export const GET = withErrorHandling(async (_request: NextRequest, context?: { p
   if (!threadId) return NextResponse.json(fail('BAD_REQUEST', 'threadId required'), { status: HTTP_STATUS.BAD_REQUEST });
   const zid = z.string().cuid().safeParse(threadId);
   if (!zid.success) return NextResponse.json(fail('BAD_REQUEST', 'Invalid threadId'), { status: HTTP_STATUS.BAD_REQUEST });
-  await requireReadOrThrow(threadId, session.user.id, session.user.role as never);
-  const filter = await visibilityFilter(session.user.id, session.user.role as never);
+  await requireReadOrThrow(threadId, session.user.id, session.user.role);
+  const filter = await visibilityFilter(session.user.id, session.user.role);
   const forksWhere: import('@prisma/client').Prisma.ThreadWhereInput = {
     forkedFromId: threadId,
     deletedAt: null,

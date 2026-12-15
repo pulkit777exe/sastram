@@ -1,9 +1,16 @@
+import { AIJobType } from './config';
+
+/**
+ * Internal worker shape for a message row. Producers no longer ship message
+ * bodies in job payloads (only ids); workers refetch rows by id into this
+ * complete shape before calling the AI service seam.
+ */
 export interface JobMessageData {
   id: string;
   content: string;
   createdAt: Date;
   updatedAt: Date;
-  senderId: string;
+  senderId: string | null;
   threadId: string;
   parentId: string | null;
   depth: number;
@@ -15,6 +22,14 @@ export interface JobMessageData {
   } | null;
 }
 
+/** Non-persisted message a producer synthesizes for a job (e.g. challenge
+ * counter-source). Workers expand these into complete JobMessageData rows. */
+export interface SyntheticJobMessage {
+  id: string;
+  content: string;
+  senderId?: string | null;
+}
+
 export interface AIConflictResult {
   hasConflict: boolean;
   conflictingMessages?: number[];
@@ -23,46 +38,57 @@ export interface AIConflictResult {
 
 export interface ThreadSummaryJobData {
   threadId: string;
-  messages: JobMessageData[];
+  messageIds: string[];
   userId?: string;
   cronJob?: boolean;
+  alreadyBilled?: string;
 }
 
 export interface ThreadDnaJobData {
   threadId: string;
-  messages: JobMessageData[];
+  /** Cron path: ids of the messages to analyze, chronological. */
+  messageIds?: string[];
+  /** Thread-create outbox path: the single initial message id. */
+  messageId?: string;
   userId?: string;
   cronJob?: boolean;
+  alreadyBilled?: string;
 }
 
 export interface ResolutionScoreJobData {
   threadId: string;
-  messages: JobMessageData[];
+  messageIds?: string[];
+  messageId?: string;
+  extraMessages?: SyntheticJobMessage[];
   subscriberIds?: string[];
   threadName?: string;
   oldScore?: number | null;
   isOutdated?: boolean;
   userId?: string;
   cronJob?: boolean;
+  alreadyBilled?: string;
 }
 
 export interface ConflictDetectionJobData {
   threadId: string;
-  messages: JobMessageData[];
+  messageIds: string[];
+  extraMessages?: SyntheticJobMessage[];
   subscriberIds?: string[];
   threadName?: string;
   oldScore?: number | null;
   userId?: string;
   cronJob?: boolean;
+  alreadyBilled?: string;
 }
 
 export interface DailyDigestJobData {
-  messages: JobMessageData[];
+  messageIds: string[];
   subscriberIds: string[];
   /** Required so delivery can re-check access instead of trusting subscribers. */
   threadId: string;
   userId?: string;
   cronJob?: boolean;
+  alreadyBilled?: string;
 }
 
 export interface AIInsightNotificationJobData {
@@ -93,7 +119,7 @@ export interface AIInlineJobData {
   messageId: string;
   threadId: string;
   query: string;
-  userId: string;
+  userId?: string;
   /**
    * Request-scoped idempotency key. The route consumes AI spend before
    * enqueueing; when present the worker skips re-consumption
@@ -113,6 +139,7 @@ export interface DeepResearchJobData {
   userId: string;
   collectionId?: string;
   sessionId?: string;
+  alreadyBilled?: string;
 }
 
 
@@ -122,4 +149,22 @@ export interface EmbeddingBackfillJobData {
   batchSize?: number;
   /** Cursor/thread ids hint not required; worker selects next missing rows. */
   cronJob?: boolean;
+  alreadyBilled?: string;
 }
+
+/** Keyed payload map — the single typing seam for enqueueJob and handlers. */
+export interface JobPayloadMap {
+  [AIJobType.GENERATE_THREAD_SUMMARY]: ThreadSummaryJobData;
+  [AIJobType.GENERATE_THREAD_DNA]: ThreadDnaJobData;
+  [AIJobType.CALCULATE_RESOLUTION_SCORE]: ResolutionScoreJobData;
+  [AIJobType.DETECT_CONFLICTS]: ConflictDetectionJobData;
+  [AIJobType.GENERATE_DAILY_DIGEST]: DailyDigestJobData;
+  [AIJobType.SEND_AI_INSIGHT_NOTIFICATIONS]: AIInsightNotificationJobData;
+  [AIJobType.GENERATE_AI_INLINE]: AIInlineJobData;
+  [AIJobType.STALENESS_CHECK]: StalenessCheckJobData;
+  [AIJobType.GENERATE_DEEP_RESEARCH]: DeepResearchJobData;
+  [AIJobType.GENERATE_EMBEDDINGS_BACKFILL]: EmbeddingBackfillJobData;
+  email: EmailJobData;
+}
+
+export type JobType = keyof JobPayloadMap;

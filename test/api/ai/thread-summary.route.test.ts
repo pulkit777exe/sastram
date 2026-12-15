@@ -144,6 +144,8 @@ describe('POST /api/ai/thread-summary', () => {
       const [jobType, payload] = enqueueJob.mock.calls[0];
       expect(jobType).to.equal(AIJobType.GENERATE_THREAD_SUMMARY);
       expect(payload.threadId).to.equal(THREAD_ID);
+      expect(payload.messageIds).to.deep.equal([]);
+      expect(payload.messages).to.equal(undefined);
       expect(payload.userId).to.equal('test-user-id');
       expect(payload.alreadyBilled).to.be.a('string');
       expect(payload.alreadyBilled.length).to.be.greaterThan(0);

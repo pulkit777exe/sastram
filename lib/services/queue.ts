@@ -3,7 +3,7 @@ import { env } from '@/lib/config/env';
 import { logger } from '@/lib/infrastructure/logger';
 import { AIJobType } from '@/lib/queue/config';
 import { getUpstashRedis, ATOMIC_INCR_EXPIRE_LUA, getSecondsUntilUtcMidnight, withRedisTimeout } from '@/lib/infrastructure/redis-upstash';
-import type { AIInlineJobData } from '@/lib/queue/types';
+import type { AIInlineJobData, JobPayloadMap, JobType } from '@/lib/queue/types';
 
 // QSTASH_DEV points the SDK at a local dev server (127.0.0.1:8080) that does
 // not reliably deliver jobs to a local Next.js app. In dev mode, run jobs
@@ -65,7 +65,7 @@ function shouldRunInline(): boolean {
 
 // Default is well under QStash's 1,000/day free tier — the rest is headroom
 // for retries. Paid deployments can raise QSTASH_DAILY_CAP.
-const CRITICAL_JOBS = new Set<string>(['email']);
+const CRITICAL_JOBS = new Set<JobType>(['email']);
 
 /**
  * How an enqueue attempt was handled:
@@ -82,7 +82,7 @@ export interface EnqueueJobResult {
 }
 
 function getRetries(jobType: string): number {
-  if (CRITICAL_JOBS.has(jobType)) return 3;
+  if (CRITICAL_JOBS.has(jobType as JobType)) return 3;
   return 1;
 }
 
@@ -153,7 +153,11 @@ function getDeduplicationId(jobType: string, payload: object): string | undefine
   return undefined;
 }
 
-export async function enqueueJob<T extends object>(jobType: string, payload: T): Promise<EnqueueJobResult> {
+export function enqueueJob<T extends JobType>(jobType: T, payload: JobPayloadMap[T]): Promise<EnqueueJobResult>;
+/** Dynamic-string callers (outbox relay) publish untyped payloads; the jobs
+ * route re-validates them against the per-job schemas before handling. */
+export function enqueueJob(jobType: string, payload: object): Promise<EnqueueJobResult>;
+export async function enqueueJob(jobType: string, payload: object): Promise<EnqueueJobResult> {
   // Early return: run inline when QStash isn't configured.
   if (shouldRunInline()) {
     // In production, inline execution runs synchronously in-request and is
@@ -184,7 +188,7 @@ export async function enqueueJob<T extends object>(jobType: string, payload: T):
 
   // Redis configured but failing: the count is unknown, so non-critical jobs
   // fail closed (dropped, like a reached cap) instead of publishing uncapped.
-  if (count === null && !CRITICAL_JOBS.has(jobType)) {
+  if (count === null && !CRITICAL_JOBS.has(jobType as JobType)) {
     logger.error(
       `[queue] DROPPED job — daily QStash counter unavailable (Redis failing), cannot verify cap: ${jobType}`
     );
@@ -196,7 +200,7 @@ export async function enqueueJob<T extends object>(jobType: string, payload: T):
   // the cap only protects QStash's free allowance. They are still counted above
   // so the daily guard threshold sees them.
   const effectiveCount = count ?? 0;
-  if (effectiveCount > dailyCap && !CRITICAL_JOBS.has(jobType)) {
+  if (effectiveCount > dailyCap && !CRITICAL_JOBS.has(jobType as JobType)) {
     logger.error(
       `[queue] DROPPED job — daily QStash cap (${dailyCap}) reached, skipping: ${jobType} (count=${effectiveCount})`
     );
@@ -244,7 +248,9 @@ async function runJobInline<T extends object>(jobType: string, payload: T): Prom
     // Deferred import to break circular: registry -> workers -> enqueueJob -> registry
     const { jobHandlers } = await import('@/lib/queue/registry');
 
-    const handler = jobHandlers[jobType as keyof typeof jobHandlers];
+    const handler = jobHandlers[jobType as JobType] as
+      | ((data: JobPayloadMap[JobType]) => Promise<unknown>)
+      | undefined;
     if (!handler) {
       const payloadWithId = payload as { id?: unknown };
       const loggedId = String(payloadWithId?.id ?? 'unknown');
@@ -252,7 +258,7 @@ async function runJobInline<T extends object>(jobType: string, payload: T): Prom
       return false;
     }
 
-    await handler(payload as never);
+    await handler(payload as JobPayloadMap[JobType]);
     return true;
   } catch (error) {
     logger.error(`[queue] Inline job execution failed: ${jobType}`, error);

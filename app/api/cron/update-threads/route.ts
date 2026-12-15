@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/infrastructure/prisma';
 import { env } from '@/lib/config/env';
 import { AIJobType } from '@/lib/queue/config';
+import type { JobPayloadMap, JobType } from '@/lib/queue/types';
 import { enqueueJob, getDailyQstashCount, type EnqueueJobResult } from '@/lib/services/queue';
 import { checkAndLogUsage } from '@/lib/services/usage-check';
 import { updateThreadRelationsFromEmbeddings } from '@/lib/services/embeddings';
@@ -128,7 +129,11 @@ export async function GET(req: NextRequest) {
 
     // Bound fan-out: once the per-run budget is spent, further jobs are
     // counted as skipped instead of enqueued (logged once at the end).
-    const pushBoundedJob = (jobs: Array<Promise<EnqueueJobResult>>, jobType: string, payload: object) => {
+    const pushBoundedJob = <T extends JobType>(
+      jobs: Array<Promise<EnqueueJobResult>>,
+      jobType: T,
+      payload: JobPayloadMap[T]
+    ) => {
       if (enqueuesThisRun >= MAX_ENQUEUES_PER_RUN) {
         enqueuesSkippedByCap++;
         return;
@@ -260,6 +265,8 @@ export async function GET(req: NextRequest) {
           }
 
           const messages = [...thread.messages].reverse();
+          // Payloads carry ids only; workers refetch message bodies by id.
+          const messageIds = messages.map((m) => m.id);
           const subscriberIds = thread.subscriptions
             .filter((sub): sub is { userId: string } & Omit<typeof sub, 'userId'> => sub.userId !== null)
             .map((sub) => sub.userId);
@@ -272,13 +279,13 @@ export async function GET(req: NextRequest) {
 
           // No billing token: each worker consumes its own per-path estimate.
           if (dnaAllowed.allowed) {
-            pushBoundedJob(jobs, AIJobType.GENERATE_THREAD_DNA, { threadId: thread.id, messages, cronJob: true });
+            pushBoundedJob(jobs, AIJobType.GENERATE_THREAD_DNA, { threadId: thread.id, messageIds, cronJob: true });
           }
 
           if (scoreAllowed.allowed) {
             pushBoundedJob(jobs, AIJobType.CALCULATE_RESOLUTION_SCORE, {
               threadId: thread.id,
-              messages,
+              messageIds,
               subscriberIds,
               threadName: thread.name,
               oldScore,
@@ -290,7 +297,7 @@ export async function GET(req: NextRequest) {
           if (conflictAllowed.allowed) {
             pushBoundedJob(jobs, AIJobType.DETECT_CONFLICTS, {
               threadId: thread.id,
-              messages,
+              messageIds,
               subscriberIds,
               threadName: thread.name,
               oldScore,
@@ -300,7 +307,7 @@ export async function GET(req: NextRequest) {
 
           if (subscriberIds.length > 0 && digestAllowed.allowed) {
             pushBoundedJob(jobs, AIJobType.GENERATE_DAILY_DIGEST, {
-              messages,
+              messageIds,
               subscriberIds,
               threadId: thread.id,
               cronJob: true,

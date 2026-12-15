@@ -31,7 +31,83 @@ import type {
   AIInsightNotificationJobData,
   AIConflictResult,
   JobMessageData,
+  SyntheticJobMessage,
 } from '../types';
+
+// ------------------------------------------------------------------
+// message refetch (payloads carry ids only; bodies stay in the DB)
+// ------------------------------------------------------------------
+
+const JOB_MESSAGE_SELECT = {
+  id: true,
+  content: true,
+  createdAt: true,
+  updatedAt: true,
+  senderId: true,
+  threadId: true,
+  parentId: true,
+  depth: true,
+  isAiResponse: true,
+  sender: { select: { id: true, name: true, image: true } },
+} as const;
+
+/** Refetch payload message ids in chronological order. Missing/deleted rows
+ * are skipped; an empty result falls through to each worker's existing
+ * empty handling. */
+async function fetchJobMessages(threadId: string, messageIds: string[]): Promise<JobMessageData[]> {
+  if (messageIds.length === 0) return [];
+  return prisma.message.findMany({
+    where: { id: { in: [...new Set(messageIds)] }, threadId, deletedAt: null },
+    select: JOB_MESSAGE_SELECT,
+    orderBy: { createdAt: 'asc' },
+  });
+}
+
+function payloadMessageIds(data: { messageIds?: string[]; messageId?: string }): string[] {
+  if (data.messageIds && data.messageIds.length > 0) return data.messageIds;
+  if (data.messageId) return [data.messageId];
+  return data.messageIds ?? [];
+}
+
+/** Expand producer-synthesized messages (challenge counter-source) into
+ * complete rows appended after the refetched messages. */
+function expandExtraMessages(threadId: string, extra?: SyntheticJobMessage[]): JobMessageData[] {
+  if (!extra || extra.length === 0) return [];
+  const now = new Date();
+  return extra.map((m) => ({
+    id: m.id,
+    content: m.content,
+    createdAt: now,
+    updatedAt: now,
+    senderId: m.senderId ?? null,
+    threadId,
+    parentId: null,
+    depth: 0,
+    isAiResponse: false,
+    sender: { id: m.senderId ?? m.id, name: null, image: null },
+  }));
+}
+
+function syntheticJobMessage(
+  id: string,
+  content: string,
+  senderId: string | null,
+  threadId: string,
+  createdAt: Date = new Date(),
+): JobMessageData {
+  return {
+    id,
+    content,
+    createdAt,
+    updatedAt: createdAt,
+    senderId,
+    threadId,
+    parentId: null,
+    depth: 0,
+    isAiResponse: false,
+    sender: senderId ? { id: senderId, name: null, image: null } : null,
+  };
+}
 
 // ------------------------------------------------------------------
 // thread-summary
@@ -53,19 +129,19 @@ async function getForkedContext(threadId: string): Promise<JobMessageData[]> {
       // into a fork summary. A private source would otherwise be paraphrased
       // into content that the fork's readers can see.
       if (source?.visibility === 'PUBLIC' && source.aiSummary) {
-        extra.push({ id: thread.forkedFromId, content: `Original thread "${source.name}" summary: ${source.aiSummary.slice(0, 2000)}`, senderId: null, createdAt: new Date() } as unknown as JobMessageData);
+        extra.push(syntheticJobMessage(thread.forkedFromId, `Original thread "${source.name}" summary: ${source.aiSummary.slice(0, 2000)}`, null, thread.forkedFromId));
       } else if (source?.visibility === 'PUBLIC' && source.description) {
-        extra.push({ id: thread.forkedFromId, content: `Original thread "${source.name}": ${source.description.slice(0, 1000)}`, senderId: null, createdAt: new Date() } as unknown as JobMessageData);
+        extra.push(syntheticJobMessage(thread.forkedFromId, `Original thread "${source.name}": ${source.description.slice(0, 1000)}`, null, thread.forkedFromId));
       }
       if (source?.visibility === 'PUBLIC') {
         const sourceMessages = await prisma.message.findMany({
           where: { threadId: thread.forkedFromId, deletedAt: null },
-          select: { id: true, content: true, senderId: true, createdAt: true },
+          select: JOB_MESSAGE_SELECT,
           orderBy: { createdAt: 'desc' },
           take: 5,
         });
         for (const m of sourceMessages.reverse()) {
-          extra.push({ id: m.id, content: `[Forked context] ${m.content.slice(0, 800)}`, senderId: m.senderId, createdAt: m.createdAt } as JobMessageData);
+          extra.push({ ...m, content: `[Forked context] ${m.content.slice(0, 800)}` });
         }
       }
     }
@@ -89,7 +165,7 @@ async function getForkedContext(threadId: string): Promise<JobMessageData[]> {
               const json = (await res.json()) as { results?: Array<{ text?: string; title?: string }> };
               const text = json.results?.[0]?.text?.slice(0, 3000);
               const title = json.results?.[0]?.title;
-              if (text) extra.unshift({ id: 'fork-external', content: `External source ${url} ${title ? `(${title})` : ''}: ${text}`, senderId: null, createdAt: new Date() } as unknown as JobMessageData);
+              if (text) extra.unshift(syntheticJobMessage('fork-external', `External source ${url} ${title ? `(${title})` : ''}: ${text}`, null, threadId));
             }
           }
         } catch {
@@ -123,7 +199,8 @@ async function generateThreadSummary(threadId: string, messages: JobMessageData[
 export async function handleThreadSummaryJob(data: ThreadSummaryJobData) {
   logger.info('[worker:ai] thread-summary job');
   assertThreadJob(data);
-  return generateThreadSummary(data.threadId, data.messages, readAlreadyBilled(data));
+  const messages = await fetchJobMessages(data.threadId, payloadMessageIds(data));
+  return generateThreadSummary(data.threadId, messages, readAlreadyBilled(data));
 }
 
 // ------------------------------------------------------------------
@@ -143,7 +220,8 @@ async function generateThreadDNA(threadId: string, messages: JobMessageData[], a
 export async function handleThreadDnaJob(data: ThreadDnaJobData) {
   logger.info('[worker:ai] thread-dna job');
   assertThreadJob(data);
-  return generateThreadDNA(data.threadId, data.messages, readAlreadyBilled(data));
+  const messages = await fetchJobMessages(data.threadId, payloadMessageIds(data));
+  return generateThreadDNA(data.threadId, messages, readAlreadyBilled(data));
 }
 
 // ------------------------------------------------------------------
@@ -179,13 +257,17 @@ async function calculateResolutionScore(threadId: string, messages: JobMessageDa
 export async function handleResolutionScoreJob(data: ResolutionScoreJobData) {
   logger.info('[worker:ai] resolution-score job');
   assertThreadJob(data);
-  const { threadId, messages, subscriberIds, threadName, isOutdated, cronJob } = data;
+  const { threadId, subscriberIds, threadName, isOutdated, cronJob } = data;
   const currentThread = await prisma.thread.findUnique({
     where: { id: threadId },
     select: { resolutionScore: true, lastVerifiedAt: true },
   });
   if (!currentThread) return { resolutionScore: null };
   const oldScore = currentThread.resolutionScore ?? data.oldScore ?? null;
+  const messages = [
+    ...(await fetchJobMessages(threadId, payloadMessageIds(data))),
+    ...expandExtraMessages(threadId, data.extraMessages),
+  ];
   const resolutionScore = await calculateResolutionScore(threadId, messages, currentThread, readAlreadyBilled(data));
 
   if (
@@ -200,7 +282,7 @@ export async function handleResolutionScoreJob(data: ResolutionScoreJobData) {
       subscriberIds,
       threadId,
       threadName,
-      oldScore,
+      oldScore: oldScore ?? undefined,
       newScore: resolutionScore,
       isOutdated,
       cronJob,
@@ -238,7 +320,11 @@ async function detectConflicts(threadId: string, messages: JobMessageData[], alr
 export async function handleConflictDetectionJob(data: ConflictDetectionJobData) {
   logger.info('[worker:ai] conflict-detection job');
   assertThreadJob(data);
-  const { threadId, messages, subscriberIds, threadName, oldScore, cronJob } = data;
+  const { threadId, subscriberIds, threadName, oldScore, cronJob } = data;
+  const messages = [
+    ...(await fetchJobMessages(threadId, payloadMessageIds(data))),
+    ...expandExtraMessages(threadId, data.extraMessages),
+  ];
   const { conflictResult } = await detectConflicts(threadId, messages, readAlreadyBilled(data));
   if (
     conflictResult?.hasConflict &&
@@ -302,10 +388,11 @@ async function generateDailyDigest(
 
 export async function handleDailyDigestJob(data: DailyDigestJobData) {
   logger.info('[worker:ai] daily-digest job');
-  const { messages, subscriberIds, threadId } = data;
-  if (!messages || !subscriberIds || !threadId) {
-    throw new Error('Missing required fields: messages, subscriberIds, and threadId');
+  const { messageIds, subscriberIds, threadId } = data;
+  if (!messageIds || !subscriberIds || !threadId) {
+    throw new Error('Missing required fields: messageIds, subscriberIds, and threadId');
   }
+  const messages = await fetchJobMessages(threadId, messageIds);
   return generateDailyDigest(messages, subscriberIds, threadId, readAlreadyBilled(data));
 }
 
@@ -520,7 +607,7 @@ export async function handleDeepResearchJob(data: import('../types').DeepResearc
     logger.debug('[deep-research] failed to load expertiseLevel', { error: err });
   }
   const { executeAISearch } = await import('@/modules/ai-search/service');
-  const { createKeyedLlm } = await import('@/lib/ai/text');
+  const { createKeyedLlm } = await import('@/lib/ai/keyed-llm');
   const { searchWithExa, searchWithTavily } = await import('@/modules/ai-search/search-providers');
   const { prismaSearchStore } = await import('@/modules/ai-search/cache');
   const deepKeys = {

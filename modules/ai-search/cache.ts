@@ -6,6 +6,13 @@ import type { AISearchResponse } from './types';
 import type { SearchStore } from './ports';
 import type { AISearchPipelineResult } from './service';
 import { hashQuery } from './hash';
+import {
+  parseAiSearchCitations,
+  parseAiSearchConflictData,
+  parseAiSearchEvidence,
+  parseAiSearchFollowUps,
+  parseAiSearchSources,
+} from './schemas';
 
 // Cache TTLs in seconds — tuned per query type.
 const CACHE_TTL_SECONDS = {
@@ -53,67 +60,43 @@ export async function getCachedResult(query: string, expertiseLevel?: string): P
       return null;
     }
 
-    // Parse JSON fields robustly — handle both stringified and native object storage
-    let sources: unknown = [];
-    try {
-      const raw = cached.sources as unknown;
-      if (typeof raw === 'string') sources = JSON.parse(raw);
-      else if (Array.isArray(raw)) sources = raw;
-      else if (raw && typeof raw === 'object') sources = raw;
-    } catch {
-      sources = [];
-    }
+    // Parse JSON fields robustly — handle both stringified and native object
+    // storage, then element-filter through the boundary schemas so a stale
+    // or corrupt entry degrades to fewer items instead of a shape lie.
+    const readJsonField = (value: unknown): unknown => {
+      if (typeof value !== 'string') return value;
+      try {
+        return JSON.parse(value || '[]');
+      } catch {
+        return undefined;
+      }
+    };
 
-    let citations: unknown = [];
-    try {
-      const raw = (cached as unknown as { citations: unknown }).citations;
-      if (typeof raw === 'string') citations = JSON.parse((raw as string) || '[]');
-      else if (Array.isArray(raw)) citations = raw;
-      else if (raw && typeof raw === 'object') citations = raw;
-    } catch {
-      citations = [];
-    }
+    const sources = parseAiSearchSources(readJsonField(cached.sources as unknown));
+    const citations = parseAiSearchCitations(readJsonField((cached as unknown as { citations: unknown }).citations));
+    const followUps = parseAiSearchFollowUps(readJsonField((cached as unknown as { followUps: unknown }).followUps));
+    const evidence = parseAiSearchEvidence(readJsonField((cached as unknown as { evidence?: unknown }).evidence));
 
-    let followUps: unknown = [];
-    try {
-      const raw = (cached as unknown as { followUps: unknown }).followUps;
-      if (typeof raw === 'string') followUps = JSON.parse((raw as string) || '[]');
-      else if (Array.isArray(raw)) followUps = raw;
-      else if (raw && typeof raw === 'object') followUps = raw;
-    } catch {
-      followUps = [];
-    }
+    const conflictFoundRaw = (cached as unknown as { conflictFound: unknown }).conflictFound;
+    const conflictData =
+      parseAiSearchConflictData(readJsonField((cached as unknown as { conflictData: unknown }).conflictData)) ?? {
+        detected: typeof conflictFoundRaw === 'boolean' ? conflictFoundRaw : false,
+        description: '',
+        sideA: '',
+        sideB: '',
+      };
 
-    let evidence: unknown = [];
-    try {
-      const raw = (cached as unknown as { evidence?: unknown }).evidence;
-      if (typeof raw === 'string') evidence = JSON.parse((raw as string) || '[]');
-      else if (Array.isArray(raw)) evidence = raw;
-      else if (raw && typeof raw === 'object') evidence = raw;
-    } catch {
-      evidence = [];
-    }
+    const confidenceRaw = (cached as unknown as { confidence: unknown }).confidence;
+    const sourceCountRaw = (cached as unknown as { sourceCount: unknown }).sourceCount;
 
-    let conflictData: unknown = null;
-    try {
-      const raw = (cached as unknown as { conflictData: unknown }).conflictData;
-      if (typeof raw === 'string' && (raw as string).length > 0) conflictData = JSON.parse(raw as string);
-      else if (raw && typeof raw === 'object') conflictData = raw;
-    } catch {
-      conflictData = null;
-    }
-    if (!conflictData) {
-      conflictData = { detected: (cached as unknown as { conflictFound: boolean }).conflictFound ?? false, description: '', sideA: '', sideB: '' };
-    }
-
-    const result = {
+    const result: AISearchResponse & { followUps: string[]; citations: typeof citations } = {
       synthesis: {
         text: synthesisText,
         citations,
         evidence,
-        confidence: (cached as unknown as { confidence: number }).confidence ?? 0,
-        sourceCount: (cached as unknown as { sourceCount: number }).sourceCount ?? (Array.isArray(sources) ? sources.length : 0),
-        queryType: 'factual' as const,
+        confidence: typeof confidenceRaw === 'number' ? confidenceRaw : 0,
+        sourceCount: typeof sourceCountRaw === 'number' ? sourceCountRaw : sources.length,
+        queryType: 'factual',
         conflictData,
         processingTimeMs: 0,
         cachedAt: cached.createdAt.toISOString(),
@@ -121,10 +104,10 @@ export async function getCachedResult(query: string, expertiseLevel?: string): P
       sources,
       citations,
       followUps,
-      phase: 'done' as const,
-    } as unknown as AISearchResponse & { followUps: unknown; citations: unknown };
+      phase: 'done',
+    };
 
-    return result as unknown as AISearchResponse;
+    return result;
   } catch (err) {
     logger.error('[getCachedResult] cache lookup failed', {
       error: err instanceof Error ? err.message : String(err),

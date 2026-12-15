@@ -64,7 +64,7 @@ export const POST = withErrorHandling(async (request: NextRequest, context?: { p
 
   const messages = await prisma.message.findMany({
     where: { threadId, deletedAt: null },
-    select: { id: true, content: true, senderId: true },
+    select: { id: true },
     orderBy: { createdAt: 'asc' },
     take: 50,
   });
@@ -74,9 +74,10 @@ export const POST = withErrorHandling(async (request: NextRequest, context?: { p
     select: { userId: true },
   });
 
-  // Inject challenge source as synthetic message for conflict detection
-  const challengeMessages = [
-    ...messages.map((m: { id: string; content: string; senderId: string | null }) => ({ id: m.id, content: m.content, senderId: m.senderId })),
+  // Persisted messages travel as ids (workers refetch); the counter-source
+  // is not a persisted row, so it rides along as a synthetic extra message.
+  const messageIds = messages.map((m) => m.id);
+  const extraMessages = [
     { id: 'challenge', content: `Counter-source: ${body.counterSourceUrl}\nNote: ${safeNote}`, senderId: session.user.id },
   ];
 
@@ -90,7 +91,8 @@ export const POST = withErrorHandling(async (request: NextRequest, context?: { p
   try {
     conflictResult = await enqueueJob(AIJobType.DETECT_CONFLICTS, {
       threadId,
-      messages: challengeMessages as never,
+      messageIds,
+      extraMessages,
       subscriberIds: subscribers.map((s: { userId: string | null }) => s.userId!),
       threadName: thread.name,
       cronJob: false,
@@ -114,7 +116,8 @@ export const POST = withErrorHandling(async (request: NextRequest, context?: { p
   try {
     scoreResult = await enqueueJob(AIJobType.CALCULATE_RESOLUTION_SCORE, {
       threadId,
-      messages: challengeMessages as never,
+      messageIds,
+      extraMessages,
       subscriberIds: subscribers.map((s: { userId: string | null }) => s.userId!),
       threadName: thread.name,
       oldScore: thread.resolutionScore,

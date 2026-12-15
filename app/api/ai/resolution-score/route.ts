@@ -116,7 +116,7 @@ export const GET = withErrorHandling(async (req: NextRequest) => {
   if (!parsed.success) {
     return NextResponse.json(fail('VALIDATION_ERROR', 'Invalid threadId'), { status: HTTP_STATUS.BAD_REQUEST });
   }
-  await requireReadOrThrow(parsed.data.threadId, session.user.id, session.user.role as never);
+  await requireReadOrThrow(parsed.data.threadId, session.user.id, session.user.role);
 
   const thread = await prisma.thread.findUnique({
     where: { id: parsed.data.threadId, deletedAt: null },

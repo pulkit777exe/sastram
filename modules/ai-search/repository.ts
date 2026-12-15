@@ -10,6 +10,13 @@ import type {
   ResearchEvidence,
 } from './types';
 import { hashQuery } from './hash';
+import {
+  parseAiSearchCitations,
+  parseAiSearchConflictData,
+  parseAiSearchEvidence,
+  parseAiSearchFollowUps,
+  parseAiSearchSources,
+} from './schemas';
 
 export interface PersistedSession {
   id: string;
@@ -24,7 +31,7 @@ export interface PersistedSession {
   sources: Source[];
   followUps: string[];
   evidence: ResearchEvidence[];
-  conflictData: SynthesisResult['conflictData'];
+  conflictData: SynthesisResult['conflictData'] | null;
   parentSessionId: string | null;
   createdAt: Date;
 }
@@ -292,6 +299,128 @@ export async function listThreadedSessions(
   };
 }
 
+/**
+ * Scalar-only session row for history lists: the sidebar needs titles,
+ * counts, and timestamps, never synthesis text or stored Json bodies
+ * (sources/evidence/citations). Selecting only scalar result columns also
+ * keeps those Json blobs out of the query entirely.
+ */
+export interface PersistedSessionLite {
+  id: string;
+  query: string;
+  queryType: string | null;
+  title: string | null;
+  resultId?: string;
+  publicSourceOnly?: boolean;
+  sourceCount: number;
+  parentSessionId: string | null;
+  createdAt: Date;
+  expiresAt?: Date | null;
+}
+
+const SESSION_LITE_SELECT: Prisma.AiSearchSessionSelect = {
+  id: true,
+  query: true,
+  queryType: true,
+  title: true,
+  parentSessionId: true,
+  createdAt: true,
+  results: {
+    where: { supersededAt: null },
+    orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+    take: 1,
+    select: { id: true, sourceCount: true, publicSourceOnly: true, expiresAt: true },
+  },
+};
+
+function mapLiteSession(s: {
+  id: string;
+  query: string;
+  queryType: string | null;
+  title: string | null;
+  parentSessionId: string | null;
+  createdAt: Date;
+  results: Array<{ id: string; sourceCount: number; publicSourceOnly: boolean; expiresAt: Date }>;
+}): PersistedSessionLite {
+  const result = s.results[0];
+  return {
+    id: s.id,
+    query: s.query,
+    queryType: s.queryType,
+    title: s.title,
+    resultId: result?.id,
+    publicSourceOnly: result?.publicSourceOnly ?? false,
+    sourceCount: result?.sourceCount ?? 0,
+    parentSessionId: s.parentSessionId,
+    createdAt: s.createdAt,
+    expiresAt: result?.expiresAt ?? null,
+  };
+}
+
+/** Top-level lite sessions with lite follow-up children nested. Same cursor
+ * contract as listThreadedSessions. */
+export async function listThreadedSessionsLite(
+  userId: string,
+  opts: { limit?: number; cursor?: string | null } = {}
+): Promise<{ sessions: Array<PersistedSessionLite & { children: PersistedSessionLite[] }>; nextCursor: string | null }> {
+  const limit = Math.min(opts.limit ?? 20, 50);
+  const where = { userId, deletedAt: null } as const;
+
+  const cursor = parseSessionCursor(opts.cursor);
+  let whereClause: Prisma.AiSearchSessionWhereInput = where;
+  if (cursor) {
+    whereClause = {
+      ...where,
+      OR: cursor.id
+        ? [
+            { createdAt: { lt: cursor.createdAt } },
+            { createdAt: cursor.createdAt, id: { lt: cursor.id } },
+          ]
+        : [{ createdAt: { lt: cursor.createdAt } }],
+    };
+  }
+
+  const sessions = await prisma.aiSearchSession.findMany({
+    where: whereClause,
+    orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+    take: limit + 1,
+    select: SESSION_LITE_SELECT,
+  });
+
+  const hasMore = sessions.length > limit;
+  const page = sessions.slice(0, limit);
+
+  let nextCursor: string | null = null;
+  if (hasMore && page.length > 0) {
+    nextCursor = formatSessionCursor(page[page.length - 1]);
+  }
+
+  const parents = page.map((s) => mapLiteSession(s));
+  const parentIds = parents.map((p) => p.id);
+
+  const childrenByParent = new Map<string, PersistedSessionLite[]>();
+  if (parentIds.length > 0) {
+    const children = await prisma.aiSearchSession.findMany({
+      where: { userId, parentSessionId: { in: parentIds }, deletedAt: null },
+      orderBy: { createdAt: 'asc' },
+      select: SESSION_LITE_SELECT,
+    });
+    for (const parentId of parentIds) {
+      childrenByParent.set(parentId, []);
+    }
+    for (const child of children) {
+      if (child.parentSessionId === null) continue;
+      const bucket = childrenByParent.get(child.parentSessionId);
+      if (bucket) bucket.push(mapLiteSession(child));
+    }
+  }
+
+  return {
+    sessions: parents.map((p) => ({ ...p, children: childrenByParent.get(p.id) ?? [] })),
+    nextCursor,
+  };
+}
+
 /** Soft-delete from history; hard-delete only on account deletion. */
 export async function softDeleteSearchSession(
   userId: string,
@@ -324,9 +453,6 @@ function mapSession(s: {
   }>;
 }): PersistedSession {
   const result = s.results[0];
-  const sources = (result?.sources as unknown as Source[]) ?? [];
-  const conflictData =
-    (result?.conflictData as unknown as SynthesisResult['conflictData']) ?? null;
   return {
     id: s.id,
     query: s.query,
@@ -335,12 +461,12 @@ function mapSession(s: {
     resultId: result?.id,
     publicSourceOnly: result?.publicSourceOnly ?? false,
     synthesis: result?.synthesis ?? '',
-    citations: (result?.citations as unknown as Citation[]) ?? [],
+    citations: parseAiSearchCitations(result?.citations),
     sourceCount: result?.sourceCount ?? 0,
-    sources,
-    followUps: (result?.followUps as unknown as string[]) ?? [],
-    evidence: (result?.evidence as unknown as ResearchEvidence[]) ?? [],
-    conflictData,
+    sources: parseAiSearchSources(result?.sources),
+    followUps: parseAiSearchFollowUps(result?.followUps),
+    evidence: parseAiSearchEvidence(result?.evidence),
+    conflictData: parseAiSearchConflictData(result?.conflictData),
     parentSessionId: s.parentSessionId,
     createdAt: s.createdAt,
   };
