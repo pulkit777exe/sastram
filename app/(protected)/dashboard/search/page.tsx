@@ -80,6 +80,7 @@ export default function SearchPage() {
   const [isSearching, setIsSearching] = useState(false);
   const [results, setResults] = useState<SearchResults | null>(null);
   const [searchError, setSearchError] = useState<string | null>(null);
+  const [queryError, setQueryError] = useState<string | null>(null);
   const [elapsedMs, setElapsedMs] = useState<number | null>(null);
   const [recent, setRecent] = useState<string[]>([]);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -101,13 +102,16 @@ export default function SearchPage() {
   const handleSearch = useCallback(async (overrideQuery?: string) => {
     const q = (overrideQuery ?? query).trim();
     if (!q) {
+      setQueryError('Enter a search query.');
       toasts.error('Enter a search query');
       return;
     }
     if (q.length < 2) {
+      setQueryError('Type at least 2 characters.');
       toasts.error('Type at least 2 characters');
       return;
     }
+    setQueryError(null);
 
     const seq = ++searchSeqRef.current;
     setIsSearching(true);
@@ -184,9 +188,14 @@ export default function SearchPage() {
               ref={inputRef}
               placeholder="Search threads, messages, or users… (⌘K)"
               value={query}
-              onChange={(e) => setQuery(e.target.value)}
+              onChange={(e) => {
+                setQuery(e.target.value);
+                if (queryError) setQueryError(null);
+              }}
               onKeyDown={(e) => e.key === 'Enter' && handleSearch()}
               className="flex-1"
+              aria-invalid={!!queryError}
+              aria-describedby={queryError ? 'search-query-error' : undefined}
             />
             <Button type="button" onClick={() => handleSearch()} disabled={isSearching}>
               {isSearching ? (
@@ -210,6 +219,11 @@ export default function SearchPage() {
               </Button>
             ))}
           </div>
+          {queryError && (
+            <p id="search-query-error" role="alert" className="text-xs text-destructive">
+              {queryError}
+            </p>
+          )}
           {query.trim().length > 0 && query.trim().length < 2 && (
             <p className="text-xs text-amber-600 bg-amber-50 border border-amber-200 rounded-control px-2.5 py-1.5">Type at least 2 characters — search is typo-tolerant and ranks by title &gt; description.</p>
           )}
@@ -231,7 +245,7 @@ export default function SearchPage() {
 
         {searchError && !isSearching && (
           <Card className="p-6 text-center border-destructive/30 bg-destructive/5">
-            <p className="text-sm font-medium text-destructive">{searchError}</p>
+            <p role="alert" className="text-sm font-medium text-destructive">{searchError}</p>
             <Button variant="outline" size="sm" className="mt-3" onClick={() => handleSearch()}>
               Try again
             </Button>

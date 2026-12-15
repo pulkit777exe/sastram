@@ -21,6 +21,7 @@ function ForgotPasswordVerifyPageInner() {
 
   const [otp, setOtp] = useState(['', '', '', '', '', '']);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [formError, setFormError] = useState<string | null>(null);
   const [countdown, setCountdown] = useState(0);
   const inputRefs = useRef<(HTMLInputElement | null)[]>([]);
   const verifyingRef = useRef(false);
@@ -43,6 +44,7 @@ function ForgotPasswordVerifyPageInner() {
 
   const verifyOtp = async (code: string) => {
     if (!email) {
+      setFormError('Missing email address. Please start over.');
       toasts.error('Missing email address. Please start over.');
       return;
     }
@@ -52,6 +54,7 @@ function ForgotPasswordVerifyPageInner() {
 
     verifyingRef.current = true;
     setIsSubmitting(true);
+    setFormError(null);
 
     try {
       const response = await fetch('/api/email-otp/check-verification-otp', {
@@ -73,6 +76,7 @@ function ForgotPasswordVerifyPageInner() {
             ? result.error
             : result?.error?.message || 'Invalid verification code';
 
+        setFormError(/expired/i.test(errorMessage) ? 'This code has expired. Request a new code.' : 'Invalid verification code. Check the 6-digit code and try again.');
         if (/expired/i.test(errorMessage)) {
           toasts.otpExpired();
         } else {
@@ -87,6 +91,7 @@ function ForgotPasswordVerifyPageInner() {
       router.push('/forgot-password/reset');
     } catch (error) {
       clientLogger.error('[forgot-password:verify]', error instanceof Error ? error.message : String(error));
+      setFormError('Network error. Check your connection and try again.');
       toasts.networkError();
     } finally {
       verifyingRef.current = false;
@@ -95,6 +100,7 @@ function ForgotPasswordVerifyPageInner() {
   };
 
   const handleOtpChange = (index: number, rawValue: string) => {
+    if (formError) setFormError(null);
     const value = rawValue.replace(/[^0-9]/g, '');
 
     if (value.length > 1) {
@@ -132,6 +138,7 @@ function ForgotPasswordVerifyPageInner() {
 
   const handleResend = async () => {
     if (!email) {
+      setFormError('Missing email address. Please start over.');
       toasts.error('Missing email address. Please start over.');
       return;
     }
@@ -140,6 +147,7 @@ function ForgotPasswordVerifyPageInner() {
     }
 
     setIsSubmitting(true);
+    setFormError(null);
 
     try {
       const response = await fetch('/api/forget-password/email-otp', {
@@ -156,6 +164,7 @@ function ForgotPasswordVerifyPageInner() {
       }
 
       if (!response.ok || result?.error) {
+        setFormError('Could not resend the reset code. Please try again.');
         toasts.serverError();
         setIsSubmitting(false);
         return;
@@ -167,6 +176,7 @@ function ForgotPasswordVerifyPageInner() {
       toasts.sent();
     } catch (error) {
       clientLogger.error('[forgot-password:resend]', error instanceof Error ? error.message : String(error));
+      setFormError('Network error. Check your connection and try again.');
       toasts.networkError();
     } finally {
       setIsSubmitting(false);
@@ -206,6 +216,8 @@ function ForgotPasswordVerifyPageInner() {
               maxLength={1}
               autoComplete={index === 0 ? 'one-time-code' : 'off'}
               aria-label={`Digit ${index + 1} of verification code`}
+              aria-invalid={!!formError}
+              aria-describedby={formError ? 'verify-otp-error' : undefined}
               className="w-10 h-12 text-center rounded-card"
               value={digit}
               disabled={isSubmitting || !email}
@@ -232,6 +244,12 @@ function ForgotPasswordVerifyPageInner() {
             />
           ))}
         </div>
+
+        {formError && (
+          <p id="verify-otp-error" role="alert" className="text-sm text-destructive text-center">
+            {formError}
+          </p>
+        )}
 
         <Button
           type="button"

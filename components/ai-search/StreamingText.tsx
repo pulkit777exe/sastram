@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import type { Citation, Source } from '@/modules/ai-search/types';
 import { toasts } from '@/lib/utils/toast';
 import { isSafePublicUrl } from "@/lib/services/content-safety";
@@ -287,6 +287,10 @@ export function StreamingText({
   const [dislikeReason, setDislikeReason] = useState<string | null>(null);
   const retryRef = useRef<HTMLDivElement>(null);
   const dislikeRef = useRef<HTMLDivElement>(null);
+  const retryTriggerRef = useRef<HTMLButtonElement>(null);
+  const dislikeTriggerRef = useRef<HTMLButtonElement>(null);
+  const retryMenuId = useId();
+  const dislikeMenuId = useId();
 
   // Callback kept in a ref so parent re-renders don't reset the settle timer.
   const onDoneRef = useRef(onDone);
@@ -328,6 +332,33 @@ export function StreamingText({
     return syncOutsideClick({ retryRef, dislikeRef, setShowRetryPopover, setShowDislikePopover, setDislikeReason });
   }, [showRetryPopover, showDislikePopover]);
 
+  // Menu keyboard behaviour: move focus to the first menuitem on open, and
+  // Escape closes the open menu and restores focus to its trigger. (Outside
+  // click closes without stealing focus from whatever was clicked.)
+  useEffect(() => {
+    if (showRetryPopover) {
+      retryRef.current?.querySelector<HTMLElement>('[role^="menuitem"]')?.focus();
+    }
+    if (showDislikePopover) {
+      dislikeRef.current?.querySelector<HTMLElement>('[role^="menuitem"]')?.focus();
+    }
+    if (!showRetryPopover && !showDislikePopover) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      e.preventDefault();
+      if (showRetryPopover) {
+        setShowRetryPopover(false);
+        retryTriggerRef.current?.focus();
+      } else {
+        setShowDislikePopover(false);
+        setDislikeReason(null);
+        dislikeTriggerRef.current?.focus();
+      }
+    };
+    document.addEventListener('keydown', handleKeyDown);
+    return () => document.removeEventListener('keydown', handleKeyDown);
+  }, [showRetryPopover, showDislikePopover]);
+
   const handleCopy = async () => {
     try {
       await navigator.clipboard.writeText(text);
@@ -342,6 +373,7 @@ export function StreamingText({
   const handleRetry = (style: RetryStyle) => {
     setShowRetryPopover(false);
     onRetry?.(style);
+    retryTriggerRef.current?.focus();
   };
 
   const handleUpvote = () => {
@@ -363,6 +395,7 @@ export function StreamingText({
     toasts.success('Thanks for your feedback!', "We'll use this to improve results.");
     onFeedback?.('down', dislikeReason ?? undefined);
     setDislikeReason(null);
+    dislikeTriggerRef.current?.focus();
   };
 
   const displayedSources = sources;
@@ -419,9 +452,13 @@ export function StreamingText({
         {/* Retry/Regenerate */}
         <div ref={retryRef} className="relative">
           <Button
+            ref={retryTriggerRef}
             type="button"
             onClick={() => { setShowRetryPopover((o) => !o); }}
             aria-label="Regenerate"
+            aria-haspopup="menu"
+            aria-expanded={showRetryPopover}
+            aria-controls={showRetryPopover ? retryMenuId : undefined}
             variant="ghost"
             className="size-6 rounded-control text-ink-3
               transition-colors duration-100 hover:bg-hover-2 hover:text-ink-2"
@@ -432,6 +469,9 @@ export function StreamingText({
           </Button>
           {showRetryPopover && (
             <div
+              id={retryMenuId}
+              role="menu"
+              aria-label="Regenerate as"
               className="absolute left-0 bottom-full z-20 mb-2 w-56 rounded-card border border-line bg-surface p-1 shadow-overlay"
               style={{ animation: 'pop-in 180ms cubic-bezier(0.23,1,0.32,1) both' }}
             >
@@ -440,6 +480,7 @@ export function StreamingText({
                 <Button
                   key={s.key}
                   type="button"
+                  role="menuitem"
                   onClick={() => handleRetry(s.key)}
                   variant="ghost"
                   className="w-full flex-col items-start rounded-control px-2 py-1.5 text-left h-auto"
@@ -469,9 +510,13 @@ export function StreamingText({
         {/* Downvote */}
         <div ref={dislikeRef} className="relative">
           <Button
+            ref={dislikeTriggerRef}
             type="button"
             onClick={handleDownvote}
             aria-label="Not helpful"
+            aria-haspopup="menu"
+            aria-expanded={showDislikePopover}
+            aria-controls={showDislikePopover ? dislikeMenuId : undefined}
             disabled={feedbackGiven === 'up'}
             variant="ghost"
             className={`size-6 rounded-control transition-colors duration-100 ${getDownvoteButtonClass(feedbackGiven)}`}
@@ -482,6 +527,9 @@ export function StreamingText({
           </Button>
           {showDislikePopover && (
             <div
+              id={dislikeMenuId}
+              role="menu"
+              aria-label="What didn't you like?"
               className="absolute right-0 bottom-full z-20 mb-2 w-60 rounded-card border border-line bg-surface p-2 shadow-overlay"
               style={{ animation: 'pop-in 180ms cubic-bezier(0.23,1,0.32,1) both' }}
             >
@@ -495,6 +543,8 @@ export function StreamingText({
                     <Button
                       key={r.key}
                       type="button"
+                      role="menuitemradio"
+                      aria-checked={isSelected}
                       onClick={() => setDislikeReason(r.key)}
                       variant="ghost"
                       className={`w-full items-center gap-2 rounded-control px-2 py-1.5 text-left h-auto ${optionClass}`}
@@ -508,7 +558,8 @@ export function StreamingText({
               <div className="mt-1.5 flex gap-1.5 px-1">
                 <Button
                   type="button"
-                  onClick={() => { setShowDislikePopover(false); setDislikeReason(null); }}
+                  role="menuitem"
+                  onClick={() => { setShowDislikePopover(false); setDislikeReason(null); dislikeTriggerRef.current?.focus(); }}
                   variant="outline"
                   className="flex-1 rounded-control py-1 text-[11px]"
                 >
@@ -516,6 +567,7 @@ export function StreamingText({
                 </Button>
                 <Button
                   type="button"
+                  role="menuitem"
                   onClick={handleDislikeSubmit}
                   disabled={!dislikeReason}
                   className="flex-1 rounded-control bg-ink py-1 text-[11px] font-medium text-canvas"
@@ -582,7 +634,7 @@ export function StreamingText({
                     <span className="tabular-nums">{Math.round(source.confidence)}%</span>
                     <span className="size-1.5 rounded-full shrink-0" style={{ background: source.provider === 'exa' ? 'var(--sai-accent)' : 'var(--sai-green)' }} title={source.provider} />
                     <span className="truncate">{source.sourceLabel || source.provider}</span>
-                    {source.publishedDate && <span className="truncate">· {new Date(source.publishedDate).toLocaleDateString()}</span>}
+                    {source.publishedDate && <span className="truncate">· {new Date(source.publishedDate).toLocaleDateString('en-US')}</span>}
                     {source.isOutdated && <span className="text-sai-orange">· outdated</span>}
                     {!source.contentFetched && <span className="text-ink-3">· snippet only</span>}
                   </span>

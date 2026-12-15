@@ -14,7 +14,6 @@ import type {
   ReportWithContext,
   Report,
 } from '@/modules/reports/types';
-import { toasts } from '@/lib/utils/toast';
 
 interface AuditLogEntry {
   id: string;
@@ -46,6 +45,7 @@ export function ModerationDashboard({
   const [selectedReport, setSelectedReport] = useState<ReportWithContext | null>(null);
   const [isLoadingReport, setIsLoadingReport] = useState(false);
   const [pendingAction, setPendingAction] = useState<ReportAction | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   const queueItems: ReportQueueItem[] = initialReports.map((r) => ({
     id: r.id,
@@ -71,16 +71,21 @@ export function ModerationDashboard({
   const handleSelectReport = useCallback(async (reportId: string) => {
     setSelectedReportId(reportId);
     setIsLoadingReport(true);
+    setLoadError(null);
 
-    const result = await getReportWithContext(reportId);
+    try {
+      const result = await getReportWithContext(reportId);
 
-    if (result?.data) {
-      setSelectedReport(result.data as unknown as ReportWithContext);
-    } else if (result?.error) {
-      toasts.error(result.error);
+      if (result?.data) {
+        setSelectedReport(result.data as unknown as ReportWithContext);
+      } else if (result?.error) {
+        setLoadError(result.error);
+      }
+    } catch {
+      setLoadError('Failed to load report. Please try again.');
+    } finally {
+      setIsLoadingReport(false);
     }
-
-    setIsLoadingReport(false);
   }, []);
 
   const handleAction = useCallback((action: ReportAction) => {
@@ -144,6 +149,12 @@ export function ModerationDashboard({
           </div>
         </div>
       </header>
+
+      {loadError && (
+        <p id="moderation-load-error" role="alert" className="text-sm text-destructive">
+          {loadError}
+        </p>
+      )}
 
       <div className="grid grid-cols-1 xl:grid-cols-3 gap-6">
         <div className="xl:col-span-1">

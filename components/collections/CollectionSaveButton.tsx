@@ -1,6 +1,6 @@
 'use client';
 
-import { memo, useEffect, useState } from 'react';
+import { memo, useEffect, useId, useState } from 'react';
 import { Bookmark, Check, Plus, Loader2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
@@ -23,9 +23,14 @@ export const CollectionSaveButton = memo(function CollectionSaveButton({
   label?: string;
   iconOnly?: boolean;
 }) {
-  const { open, setOpen, collections, loading, newTitle, setNewTitle, containerRef, createCollectionFromInput } = useCollectionsDropdown();
+  const { open, setOpen, collections, loading, newTitle, setNewTitle, containerRef, createCollectionFromInput, error: hookError, clearError } = useCollectionsDropdown();
   const [saving, setSaving] = useState(false);
   const [savedIds, setSavedIds] = useState<Set<string>>(new Set());
+  const [dropdownError, setDropdownError] = useState<string | null>(null);
+  const instanceId = useId().replace(/:/g, '');
+  const newTitleInputId = `collection-new-title-${instanceId}`;
+  const dropdownErrorId = `collection-dropdown-error-${instanceId}`;
+  const displayError = dropdownError ?? hookError;
 
   const payload = { threadId, sessionId, messageId, metadata } as Record<string, unknown>;
   const metadataKey = metadata ? JSON.stringify(metadata) : '';
@@ -64,6 +69,8 @@ export const CollectionSaveButton = memo(function CollectionSaveButton({
 
   async function addTo(collectionId: string) {
     setSaving(true);
+    setDropdownError(null);
+    clearError();
     try {
       const res = await fetch(`/api/collections/${collectionId}/items`, {
         method: 'POST',
@@ -73,7 +80,7 @@ export const CollectionSaveButton = memo(function CollectionSaveButton({
       if (!res.ok) {
         const j = await res.json().catch(() => ({}));
         if (res.status === 409) {
-          toasts.error('Already saved to this collection');
+          setDropdownError('Already saved to this collection');
           return;
         }
         throw new Error(j?.error?.message || 'Add failed');
@@ -81,7 +88,7 @@ export const CollectionSaveButton = memo(function CollectionSaveButton({
       toasts.success('Saved');
       setOpen(false);
     } catch (e) {
-      toasts.error(e instanceof Error ? e.message : 'Failed to save');
+      setDropdownError(e instanceof Error ? e.message : 'Failed to save');
     } finally {
       setSaving(false);
     }
@@ -89,6 +96,8 @@ export const CollectionSaveButton = memo(function CollectionSaveButton({
 
   async function createAndAdd() {
     if (!newTitle.trim()) return;
+    setDropdownError(null);
+    clearError();
     setSaving(true);
     try {
       const collectionId = await createCollectionFromInput();
@@ -113,7 +122,11 @@ export const CollectionSaveButton = memo(function CollectionSaveButton({
                 ? 'size-8 shrink-0 p-0 text-ink-3 hover:text-ink hover:bg-hover'
                 : 'h-7 gap-1.5 rounded-full border-line bg-surface hover:bg-hover'
             }
-            onClick={() => setOpen((v) => !v)}
+            onClick={() => {
+              setDropdownError(null);
+              clearError();
+              setOpen((v) => !v);
+            }}
             aria-label="Save to collection"
             aria-expanded={open}
             aria-haspopup="menu"
@@ -129,13 +142,24 @@ export const CollectionSaveButton = memo(function CollectionSaveButton({
       {open && (
         <div className="absolute right-0 top-full z-20 mt-2 w-64 rounded-card border border-line bg-surface p-2 shadow-overlay">
           <p className="px-2 pb-2 text-xs font-medium text-ink">Save to collection</p>
+          {displayError && (
+            <p id={dropdownErrorId} role="alert" className="px-2 pb-2 text-xs text-destructive">
+              {displayError}
+            </p>
+          )}
           <div className="flex gap-1.5 px-1 pb-2">
             <input
+              id={newTitleInputId}
               value={newTitle}
-              onChange={(e) => setNewTitle(e.target.value)}
+              onChange={(e) => {
+                setNewTitle(e.target.value);
+                if (dropdownError) setDropdownError(null);
+              }}
               onKeyDown={(e) => e.key === 'Enter' && createAndAdd()}
               placeholder="New collection"
               aria-label="New collection name"
+              aria-invalid={!!displayError}
+              aria-describedby={displayError ? dropdownErrorId : undefined}
               className="flex-1 rounded-control border border-line bg-field px-2 py-1.5 text-xs focus:outline-none focus:border-line-strong"
             />
             <Button size="sm" className="h-7 px-2" onClick={createAndAdd} disabled={saving || !newTitle.trim()}>

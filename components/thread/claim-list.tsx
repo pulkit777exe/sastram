@@ -28,9 +28,9 @@ type UiClaim = {
 
 const STATUS_META: Record<string, { label: string; className: string }> = {
   OPEN: { label: 'Open', className: 'bg-muted text-ink-2 border-line' },
-  CONFIRMED: { label: 'Confirmed', className: 'bg-emerald-500/10 text-emerald-700 border-emerald-500/20' },
-  DISPUTED: { label: 'Disputed', className: 'bg-red-500/10 text-red-700 border-red-500/20' },
-  CONTESTED: { label: 'Contested', className: 'bg-amber-500/10 text-amber-700 border-amber-500/20' },
+  CONFIRMED: { label: 'Confirmed', className: 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border-emerald-500/20' },
+  DISPUTED: { label: 'Disputed', className: 'bg-red-500/10 text-red-700 dark:text-red-300 border-red-500/20' },
+  CONTESTED: { label: 'Contested', className: 'bg-amber-500/10 text-amber-700 dark:text-amber-300 border-amber-500/20' },
 };
 
 function ClaimRow({
@@ -135,12 +135,10 @@ export function ClaimList({
       } else {
         const msg = res?.error || 'Failed to refresh claims';
         setActionError(msg);
-        toasts.error(msg);
       }
     } catch {
       const msg = 'Failed to refresh claims';
       setActionError(msg);
-      toasts.error(msg);
     } finally {
       setRematerializing(false);
     }
@@ -155,9 +153,13 @@ export function ClaimList({
     }
     if (next && historyItems.length === 0 && threadId && !loadingHistory) {
       setLoadingHistory(true);
+      setActionError(null);
       try {
         const res = await getClaimSetHistoryAction({ threadId });
         if (res?.ok) setHistoryItems(res.data?.claimSets ?? []);
+        else setActionError(res?.error || 'Failed to load claim history');
+      } catch {
+        setActionError('Failed to load claim history');
       } finally {
         setLoadingHistory(false);
       }
@@ -173,6 +175,7 @@ export function ClaimList({
     }
     setSelectedHistorySetId(claimSetId);
     setLoadingComparison(true);
+    setActionError(null);
     try {
       const res = await getClaimSetClaimsAction({ threadId, claimSetId });
       if (res?.ok && res.data?.claimSet) {
@@ -183,7 +186,13 @@ export function ClaimList({
           status: cs.status,
           claims: cs.claims.map((c) => ({ id: c.id, position: c.position, text: c.text, status: c.status, sourceLabel: c.sourceLabel ?? null, sourceUrl: c.sourceUrl ?? null })),
         });
-      } else setComparisonSet(null);
+      } else {
+        setComparisonSet(null);
+        setActionError(res?.error || 'Failed to load comparison');
+      }
+    } catch {
+      setComparisonSet(null);
+      setActionError('Failed to load comparison');
     } finally {
       setLoadingComparison(false);
     }
@@ -197,7 +206,6 @@ export function ClaimList({
       if (!res?.ok || !res.data?.claim) {
         const msg = res?.error || 'Failed to vote on claim';
         setActionError(msg);
-        toasts.error(msg);
         return;
       }
       const updated = res.data.claim as UiClaim;
@@ -205,7 +213,6 @@ export function ClaimList({
     } catch {
       const msg = 'Failed to vote on claim';
       setActionError(msg);
-      toasts.error(msg);
     } finally {
       setBusyId(null);
     }
@@ -286,8 +293,8 @@ export function ClaimList({
                       <span className="font-medium text-ink">v{s.version}</span>
                       <span>{s.status}</span>
                       <span>{s._count.claims} claims</span>
-                      <span className="text-ink-3">{new Date(s.createdAt).toLocaleDateString()}</span>
-                      {s.supersededAt && <span className="text-ink-3">superseded {new Date(s.supersededAt).toLocaleDateString()}</span>}
+                      <span className="text-ink-3">{new Date(s.createdAt).toLocaleDateString('en-US')}</span>
+                      {s.supersededAt && <span className="text-ink-3">superseded {new Date(s.supersededAt).toLocaleDateString('en-US')}</span>}
                       <span className="ml-auto text-ink-3">{selectedHistorySetId === s.id ? 'Hide diff' : 'Compare'}</span>
                     </button>
                   ))}

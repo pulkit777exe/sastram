@@ -193,6 +193,7 @@ export default function SpendPage() {
               </h2>
               <Card className="rounded-card">
                 <CardContent className="p-0">
+                  <div className="relative w-full overflow-x-auto">
                   <table className="w-full text-sm">
                     <thead>
                       <tr className="border-b border-line">
@@ -213,6 +214,7 @@ export default function SpendPage() {
                       ))}
                     </tbody>
                   </table>
+                  </div>
                 </CardContent>
               </Card>
             </section>

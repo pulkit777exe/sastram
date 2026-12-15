@@ -32,9 +32,9 @@ export default async function ParticipantsCard({ threadId, ownerId }: Participan
 
   return (
     <DetailCard>
-      <p className="font-mono text-xs uppercase tracking-[0.12em] text-ink-3">
+      <h2 className="font-mono text-xs uppercase tracking-[0.12em] text-ink-3">
         {participants.length} {participants.length === 1 ? 'person' : 'people'} in this thread
-      </p>
+      </h2>
 
       <div className="mt-2.5 flex items-center gap-2">
         <div className="flex -space-x-2">

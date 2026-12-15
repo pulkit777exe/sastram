@@ -39,6 +39,7 @@ export function ForkRelationCard({ threadId, currentUserId, isParentOp }: { thre
   const [forkedFrom, setForkedFrom] = React.useState<ForkedFrom>(null);
   const [busy, setBusy] = React.useState<string | null>(null);
   const [hovered, setHovered] = React.useState<string | null>(null);
+  const [actionError, setActionError] = React.useState<string | null>(null);
 
   const load = React.useCallback(async () => {
     try {
@@ -78,13 +79,14 @@ export function ForkRelationCard({ threadId, currentUserId, isParentOp }: { thre
 
   const propose = async (forkThreadId: string) => {
     setBusy(forkThreadId);
+    setActionError(null);
     try {
       const r = await proposeSupersedeAction({ forkThreadId });
       if (!r.ok) throw new Error(r.error || 'Failed to propose');
       toasts.success('Supersede proposed');
       await load();
     } catch (e) {
-      toasts.error(e instanceof Error ? e.message : 'Failed to propose');
+      setActionError(e instanceof Error ? e.message : 'Failed to propose');
     } finally {
       setBusy(null);
     }
@@ -92,13 +94,14 @@ export function ForkRelationCard({ threadId, currentUserId, isParentOp }: { thre
 
   const decide = async (forkThreadId: string, decision: 'ACCEPTED' | 'DECLINED') => {
     setBusy(forkThreadId + decision);
+    setActionError(null);
     try {
       const r = await decideSupersedeAction({ forkThreadId, decision });
       if (!r.ok) throw new Error(r.error || 'Failed to decide');
       toasts.success(decision === 'ACCEPTED' ? 'Supersede accepted' : 'Supersede declined');
       await load();
     } catch (e) {
-      toasts.error(e instanceof Error ? e.message : 'Failed to decide');
+      setActionError(e instanceof Error ? e.message : 'Failed to decide');
     } finally {
       setBusy(null);
     }
@@ -115,6 +118,12 @@ export function ForkRelationCard({ threadId, currentUserId, isParentOp }: { thre
         </div>
         <ForkTreeDialog threadId={threadId} />
       </div>
+
+      {actionError && (
+        <p id={`fork-action-error-${threadId}`} role="alert" className="text-xs text-destructive">
+          {actionError}
+        </p>
+      )}
 
       {forkedFrom && (
         <div className="group rounded-card border border-line bg-canvas p-3 hover:bg-hover transition-colors space-y-2">
@@ -148,9 +157,9 @@ export function ForkRelationCard({ threadId, currentUserId, isParentOp }: { thre
                     <div className="flex flex-wrap items-center gap-2 text-xs text-ink-3">
                       <span className="inline-flex items-center gap-1"><MessageSquare size={10}/>{f.messageCount}</span>
                       <span className="px-1.5 py-0.5 rounded border border-line bg-canvas text-[10px]">{kindLabel(f.forkKind)}</span>
-                      <span className={`px-1 py-0.5 rounded text-[10px] border ${f.visibility === 'PRIVATE' ? 'bg-amber-500/10 border-amber-500/20 text-amber-700' : f.visibility === 'RESTRICTED' ? 'bg-sky-500/10 border-sky-500/20 text-sky-700' : 'bg-emerald-500/10 border-emerald-500/20 text-emerald-700'}`}>{f.visibility}</span>
+                      <span className={`px-1 py-0.5 rounded text-[10px] border ${f.visibility === 'PRIVATE' ? 'bg-amber-500/10 border-amber-500/20 text-amber-700 dark:text-amber-300' : f.visibility === 'RESTRICTED' ? 'bg-sky-500/10 border-sky-500/20 text-sky-700 dark:text-sky-300' : 'bg-emerald-500/10 border-emerald-500/20 text-emerald-700 dark:text-emerald-300'}`}>{f.visibility}</span>
                       {f.supersedeStatus && f.supersedeStatus !== 'NONE' && (
-                        <span className={`px-1.5 py-0.5 rounded text-[10px] border ${f.supersedeStatus === 'ACCEPTED' ? 'bg-emerald-500/10 border-emerald-500/20 text-emerald-700' : f.supersedeStatus === 'PROPOSED' ? 'bg-amber-500/10 border-amber-500/20 text-amber-700' : 'bg-zinc-500/10 border-zinc-500/20 text-zinc-700'}`}>
+                        <span className={`px-1.5 py-0.5 rounded text-[10px] border ${f.supersedeStatus === 'ACCEPTED' ? 'bg-emerald-500/10 border-emerald-500/20 text-emerald-700 dark:text-emerald-300' : f.supersedeStatus === 'PROPOSED' ? 'bg-amber-500/10 border-amber-500/20 text-amber-700 dark:text-amber-300' : 'bg-zinc-500/10 border-zinc-500/20 text-zinc-700 dark:text-zinc-300'}`}>
                           Supersede {f.supersedeStatus.toLowerCase()}
                         </span>
                       )}
@@ -173,7 +182,7 @@ export function ForkRelationCard({ threadId, currentUserId, isParentOp }: { thre
                       <p className="text-xs font-medium text-ink-3 mb-1">Preview</p>
                       <p className="text-sm font-medium text-ink">{f.name}</p>
                       <p className="text-xs text-ink-2 mt-1 line-clamp-3 leading-relaxed">{f.description}</p>
-                      <p className="text-xs text-ink-3 mt-2">{f.messageCount} messages · {new Date(f.createdAt).toLocaleDateString()}</p>
+                      <p className="text-xs text-ink-3 mt-2">{f.messageCount} messages · {new Date(f.createdAt).toLocaleDateString('en-US')}</p>
                     </div>
                   )}
                 </div>

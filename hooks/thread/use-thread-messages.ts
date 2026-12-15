@@ -3,7 +3,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { loadThreadMessages } from '@/modules/threads/actions';
 import { toClientMessage, type ThreadMessage } from '@/modules/threads/service';
-import { toasts } from '@/lib/utils/toast';
 import { clientLogger } from '@/lib/utils/client-logger';
 import type { Message } from '@/lib/types/index';
 
@@ -160,6 +159,7 @@ export function useThreadMessages({
   const [hasMoreMessages, setHasMoreMessages] = useState(initialHasMore);
   const [nextCursor, setNextCursor] = useState<string | null>(initialNextCursor);
   const [isLoadingMore, setIsLoadingMore] = useState(false);
+  const [loadMoreError, setLoadMoreError] = useState<string | null>(null);
   // Count of messages loaded via pagination/history (initial + "load older"). Not bumped by live arrivals.
   const [displayedCount, setDisplayedCount] = useState(initialMessages.length);
 
@@ -180,6 +180,7 @@ export function useThreadMessages({
 
     isLoadingMoreRef.current = true;
     setIsLoadingMore(true);
+    setLoadMoreError(null);
 
     try {
       const result = await loadThreadMessages({ threadId, cursor: nextCursor });
@@ -196,16 +197,18 @@ export function useThreadMessages({
         setNextCursor(newCursor);
         setDisplayedCount((prev) => prev + mappedMessages.length);
       } else {
-        toasts.serverError();
+        setLoadMoreError(result.error ?? 'Failed to load older messages. Please try again.');
       }
     } catch (error) {
       clientLogger.error('thread-live', 'Failed to load more messages:', error as Error);
-      toasts.serverError();
+      setLoadMoreError('Failed to load older messages. Please try again.');
     } finally {
       isLoadingMoreRef.current = false;
       setIsLoadingMore(false);
     }
   }, [hasMoreMessages, nextCursor, threadId, title, slug]);
+
+  const clearLoadMoreError = useCallback(() => setLoadMoreError(null), []);
 
   const mapBackfillMessage = useCallback(
     (m: ThreadMessage): Message => toClientMessage(m, { id: threadId, name: title, slug }),
@@ -289,6 +292,8 @@ export function useThreadMessages({
     hasMoreMessages,
     nextCursor,
     isLoadingMore,
+    loadMoreError,
+    clearLoadMoreError,
     displayedCount,
     totalMessageCount,
     loadMoreMessages,

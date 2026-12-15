@@ -216,7 +216,7 @@ export function MessageList({ messages, firstUnreadMessageId, hasNewerAiResult =
 
 function CompactTimestamp({ time }: { time: Date | string }) {
   const d = typeof time === 'string' ? new Date(time) : time;
-  const timeStr = d.toLocaleTimeString(undefined, {
+  const timeStr = d.toLocaleTimeString('en-US', {
     hour: '2-digit',
     minute: '2-digit',
     hour12: false,
@@ -293,6 +293,7 @@ const MessageRow = React.memo(function MessageRow({
   }, [message.reactions, isReacting]);
 
   const [isDeleting, setIsDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [showReportForm, setShowReportForm] = useState(false);
   const [reportCategory, setReportCategory] = useState('SPAM');
@@ -315,6 +316,7 @@ const MessageRow = React.memo(function MessageRow({
       if (event.key === 'Escape') {
         event.preventDefault();
         setShowDeleteConfirm(false);
+        setDeleteError(null);
         queueMicrotask(() => restoreFocusRef.current?.focus?.());
         return;
       }
@@ -501,12 +503,12 @@ const MessageRow = React.memo(function MessageRow({
                 </Badge>
               )}
               {String(message.factCheckStatus ?? '').toLowerCase() === 'verified' && (
-                <Badge variant="secondary" className="px-1.5 py-px text-xs leading-none bg-emerald-500/10 text-emerald-700 border-emerald-500/20" title="AI-estimated signal: sources appear to support this claim (not authoritative)">
+                <Badge variant="secondary" className="px-1.5 py-px text-xs leading-none bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border-emerald-500/20" title="AI-estimated signal: sources appear to support this claim (not authoritative)">
                   ✓ AI signal: verified
                 </Badge>
               )}
               {String(message.factCheckStatus ?? '').toLowerCase() === 'disputed' && (
-                <Badge variant="secondary" className="px-1.5 py-px text-xs leading-none bg-red-500/10 text-red-700 border-red-500/20" title="AI-estimated signal: sources appear to conflict with this claim (not authoritative)">
+                <Badge variant="secondary" className="px-1.5 py-px text-xs leading-none bg-red-500/10 text-red-700 dark:text-red-300 border-red-500/20" title="AI-estimated signal: sources appear to conflict with this claim (not authoritative)">
                   ! AI signal: disputed
                 </Badge>
               )}
@@ -688,7 +690,7 @@ const MessageRow = React.memo(function MessageRow({
                   toasts.error('Failed to pin message');
                 }
               } : undefined}
-              onDelete={canDelete ? () => { restoreFocusRef.current = document.activeElement as HTMLElement; setShowDeleteConfirm(true); } : undefined}
+              onDelete={canDelete ? () => { restoreFocusRef.current = document.activeElement as HTMLElement; setDeleteError(null); setShowDeleteConfirm(true); } : undefined}
               isPinned={message.isPinned}
               canPin={canPin}
               canDelete={canDelete}
@@ -705,37 +707,48 @@ const MessageRow = React.memo(function MessageRow({
             aria-modal="false"
             aria-labelledby={deleteDialogLabelId}
             aria-describedby={deleteDialogDescId}
-            className="absolute right-4 top-10 z-30 flex items-center gap-2 rounded-control border border-line bg-surface p-2 text-xs shadow-linear-lg"
+            className="absolute right-4 top-10 z-30 space-y-2 rounded-control border border-line bg-surface p-2 text-xs shadow-linear-lg"
           >
-            <span id={deleteDialogLabelId} className="font-medium text-destructive">Delete message?</span>
-            <span id={deleteDialogDescId} className="sr-only">This action cannot be undone.</span>
-            <Button
-              size="sm"
-              variant="destructive"
-              disabled={isDeleting}
-              onClick={async () => {
-                setIsDeleting(true);
-                const res = await deleteMessage({ messageId: message.id });
-                if (!res?.error) {
-                  onMessageUpdate(message.id, { deletedAt: new Date() });
-                  setShowDeleteConfirm(false);
-                  queueMicrotask(() => restoreFocusRef.current?.focus?.());
-                } else {
-                  toasts.serverError();
-                }
-                setIsDeleting(false);
-              }}
-            >
-              Delete
-            </Button>
-            <Button
-              ref={deleteCancelRef}
-              size="sm"
-              variant="ghost"
-              onClick={() => { setShowDeleteConfirm(false); queueMicrotask(() => restoreFocusRef.current?.focus?.()); }}
-            >
-              Cancel
-            </Button>
+            <div className="flex items-center gap-2">
+              <span id={deleteDialogLabelId} className="font-medium text-destructive">Delete message?</span>
+              <span id={deleteDialogDescId} className="sr-only">This action cannot be undone.</span>
+              <Button
+                size="sm"
+                variant="destructive"
+                disabled={isDeleting}
+                onClick={async () => {
+                  setIsDeleting(true);
+                  setDeleteError(null);
+                  const res = await deleteMessage({ messageId: message.id });
+                  if (!res?.error) {
+                    onMessageUpdate(message.id, { deletedAt: new Date() });
+                    setShowDeleteConfirm(false);
+                    queueMicrotask(() => restoreFocusRef.current?.focus?.());
+                  } else {
+                    // Stay open with an inline error (report-form pattern in
+                    // this file) so keyboard/AT users get the failure where
+                    // their focus already is, instead of a transient toast.
+                    setDeleteError(typeof res.error === 'string' && res.error ? res.error : 'Failed to delete message. Please try again.');
+                  }
+                  setIsDeleting(false);
+                }}
+              >
+                Delete
+              </Button>
+              <Button
+                ref={deleteCancelRef}
+                size="sm"
+                variant="ghost"
+                onClick={() => { setShowDeleteConfirm(false); setDeleteError(null); queueMicrotask(() => restoreFocusRef.current?.focus?.()); }}
+              >
+                Cancel
+              </Button>
+            </div>
+            {deleteError && (
+              <p role="alert" className="rounded-control border border-red-500/25 bg-red-500/10 px-2 py-1.5 text-[11px] text-red-700 dark:text-red-300">
+                {deleteError}
+              </p>
+            )}
           </div>
         )}
 

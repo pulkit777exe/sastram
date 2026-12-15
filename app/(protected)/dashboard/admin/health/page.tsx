@@ -231,7 +231,7 @@ export default function AdminHealthPage() {
           )}
 
           <p className="text-xs text-ink-3 text-right">
-            Last updated: {new Date(data.timestamp).toLocaleTimeString()}
+            Last updated: {new Date(data.timestamp).toLocaleTimeString('en-US')}
             {' · '}Auto-refreshes every 30s
           </p>
         </>

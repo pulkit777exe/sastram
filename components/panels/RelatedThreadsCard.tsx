@@ -23,7 +23,7 @@ export default async function RelatedThreadsCard({ threadId }: RelatedThreadsCar
 
   return (
     <DetailCard>
-      <p className="font-mono text-xs uppercase tracking-[0.12em] text-ink-3">Related Threads</p>
+      <h2 className="font-mono text-xs uppercase tracking-[0.12em] text-ink-3">Related Threads</h2>
 
       <div className="mt-2.5 flex flex-col gap-2.5">
         {related.map((thread) => {

@@ -56,6 +56,20 @@ export function ThreadSubscribeButton({
 }: ThreadSubscribeButtonProps) {
   const [isSaving, setIsSaving] = useState(false);
   const [frequency, setFrequency] = useState<SubscriptionFrequency>(initialFrequency);
+  const [saveError, setSaveError] = useState<string | null>(null);
+
+  // The non-iconOnly variant has a natural inline slot beside the select
+  // ('Change'/'Saving...' label), so failures render there persistently.
+  // The iconOnly variant is a 32px header toggle with no such slot (sole
+  // production usage, thread-page-header) — judged transient: keep the
+  // serverError toast there while the optimistic value visibly reverts.
+  function applyFailure(message?: string | null) {
+    if (iconOnly) {
+      toasts.serverError();
+    } else {
+      setSaveError(message ?? 'Failed to update subscription. Please try again.');
+    }
+  }
 
   const setSubscription = async (nextFrequency: SubscriptionFrequency) => {
     if (isSaving || nextFrequency === frequency) {
@@ -64,6 +78,7 @@ export function ThreadSubscribeButton({
 
     const previous = frequency;
     setFrequency(nextFrequency);
+    setSaveError(null);
     setIsSaving(true);
 
     try {
@@ -71,7 +86,7 @@ export function ThreadSubscribeButton({
         const result = await unsubscribeFromThread({ threadId });
         if (result.error) {
           setFrequency(previous);
-          toasts.serverError();
+          applyFailure(result.error);
           return;
         }
 
@@ -83,7 +98,7 @@ export function ThreadSubscribeButton({
         const subscribe = await subscribeToThreadAction({ threadId, slug });
         if (subscribe.error) {
           setFrequency(previous);
-          toasts.serverError();
+          applyFailure(subscribe.error);
           return;
         }
       }
@@ -94,11 +109,14 @@ export function ThreadSubscribeButton({
       });
       if (update.error) {
         setFrequency(previous);
-        toasts.serverError();
+        applyFailure(update.error);
         return;
       }
 
       toasts.saved();
+    } catch {
+      setFrequency(previous);
+      applyFailure(null);
     } finally {
       setIsSaving(false);
     }
@@ -150,7 +168,7 @@ export function ThreadSubscribeButton({
         onValueChange={(v) => void setSubscription(valueToFrequency(v))}
         disabled={isSaving}
       >
-        <SelectTrigger className="w-full justify-between rounded-card border-line/70">
+        <SelectTrigger aria-describedby={saveError ? `subscribe-save-error-${threadId}` : undefined} className="w-full justify-between rounded-card border-line/70">
           <span className="inline-flex items-center gap-2">
             <Bell className="h-4 w-4" />
             <SelectValue placeholder="Not subscribed" />
@@ -164,7 +182,13 @@ export function ThreadSubscribeButton({
           ))}
         </SelectContent>
       </Select>
-      <span className="text-xs text-muted-foreground">{isSaving ? 'Saving...' : 'Change'}</span>
+      {saveError ? (
+        <span id={`subscribe-save-error-${threadId}`} role="alert" className="text-xs text-destructive">
+          {saveError}
+        </span>
+      ) : (
+        <span className="text-xs text-muted-foreground">{isSaving ? 'Saving...' : 'Change'}</span>
+      )}
     </div>
   );
 }

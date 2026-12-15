@@ -51,6 +51,7 @@ export function MentionSuggest({
               key={candidate.id}
               id={optionId}
               role="option"
+              tabIndex={-1}
               aria-selected={selected}
               className={cn(
                 'w-full px-3 py-2 text-left text-xs flex items-center gap-2.5 h-auto justify-start',

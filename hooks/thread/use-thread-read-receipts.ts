@@ -44,13 +44,17 @@ export function useThreadReadReceipts({
       const latestId = liveMessagesRef.current[liveMessagesRef.current.length - 1]?.id ?? null;
 
       isMarkingReadRef.current = true;
-      const result = await markThreadReadAction({ threadId, lastReadMessageId: latestId });
-      isMarkingReadRef.current = false;
+      try {
+        const result = await markThreadReadAction({ threadId, lastReadMessageId: latestId });
+        if (result.error) return;
 
-      if (result.error) return;
-
-      setUnreadCount(0);
-      setFirstUnreadMessageId(null);
+        setUnreadCount(0);
+        setFirstUnreadMessageId(null);
+      } catch {
+        return;
+      } finally {
+        isMarkingReadRef.current = false;
+      }
     },
     [isAtBottom, threadId, liveMessagesRef]
   );

@@ -26,14 +26,14 @@ interface AuditLogTableProps {
 }
 
 const actionColors: Record<string, string> = {
-  MESSAGE_DELETED: 'bg-red-500/20 text-red-400',
-  USER_BANNED: 'bg-red-500/20 text-red-400',
-  USER_WARNED: 'bg-orange-500/20 text-orange-400',
-  USER_SUSPENDED: 'bg-orange-500/20 text-orange-400',
-  REPORT_RESOLVED: 'bg-green-500/20 text-green-400',
+  MESSAGE_DELETED: 'bg-red-500/20 text-red-700 dark:text-red-300',
+  USER_BANNED: 'bg-red-500/20 text-red-700 dark:text-red-300',
+  USER_WARNED: 'bg-orange-500/20 text-orange-800 dark:text-orange-300',
+  USER_SUSPENDED: 'bg-orange-500/20 text-orange-800 dark:text-orange-300',
+  REPORT_RESOLVED: 'bg-green-500/20 text-green-800 dark:text-green-300',
   REPORT_DISMISSED: 'bg-muted text-muted-foreground',
-  APPEAL_APPROVED: 'bg-green-500/20 text-green-400',
-  APPEAL_DENIED: 'bg-red-500/20 text-red-400',
+  APPEAL_APPROVED: 'bg-green-500/20 text-green-800 dark:text-green-300',
+  APPEAL_DENIED: 'bg-red-500/20 text-red-700 dark:text-red-300',
 };
 
 export function AuditLogTable({ entries }: AuditLogTableProps) {

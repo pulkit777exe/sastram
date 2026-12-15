@@ -34,7 +34,7 @@ export default async function CollectionDetailPage({ params }: { params: Promise
 
   return (
     <div className="flex h-full w-full overflow-hidden">
-      <main className="flex min-w-0 flex-1 flex-col">
+      <div className="flex min-w-0 flex-1 flex-col">
         <div className="flex-1 overflow-y-auto">
           <div className="w-full p-6 sm:p-8">
             <div className={`h-1.5 w-full rounded-full bg-gradient-to-r ${grad} mb-6`} />
@@ -100,7 +100,7 @@ export default async function CollectionDetailPage({ params }: { params: Promise
             )}
           </div>
         </div>
-      </main>
+      </div>
 
       <ThreadDetailsPanel>
         <aside className="flex flex-col gap-4 p-5">

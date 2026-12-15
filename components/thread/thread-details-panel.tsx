@@ -16,6 +16,11 @@ export function ThreadDetailsPanel({ children }: { children: ReactNode }) {
   const [open, setOpen] = useState(false);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
+  const closeButtonRef = useRef<HTMLButtonElement>(null);
+  // True only after the panel has actually been opened at least once. Guards
+  // the restore-focus effect below so it cannot steal focus on mount (when
+  // the panel was never opened) — React runs effects on mount too.
+  const wasOpenRef = useRef(false);
 
   const close = useCallback(() => setOpen(false), []);
   const openPanel = useCallback(() => setOpen(true), []);
@@ -50,13 +55,15 @@ export function ThreadDetailsPanel({ children }: { children: ReactNode }) {
       const isFirstFocused = document.activeElement === first;
       const isLastFocused = document.activeElement === last;
 
-      if (e.shiftKey && isFirstFocused) {
+      const inside = document.activeElement instanceof HTMLElement && panelEl.contains(document.activeElement);
+
+      if (e.shiftKey && (isFirstFocused || !inside)) {
         e.preventDefault();
         last.focus();
         return;
       }
 
-      if (!e.shiftKey && isLastFocused) {
+      if (!e.shiftKey && (isLastFocused || !inside)) {
         e.preventDefault();
         first.focus();
       }
@@ -66,10 +73,18 @@ export function ThreadDetailsPanel({ children }: { children: ReactNode }) {
     return () => document.removeEventListener('keydown', handleTab);
   }, [open]);
 
-  // Restore focus to trigger when drawer closes
+  // On open: move focus into the panel (close button first). On close:
+  // restore focus to the trigger — but only if the panel was actually open,
+  // so mounting (open=false initially) never steals focus.
   useEffect(() => {
-    if (!open && triggerRef.current) {
-      triggerRef.current.focus();
+    if (open) {
+      wasOpenRef.current = true;
+      (closeButtonRef.current ?? panelRef.current?.querySelector<HTMLElement>(FOCUSABLE_SELECTOR))?.focus();
+      return;
+    }
+    if (wasOpenRef.current) {
+      wasOpenRef.current = false;
+      triggerRef.current?.focus();
     }
   }, [open]);
 
@@ -109,6 +124,7 @@ export function ThreadDetailsPanel({ children }: { children: ReactNode }) {
             <div className="flex items-center justify-between px-5 pt-5 pb-3 shrink-0">
               <span className="text-sm font-semibold text-ink tracking-tight">Thread Details</span>
               <Button
+                ref={closeButtonRef}
                 variant="ghost"
                 size="icon"
                 onClick={close}

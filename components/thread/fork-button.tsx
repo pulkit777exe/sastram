@@ -37,9 +37,11 @@ function VisibilityField({ visibility, onChange }: { visibility: Visibility; onC
 
 function useForkSubmit(endpoint: string) {
   const [loading, setLoading] = React.useState(false);
+  const [submitError, setSubmitError] = React.useState<string | null>(null);
   const router = useRouter();
 
   async function submit(body: Record<string, unknown>, successMessage: string): Promise<boolean> {
+    setSubmitError(null);
     setLoading(true);
     try {
       const res = await fetch(endpoint, {
@@ -48,20 +50,22 @@ function useForkSubmit(endpoint: string) {
         body: JSON.stringify(body),
       });
       const json = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(json?.error?.message || 'Fork failed');
+      if (!res.ok) throw new Error(json?.fieldErrors?.url?.[0] || json?.fieldErrors?.title?.[0] || json?.error?.message || json?.error || 'Fork failed');
       const slug = json?.data?.slug;
       toasts.success(successMessage);
       router.push(slug ? ROUTES.THREAD(slug) : ROUTES.DASHBOARD_THREADS);
       return true;
     } catch (e) {
-      toasts.error(e instanceof Error ? e.message : 'Fork failed');
+      const msg = e instanceof Error ? e.message : 'Fork failed';
+      setSubmitError(msg);
+      toasts.error(msg);
       return false;
     } finally {
       setLoading(false);
     }
   }
 
-  return { loading, submit };
+  return { loading, submit, submitError, setSubmitError };
 }
 
 export function ForkButton({
@@ -81,6 +85,8 @@ export function ForkButton({
   const [carryOverMode, setCarryOverMode] = React.useState<CarryOverMode>('SUMMARY');
   const [count, setCount] = React.useState<number | null>(null);
   const [loading, setLoading] = React.useState(false);
+  const [titleError, setTitleError] = React.useState<string | null>(null);
+  const [formError, setFormError] = React.useState<string | null>(null);
   const router = useRouter();
 
   React.useEffect(() => {
@@ -103,11 +109,14 @@ export function ForkButton({
   }, [threadId]);
 
   const handleFork = async () => {
+    setFormError(null);
     if (title.trim().length < 3) {
-      toasts.error('Title must be at least 3 characters');
+      setTitleError('Title must be at least 3 characters.');
       return;
     }
+    setTitleError(null);
     setLoading(true);
+    let fieldErrorShown = false;
     try {
       const result = await forkThreadAction({
         threadId,
@@ -118,21 +127,38 @@ export function ForkButton({
         carryOverMode,
       });
       if (!result.ok || !result.data) {
-        throw new Error(result.error || 'Fork failed');
+        const fieldErrors = (result as { fieldErrors?: Record<string, string[]> }).fieldErrors;
+        const titleMsg = fieldErrors?.title?.[0];
+        if (titleMsg) {
+          fieldErrorShown = true;
+          setTitleError(titleMsg);
+        }
+        throw new Error(titleMsg || fieldErrors?._root?.[0] || result.error || 'Fork failed');
       }
       const slug = (result.data as { slug?: string }).slug;
       toasts.success('Fork created');
       setOpen(false);
       router.push(slug ? ROUTES.THREAD(slug) : ROUTES.DASHBOARD_THREADS);
     } catch (e) {
-      toasts.error(e instanceof Error ? e.message : 'Fork failed');
+      const msg = e instanceof Error ? e.message : 'Fork failed';
+      if (!fieldErrorShown) setFormError(msg);
+      toasts.error(msg);
     } finally {
       setLoading(false);
     }
   };
 
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        setOpen(next);
+        if (!next) {
+          setTitleError(null);
+          setFormError(null);
+        }
+      }}
+    >
       <Tooltip>
         <TooltipTrigger asChild>
           <DialogTrigger asChild>
@@ -172,9 +198,30 @@ export function ForkButton({
               </SelectContent>
             </Select>
           </div>
+          {formError && (
+            <p id="fork-form-error" role="alert" className="text-xs text-destructive">
+              {formError}
+            </p>
+          )}
           <div className="space-y-1.5">
             <Label htmlFor="fork-title" className="text-xs">Title</Label>
-            <Input id="fork-title" value={title} onChange={(e) => setTitle(e.target.value)} placeholder="New thread title" className="h-8 text-sm" />
+            <Input
+              id="fork-title"
+              value={title}
+              onChange={(e) => {
+                setTitle(e.target.value);
+                if (titleError) setTitleError(null);
+              }}
+              placeholder="New thread title"
+              className="h-8 text-sm"
+              aria-invalid={!!titleError}
+              aria-describedby={titleError ? 'fork-title-error' : undefined}
+            />
+            {titleError && (
+              <p id="fork-title-error" role="alert" className="text-xs text-destructive">
+                {titleError}
+              </p>
+            )}
           </div>
           <div className="space-y-1.5">
             <Label htmlFor="fork-premise" className="text-xs">Why / premise (optional, recommended)</Label>
@@ -209,24 +256,34 @@ export function ForkFromUrlButton() {
   const [attribution, setAttribution] = React.useState('');
   const [premise, setPremise] = React.useState('');
   const [visibility, setVisibility] = React.useState<Visibility>('PUBLIC');
-  const { loading, submit } = useForkSubmit('/api/threads/fork-external');
+  const [urlError, setUrlError] = React.useState<string | null>(null);
+  const [extTitleError, setExtTitleError] = React.useState<string | null>(null);
+  const { loading, submit, submitError, setSubmitError } = useForkSubmit('/api/threads/fork-external');
 
   const handleFork = async () => {
+    setSubmitError(null);
     const trimmedUrl = url.trim();
     if (!trimmedUrl) {
-      toasts.error('Paste a public URL');
+      setUrlError('Paste a public URL.');
       return;
     }
+    let parsed: URL;
     try {
-      new URL(trimmedUrl);
+      parsed = new URL(trimmedUrl);
     } catch {
-      toasts.error('Invalid URL — must be http/https');
+      setUrlError('Enter a valid URL.');
       return;
     }
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+      setUrlError('URL must use http or https.');
+      return;
+    }
+    setUrlError(null);
     if (title.trim() && title.trim().length < 3) {
-      toasts.error('Title must be at least 3 characters');
+      setExtTitleError('Title must be at least 3 characters.');
       return;
     }
+    setExtTitleError(null);
     const ok = await submit(
       {
         url: trimmedUrl,
@@ -249,7 +306,17 @@ export function ForkFromUrlButton() {
   };
 
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        setOpen(next);
+        if (!next) {
+          setUrlError(null);
+          setExtTitleError(null);
+          setSubmitError(null);
+        }
+      }}
+    >
       <DialogTrigger asChild>
         <Button variant="outline" size="sm" className="h-9 gap-1.5">
           <ExternalLink size={14} />
@@ -262,14 +329,51 @@ export function ForkFromUrlButton() {
           <DialogDescription className="text-xs">Import a user-provided public link as a new discussion seed. Title, short excerpt, source link, and attribution only — no full mirroring.</DialogDescription>
         </DialogHeader>
         <div className="space-y-4 mt-2">
+          {submitError && (
+            <p id="fork-external-form-error" role="alert" className="text-xs text-destructive">
+              {submitError}
+            </p>
+          )}
           <div className="space-y-1.5">
             <Label htmlFor="fork-url" className="text-xs">Source URL *</Label>
-            <Input id="fork-url" placeholder="https://..." value={url} onChange={(e) => setUrl(e.target.value)} className="h-9 text-sm" />
+            <Input
+              id="fork-url"
+              placeholder="https://..."
+              value={url}
+              onChange={(e) => {
+                setUrl(e.target.value);
+                if (urlError) setUrlError(null);
+              }}
+              className="h-9 text-sm"
+              aria-invalid={!!urlError}
+              aria-describedby={urlError ? 'fork-url-error' : undefined}
+            />
+            {urlError && (
+              <p id="fork-url-error" role="alert" className="text-xs text-destructive">
+                {urlError}
+              </p>
+            )}
             <p className="text-xs text-ink-3">Must be a safe public http/https URL (SSRF-protected).</p>
           </div>
           <div className="space-y-1.5">
             <Label htmlFor="fork-external-title" className="text-xs">Title (optional — auto from URL)</Label>
-            <Input id="fork-external-title" value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Leave blank to auto-generate" className="h-8 text-sm" />
+            <Input
+              id="fork-external-title"
+              value={title}
+              onChange={(e) => {
+                setTitle(e.target.value);
+                if (extTitleError) setExtTitleError(null);
+              }}
+              placeholder="Leave blank to auto-generate"
+              className="h-8 text-sm"
+              aria-invalid={!!extTitleError}
+              aria-describedby={extTitleError ? 'fork-external-title-error' : undefined}
+            />
+            {extTitleError && (
+              <p id="fork-external-title-error" role="alert" className="text-xs text-destructive">
+                {extTitleError}
+              </p>
+            )}
           </div>
           <div className="space-y-1.5">
             <Label htmlFor="fork-excerpt" className="text-xs">Short excerpt (optional, user-provided)</Label>

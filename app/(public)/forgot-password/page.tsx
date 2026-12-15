@@ -13,9 +13,17 @@ export default function ForgotPasswordPage() {
   const router = useRouter();
   const [email, setEmail] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [emailError, setEmailError] = useState<string | null>(null);
+  const [formError, setFormError] = useState<string | null>(null);
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    setFormError(null);
+    if (!email.trim()) {
+      setEmailError('Enter your email address.');
+      return;
+    }
+    setEmailError(null);
     setIsSubmitting(true);
 
     try {
@@ -25,11 +33,11 @@ export default function ForgotPasswordPage() {
         body: JSON.stringify({ email }),
       });
 
-      const result = await response.json();
+      const result = await response.json().catch(() => ({}));
 
       if (!response.ok || result?.error) {
+        setFormError('Could not send the reset code. Check your email address and try again.');
         toasts.serverError();
-        setIsSubmitting(false);
         return;
       }
 
@@ -37,7 +45,9 @@ export default function ForgotPasswordPage() {
       router.push(`/forgot-password/verify?email=${encodeURIComponent(email)}`);
     } catch (error) {
       clientLogger.error('ForgotPassword', 'Request OTP failed', error);
+      setFormError('Network error. Check your connection and try again.');
       toasts.networkError();
+    } finally {
       setIsSubmitting(false);
     }
   };
@@ -57,6 +67,12 @@ export default function ForgotPasswordPage() {
           </p>
         </div>
 
+        {formError && (
+          <p id="forgot-password-error" role="alert" className="text-sm text-destructive">
+            {formError}
+          </p>
+        )}
+
         <div className="space-y-2">
           <Label htmlFor="email">Email</Label>
           <Input
@@ -64,11 +80,21 @@ export default function ForgotPasswordPage() {
             type="email"
             required
             value={email}
-            onChange={(event) => setEmail(event.target.value)}
+            onChange={(event) => {
+              setEmail(event.target.value);
+              if (emailError) setEmailError(null);
+            }}
             disabled={isSubmitting}
             placeholder="name@example.com"
             className="h-11 rounded-card"
+            aria-invalid={!!emailError}
+            aria-describedby={emailError ? 'forgot-email-error' : undefined}
           />
+          {emailError && (
+            <p id="forgot-email-error" role="alert" className="text-xs text-destructive">
+              {emailError}
+            </p>
+          )}
         </div>
 
         <Button

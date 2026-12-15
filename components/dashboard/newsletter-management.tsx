@@ -30,10 +30,17 @@ interface NewsletterManagementProps {
 
 export function NewsletterManagement({ subscriptions }: NewsletterManagementProps) {
   const [pendingSubscriptions, setPendingSubscriptions] = useState<Set<string>>(new Set());
+  const [unsubscribeErrors, setUnsubscribeErrors] = useState<Record<string, string>>({});
   const [, startTransition] = useTransition();
 
   async function handleUnsubscribe(threadId: string) {
     setPendingSubscriptions((prev) => new Set(prev).add(threadId));
+    setUnsubscribeErrors((prev) => {
+      if (!prev[threadId]) return prev;
+      const next = { ...prev };
+      delete next[threadId];
+      return next;
+    });
 
     startTransition(async () => {
       const result = await unsubscribeFromThread({ threadId });
@@ -44,7 +51,7 @@ export function NewsletterManagement({ subscriptions }: NewsletterManagementProp
       });
 
       if (result?.error) {
-        toasts.error(result.error);
+        setUnsubscribeErrors((prev) => ({ ...prev, [threadId]: result.error as string }));
       } else {
         toasts.success('Unsubscribed successfully!');
       }
@@ -90,6 +97,8 @@ export function NewsletterManagement({ subscriptions }: NewsletterManagementProp
       <div className="space-y-3">
         {subscriptions.map((subscription) => {
           const isPending = pendingSubscriptions.has(subscription.threadId);
+          const unsubscribeError = unsubscribeErrors[subscription.threadId];
+          const unsubscribeErrorId = `unsubscribe-error-${subscription.threadId}`;
           return (
             <Card key={subscription.id} className="border-line bg-field/50">
               <CardContent className="p-4">
@@ -123,6 +132,7 @@ export function NewsletterManagement({ subscriptions }: NewsletterManagementProp
                     variant="destructive"
                     onClick={() => handleUnsubscribe(subscription.threadId)}
                     disabled={isPending}
+                    aria-describedby={unsubscribeError ? unsubscribeErrorId : undefined}
                   >
                     {isPending ? (
                       'Unsubscribing...'
@@ -134,6 +144,11 @@ export function NewsletterManagement({ subscriptions }: NewsletterManagementProp
                     )}
                   </Button>
                 </div>
+                {unsubscribeError && (
+                  <p id={unsubscribeErrorId} role="alert" className="mt-2 text-xs text-destructive">
+                    {unsubscribeError}
+                  </p>
+                )}
               </CardContent>
             </Card>
           );

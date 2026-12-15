@@ -115,13 +115,20 @@ export function PollPanel({ threadId, initialPoll, canManagePoll, pollResults, p
     }
 
     setIsSaving(true);
-    const result = await createPollAction({
-      threadId,
-      question: question.trim(),
-      options: trimmedOptions,
-      expiresAt: expiresAt ? new Date(expiresAt) : undefined,
-    });
-    setIsSaving(false);
+    let result: Awaited<ReturnType<typeof createPollAction>>;
+    try {
+      result = await createPollAction({
+        threadId,
+        question: question.trim(),
+        options: trimmedOptions,
+        expiresAt: expiresAt ? new Date(expiresAt) : undefined,
+      });
+    } catch {
+      toasts.serverError();
+      return;
+    } finally {
+      setIsSaving(false);
+    }
 
     if (result.error || !result.data) {
       toasts.serverError();
@@ -149,8 +156,15 @@ export function PollPanel({ threadId, initialPoll, canManagePoll, pollResults, p
     if (!poll) return;
 
     setIsSaving(true);
-    const result = await closePollAction({ pollId: poll.id });
-    setIsSaving(false);
+    let result: Awaited<ReturnType<typeof closePollAction>>;
+    try {
+      result = await closePollAction({ pollId: poll.id });
+    } catch {
+      toasts.serverError();
+      return;
+    } finally {
+      setIsSaving(false);
+    }
 
     if (result.error) {
       toasts.serverError();

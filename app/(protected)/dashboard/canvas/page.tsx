@@ -127,7 +127,7 @@ export default async function CanvasPage({
   })();
 
   return (
-    <main className="p-6 max-w-6xl mx-auto">
+    <div className="p-6 max-w-6xl mx-auto">
       <div className="flex items-start justify-between gap-4">
         <div>
           <h1 className="font-serif-heading text-xl">Research Canvas</h1>
@@ -197,6 +197,6 @@ export default async function CanvasPage({
           <p className="text-xs font-medium text-ink-3">AI diff unavailable — check GEMINI key or try again.</p>
         </div>
       ) : null}
-    </main>
+    </div>
   );
 }

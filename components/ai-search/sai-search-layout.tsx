@@ -61,19 +61,71 @@ export function SaiSearchLayout({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const cursorRef = useRef<string | null>(null);
+  const historyTriggerRef = useRef<HTMLButtonElement>(null);
+  const historyPanelRef = useRef<HTMLDivElement>(null);
+  // Guards the restore-focus effect so it cannot steal focus on mount.
+  const historyWasOpenRef = useRef(false);
   const [hasMore, setHasMore] = useState(false);
   const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null);
   const pendingDeleteTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const listEndRef = useRef<HTMLDivElement | null>(null);
 
-  // Escape closes the history drawer from anywhere (document listener, not a handler on a static wrapper div).
+  // Single keydown listener for the hand-fixed drawer below: Escape closes,
+  // Tab is trapped inside the panel. (Previously two duplicate Escape
+  // listeners existed — one on document, one on window.)
+  // Hand-fix rather than Sheet: the Sheet wrapper's overlay (bg-black/50),
+  // built-in close button and Presence-deferred focus restore change this
+  // drawer's look/behaviour materially, while the trap/restore/initial-focus
+  // requirements are all achievable here without disturbing the layout.
   useEffect(() => {
     if (!historyOpen) return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setHistoryOpen(false);
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        setHistoryOpen(false);
+        return;
+      }
+      if (e.key !== 'Tab') return;
+      const panel = historyPanelRef.current;
+      if (!panel) return;
+      const focusable = Array.from(
+        panel.querySelectorAll<HTMLElement>(
+          'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+        )
+      );
+      if (focusable.length === 0) {
+        e.preventDefault();
+        return;
+      }
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      const active = document.activeElement;
+      const inside = active instanceof HTMLElement && panel.contains(active);
+      if (e.shiftKey) {
+        if (!inside || active === first) {
+          e.preventDefault();
+          last.focus();
+        }
+      } else if (!inside || active === last) {
+        e.preventDefault();
+        first.focus();
+      }
     };
     document.addEventListener('keydown', onKeyDown);
     return () => document.removeEventListener('keydown', onKeyDown);
+  }, [historyOpen]);
+
+  // Restore focus to the Clock trigger when the drawer closes — only after
+  // it was actually opened, so mounting never steals focus.
+  useEffect(() => {
+    if (historyOpen) {
+      historyWasOpenRef.current = true;
+      return;
+    }
+    if (historyWasOpenRef.current) {
+      historyWasOpenRef.current = false;
+      historyTriggerRef.current?.focus();
+    }
   }, [historyOpen]);
 
   const loadHistory = useCallback(async (reset: boolean) => {
@@ -128,15 +180,6 @@ export function SaiSearchLayout({
     historyRequestedRef.current = true;
     void loadHistory(true);
   }, [historyOpen, loadHistory]);
-
-  useEffect(() => {
-    if (!historyOpen) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setHistoryOpen(false);
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [historyOpen]);
 
   useEffect(() => {
     return () => {
@@ -248,6 +291,7 @@ export function SaiSearchLayout({
           </div>
           <div className="flex items-center gap-1 shrink-0">
             <Button type="button"
+              ref={historyTriggerRef}
               onClick={() => setHistoryOpen(true)}
               variant="ghost"
               size="icon"
@@ -285,7 +329,8 @@ export function SaiSearchLayout({
         <div className="flex-1 min-h-0 overflow-hidden">{children}</div>
       </div>
 
-      {/* History drawer */}
+      {/* History drawer (hand-fixed custom dialog — see keydown effect above
+          for why Sheet was not used here). */}
       {historyOpen && (
         <div className="fixed inset-0 z-50">
           {/* Backdrop is a native button (mouse dismissal); tabIndex -1 keeps the keyboard path on Escape + Close button with no extra tab stop for a full-screen surface. */}
@@ -296,7 +341,7 @@ export function SaiSearchLayout({
             className="absolute inset-0 bg-ink/20 backdrop-blur-sm"
             onClick={() => setHistoryOpen(false)}
           />
-          <div id="sai-history-drawer" role="dialog" aria-modal="true" aria-label="Search history" className="absolute inset-y-0 left-0 w-80 max-w-[85vw] bg-canvas border-r border-line shadow-overlay flex flex-col animate-in slide-in-from-left duration-200">
+          <div ref={historyPanelRef} id="sai-history-drawer" role="dialog" aria-modal="true" aria-label="Search history" className="absolute inset-y-0 left-0 w-80 max-w-[85vw] bg-canvas border-r border-line shadow-overlay flex flex-col animate-in slide-in-from-left duration-200">
             <div className="flex items-center justify-between px-5 pt-5 pb-3 shrink-0">
               <span className="text-sm font-semibold text-ink tracking-tight">History</span>
               <Button type="button"
@@ -304,7 +349,7 @@ export function SaiSearchLayout({
                 variant="ghost"
                 size="icon-sm"
                 aria-label="Close history"
-                // eslint-disable-next-line jsx-a11y/no-autofocus -- custom (non-Radix) drawer: move focus into the dialog on open so keyboard/AT users land inside it; Escape closes via a document keydown listener.
+                // eslint-disable-next-line jsx-a11y/no-autofocus -- custom drawer: move focus into the dialog on open so keyboard/AT users land inside it; Escape closes via the document keydown listener above.
                 autoFocus
               >
                 <X size={15} />

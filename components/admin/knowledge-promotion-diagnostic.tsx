@@ -37,17 +37,22 @@ export function KnowledgePromotionDiagnostic({ threadId }: { threadId: string })
   async function load() {
     setLoading(true);
     setError(null);
-    const [res, historyRes] = await Promise.all([
-      getKnowledgePromotionDiagnosticAction({ threadId }),
-      getClaimSetHistoryAction({ threadId }),
-    ]);
-    setLoading(false);
-    if (res?.ok && res.data) {
-      setDiagnostic(res.data as Diagnostic);
-    } else {
-      setError(res?.error || 'Failed to load diagnostic');
+    try {
+      const [res, historyRes] = await Promise.all([
+        getKnowledgePromotionDiagnosticAction({ threadId }),
+        getClaimSetHistoryAction({ threadId }),
+      ]);
+      if (res?.ok && res.data) {
+        setDiagnostic(res.data as Diagnostic);
+      } else {
+        setError(res?.error || 'Failed to load diagnostic');
+      }
+      if (historyRes?.ok) setClaimSets(historyRes.data?.claimSets ?? []);
+    } catch {
+      setError('Failed to load diagnostic');
+    } finally {
+      setLoading(false);
     }
-    if (historyRes?.ok) setClaimSets(historyRes.data?.claimSets ?? []);
   }
 
   return (
@@ -60,7 +65,7 @@ export function KnowledgePromotionDiagnostic({ threadId }: { threadId: string })
         <Button size="sm" variant="outline" onClick={load} disabled={loading}>
           {loading ? 'Checking...' : diagnostic ? 'Refresh diagnostic' : 'Check promotion status'}
         </Button>
-        {error && <p className="text-red-600">{error}</p>}
+        {error && <p role="alert" className="text-red-600">{error}</p>}
         {diagnostic && (
           <div className="space-y-2 rounded-control border border-line/60 p-3">
             <p className="font-medium text-ink">
@@ -92,8 +97,8 @@ export function KnowledgePromotionDiagnostic({ threadId }: { threadId: string })
                 <span className="text-ink-2">v{s.version}</span>
                 <span>{s.status}</span>
                 <span>{s._count.claims} claims</span>
-                <span>{new Date(s.createdAt).toLocaleString()}</span>
-                {s.supersededAt && <span>superseded {new Date(s.supersededAt).toLocaleString()}</span>}
+                <span>{new Date(s.createdAt).toLocaleString('en-US')}</span>
+                {s.supersededAt && <span>superseded {new Date(s.supersededAt).toLocaleString('en-US')}</span>}
               </div>
             ))}
           </div>

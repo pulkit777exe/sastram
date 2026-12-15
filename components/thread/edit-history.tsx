@@ -84,7 +84,7 @@ export function EditHistory({ messageId }: { messageId: string }) {
                 <span key={h.id} className="block rounded-control bg-canvas px-2 py-1.5">
                   <span className="block text-xs leading-relaxed text-ink-2 line-clamp-3">{h.content}</span>
                   <span className="block pt-0.5 text-[11px] text-ink-3">
-                    {new Date(h.editedAt).toLocaleString()}
+                    {new Date(h.editedAt).toLocaleString('en-US')}
                   </span>
                 </span>
               ))}

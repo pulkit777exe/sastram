@@ -104,7 +104,7 @@ export function CollectionItemsList({
                   <span className="text-sm text-ink-3">Unknown item</span>
                 )}
                 <div className="flex items-center gap-2 mt-1 text-xs text-ink-3">
-                  <span className="inline-flex items-center gap-1"><Calendar size={12} /> {new Date(item.createdAt).toLocaleDateString()}</span>
+                  <span className="inline-flex items-center gap-1"><Calendar size={12} /> {new Date(item.createdAt).toLocaleDateString('en-US')}</span>
                   <span>·</span>
                   <span>{itemTypeLabel(item)}</span>
                 </div>

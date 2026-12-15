@@ -2,7 +2,6 @@
 
 import { useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { Filter } from 'lucide-react';
-import { toasts } from '@/lib/utils/toast';
 
 import type { SearchConfig } from '@/modules/ai-search/types';
 import { Button } from '@/components/ui/button';
@@ -72,6 +71,7 @@ export function SearchBox({
   const [dismissed, setDismissed] = useState(false);
   const [active, setActive] = useState(0);
   const [expanded, setExpanded] = useState(false);
+  const [queryError, setQueryError] = useState<string | null>(null);
 
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const measureRef = useRef<HTMLSpanElement>(null);
@@ -121,9 +121,10 @@ export function SearchBox({
   const send = () => {
     if (!hydrated || isLoading) return;
     if (draft.trim().length < MIN_QUERY_LENGTH) {
-      toasts.error('Type at least 3 characters');
+      setQueryError('Type at least 3 characters');
       return;
     }
+    setQueryError(null);
     onSearch(draft.trim(), {
       exaMode: 'agentic',
       tavilyMode: 'search',
@@ -257,6 +258,7 @@ export function SearchBox({
               value={draft}
               onChange={(e) => {
                 setDraft(e.target.value.substring(0, DRAFT_MAX_LENGTH));
+                if (queryError) setQueryError(null);
                 setDismissed(false);
                 setModelOpen(false);
               }}
@@ -289,6 +291,8 @@ export function SearchBox({
               disabled={!hydrated || isLoading}
               placeholder={compact ? 'Search again…' : 'Search or type / for commands…'}
               aria-label="Search query"
+              aria-invalid={!!queryError}
+              aria-describedby={queryError ? 'search-box-query-error' : undefined}
               className="min-h-7 min-w-0 w-full col-span-full resize-none px-1 py-1 text-[15px] leading-6 text-ink outline-none wrap:anywhere placeholder:text-ink-2"
             />
 
@@ -413,6 +417,12 @@ export function SearchBox({
         </div>
         </div>
       </div>
+
+      {queryError && (
+        <p id="search-box-query-error" role="alert" className="text-xs text-destructive mt-1">
+          {queryError}
+        </p>
+      )}
 
       {!compact && draft.length > DRAFT_WARNING_THRESHOLD && (
         <p className="text-xs text-ink-2 mt-1 text-right">

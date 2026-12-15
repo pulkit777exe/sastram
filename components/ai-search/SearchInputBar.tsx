@@ -1,9 +1,8 @@
 'use client';
 
-import { useRef, useEffect } from 'react';
+import { useRef, useEffect, useState } from 'react';
 import { Send, Loader2, Plus } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { toasts } from '@/lib/utils/toast';
 import type { SearchMode } from '@/modules/ai-search/types';
 
 const TEXTAREA_MAX_HEIGHT = 120;
@@ -37,6 +36,23 @@ export function SearchInputBar({
   onModeChange,
 }: SearchInputBarProps) {
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const modeButtonRefs = useRef<Array<HTMLButtonElement | null>>([]);
+
+  // Native radio-group keyboard semantics: only the checked mode is a tab
+  // stop (roving tabindex); Arrow keys move focus AND select (matching the
+  // click behaviour, which switches mode immediately), wrapping at the ends.
+  function handleModeKeyDown(e: React.KeyboardEvent<HTMLButtonElement>, index: number) {
+    const delta =
+      e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 :
+      e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? -1 : 0;
+    if (delta === 0) return;
+    e.preventDefault();
+    const nextIndex = (index + delta + MODES.length) % MODES.length;
+    const next = MODES[nextIndex];
+    onModeChange?.(next.key);
+    modeButtonRefs.current[nextIndex]?.focus();
+  }
+  const [queryError, setQueryError] = useState<string | null>(null);
 
   function resizeTextarea() {
     const el = textareaRef.current;
@@ -52,9 +68,10 @@ export function SearchInputBar({
   function submit() {
     if (isStreaming) return;
     if (query.trim().length < MIN_QUERY_LENGTH) {
-      toasts.error('Type at least 3 characters');
+      setQueryError('Type at least 3 characters');
       return;
     }
+    setQueryError(null);
     onSubmit(mode);
     textareaRef.current?.focus();
   }
@@ -73,14 +90,17 @@ export function SearchInputBar({
         <div className="flex items-center gap-2 mb-2">
           <span className="text-[11px] text-ink-3">Mode</span>
           <div className="flex items-center gap-1 rounded-full border border-line bg-field p-0.5" role="radiogroup" aria-label="Search mode">
-            {MODES.map((m) => (
+            {MODES.map((m, index) => (
               <button
                 key={m.key}
+                ref={(el) => { modeButtonRefs.current[index] = el; }}
                 type="button"
                 role="radio"
+                tabIndex={mode === m.key ? 0 : -1}
                 aria-checked={mode === m.key}
                 title={m.title}
                 onClick={() => onModeChange?.(m.key)}
+                onKeyDown={(e) => handleModeKeyDown(e, index)}
                 className={`h-6 rounded-full px-2.5 text-[11px] font-medium transition-colors ${mode === m.key ? 'bg-surface text-ink shadow-sm border border-line' : 'text-ink-2 hover:text-ink'}`}
               >
                 {m.label}
@@ -93,8 +113,13 @@ export function SearchInputBar({
             ref={textareaRef}
             aria-label="Search input"
             value={query}
-            onChange={(e) => onQueryChange(e.target.value)}
+            onChange={(e) => {
+              if (queryError) setQueryError(null);
+              onQueryChange(e.target.value);
+            }}
             onKeyDown={handleKeyDown}
+            aria-invalid={!!queryError}
+            aria-describedby={queryError ? 'search-input-bar-query-error' : undefined}
             placeholder={isChatActive ? 'Ask a follow-up question...' : 'Search across Sastram...'}
             rows={1}
             className="flex-1 min-w-0 resize-none bg-transparent px-2 py-1.5 text-[15px] leading-5 text-ink placeholder:text-ink-3 focus:outline-none"
@@ -113,6 +138,12 @@ export function SearchInputBar({
             </Button>
           </span>
         </div>
+
+        {queryError && (
+          <p id="search-input-bar-query-error" role="alert" className="mt-2 px-1 text-xs text-destructive">
+            {queryError}
+          </p>
+        )}
 
         <div className="mt-2 flex items-center justify-between gap-2 px-1 text-[11px] leading-none text-ink-3">
           <span className="truncate">Sai is AI and can make mistakes. Check sources.</span>

@@ -9,6 +9,7 @@ import { toasts } from '@/lib/utils/toast';
 import { clientLogger } from '@/lib/utils/client-logger';
 import { validatePassword } from '@/lib/utils/password-validation';
 import { SerifHeading } from '@/components/layout/serif-heading';
+import { Check, X } from 'lucide-react';
 
 function getSessionItem(key: string): string {
   if (typeof window === 'undefined') {
@@ -24,6 +25,7 @@ export default function ForgotPasswordResetPage() {
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [formError, setFormError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!email || !otp) {
@@ -40,10 +42,12 @@ export default function ForgotPasswordResetPage() {
     event.preventDefault();
 
     if (!validation.valid) {
+      setFormError('Please fix the password requirements below.');
       toasts.error('Please fix password validation issues.');
       return;
     }
 
+    setFormError(null);
     setIsSubmitting(true);
 
     try {
@@ -53,17 +57,18 @@ export default function ForgotPasswordResetPage() {
         body: JSON.stringify({ email, otp, password }),
       });
 
-      const result = await response.json();
+      const result = await response.json().catch(() => ({}));
 
       if (!response.ok || result?.error) {
         const message = result?.error?.message || result?.error || 'Password reset failed';
-        if (/expired/i.test(message)) {
+        if (/expired/i.test(String(message))) {
+          setFormError('This code has expired. Request a new code and try again.');
           toasts.otpExpired();
         } else {
-          toasts.error('Failed to reset password.', message);
+          setFormError('Could not reset your password. Please try again.');
+          toasts.error('Failed to reset password.', String(message));
         }
 
-        setIsSubmitting(false);
         return;
       }
 
@@ -74,7 +79,9 @@ export default function ForgotPasswordResetPage() {
       router.replace('/login');
     } catch (error) {
       clientLogger.error('ForgotPassword', 'Reset password failed', error);
+      setFormError('Network error. Check your connection and try again.');
       toasts.networkError();
+    } finally {
       setIsSubmitting(false);
     }
   };
@@ -94,16 +101,26 @@ export default function ForgotPasswordResetPage() {
           </p>
         </div>
 
+        {formError && (
+          <p id="reset-password-error" role="alert" className="text-sm text-destructive">
+            {formError}
+          </p>
+        )}
+
         <div className="space-y-2">
           <Label htmlFor="password">New Password</Label>
           <Input
             id="password"
             type="password"
             value={password}
-            onChange={(event) => setPassword(event.target.value)}
+            onChange={(event) => {
+              setPassword(event.target.value);
+              if (formError) setFormError(null);
+            }}
             disabled={isSubmitting}
             required
             className="h-11 rounded-card"
+            aria-describedby="password-rules"
           />
         </div>
 
@@ -113,20 +130,36 @@ export default function ForgotPasswordResetPage() {
             id="confirmPassword"
             type="password"
             value={confirmPassword}
-            onChange={(event) => setConfirmPassword(event.target.value)}
+            onChange={(event) => {
+              setConfirmPassword(event.target.value);
+              if (formError) setFormError(null);
+            }}
             disabled={isSubmitting}
             required
             className="h-11 rounded-card"
+            aria-describedby="password-rules"
           />
         </div>
 
-        <div className="rounded-card border border-line p-3 text-xs space-y-1 text-muted-foreground">
-          <p className={validation.minLength ? 'text-emerald-500' : ''}>Minimum 8 characters</p>
-          <p className={validation.includesNumber ? 'text-emerald-500' : ''}>At least one number</p>
-          <p className={validation.includesSpecial ? 'text-emerald-500' : ''}>
-            At least one special character
-          </p>
-          <p className={validation.matches ? 'text-emerald-500' : ''}>Passwords match</p>
+        <div id="password-rules" className="rounded-card border border-line p-3 text-xs space-y-1 text-muted-foreground">
+          {(
+            [
+              { ok: validation.minLength, label: 'Minimum 8 characters' },
+              { ok: validation.includesNumber, label: 'At least one number' },
+              { ok: validation.includesSpecial, label: 'At least one special character' },
+              { ok: validation.matches, label: 'Passwords match' },
+            ] as const
+          ).map(({ ok, label }) => (
+            <p key={label} className={`flex items-center gap-1.5 ${ok ? 'text-emerald-700 dark:text-emerald-400' : ''}`}>
+              {ok ? (
+                <Check size={12} aria-hidden="true" className="shrink-0" />
+              ) : (
+                <X size={12} aria-hidden="true" className="shrink-0" />
+              )}
+              <span className="sr-only">{ok ? 'Met: ' : 'Not met: '}</span>
+              {label}
+            </p>
+          ))}
         </div>
 
         <Button

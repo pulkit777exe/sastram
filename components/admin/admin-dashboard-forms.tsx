@@ -1,6 +1,6 @@
 'use client';
 
-import { use, useTransition } from 'react';
+import { use, useState, useTransition } from 'react';
 import Link from 'next/link';
 import { Flag, PlusCircle, TrendingUp } from 'lucide-react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -18,11 +18,33 @@ interface AdminDashboardFormsProps {
 export function AdminDashboardForms({ threadsPromise }: AdminDashboardFormsProps) {
   const { threads } = use(threadsPromise);
   const [isPending, startTransition] = useTransition();
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string[]>>({});
+  const [formError, setFormError] = useState<string | null>(null);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+
+  const clearFieldError = (field: string) => {
+    setFieldErrors((prev) => {
+      if (!prev[field]) return prev;
+      const next = { ...prev };
+      delete next[field];
+      return next;
+    });
+  };
+
+  const titleError = fieldErrors.title?.[0];
+  const descriptionError = fieldErrors.description?.[0];
+  const pollQuestionError = fieldErrors.pollQuestion?.[0];
+  const pollOptionsError = fieldErrors.pollOptions?.[0];
+  const pollExpiresAtError = fieldErrors.pollExpiresAt?.[0];
 
   const handleCreateThread = async (formData: FormData) => {
+    setFieldErrors({});
+    setFormError(null);
     const result = await createThreadAction(formData);
-    if (result?.ok === false) {
-      toasts.error('Failed to publish thread.', result.error ?? undefined);
+    if (result?.ok === false || result?.error) {
+      const { _root, ...fieldLevel } = result.fieldErrors ?? {};
+      setFieldErrors(fieldLevel);
+      setFormError(_root?.[0] ?? (Object.keys(fieldLevel).length === 0 ? (result.error ?? 'Failed to publish thread.') : null));
     } else {
       toasts.success('Thread published.');
     }
@@ -31,10 +53,11 @@ export function AdminDashboardForms({ threadsPromise }: AdminDashboardFormsProps
   const handleDeleteThread = (threadId: string) => {
     const fd = new FormData();
     fd.append('threadId', threadId);
+    setDeleteError(null);
     startTransition(async () => {
       const result = await deleteThreadAction(fd);
-      if (result?.ok === false) {
-        toasts.error('Failed to delete thread.', result.error ?? undefined);
+      if (result?.ok === false || result?.error) {
+        setDeleteError(result.error ? `Failed to delete thread. ${result.error}` : 'Failed to delete thread.');
       } else {
         toasts.success('Thread deleted.');
       }
@@ -86,6 +109,11 @@ export function AdminDashboardForms({ threadsPromise }: AdminDashboardFormsProps
           </CardHeader>
           <CardContent>
             <form action={handleCreateThread} className="space-y-4">
+              {formError && (
+                <p id="admin-thread-form-error" role="alert" className="text-sm text-destructive">
+                  {formError}
+                </p>
+              )}
               <div className="space-y-2">
                 <Label htmlFor="thread-title">Title</Label>
                 <Input
@@ -93,7 +121,15 @@ export function AdminDashboardForms({ threadsPromise }: AdminDashboardFormsProps
                   name="title"
                   placeholder="Photon propulsion L2 sync"
                   required
+                  onChange={() => titleError && clearFieldError('title')}
+                  aria-invalid={!!titleError}
+                  aria-describedby={titleError ? 'admin-thread-title-error' : undefined}
                 />
+                {titleError && (
+                  <p id="admin-thread-title-error" role="alert" className="text-xs text-destructive">
+                    {titleError}
+                  </p>
+                )}
               </div>
               <div className="space-y-2">
                 <Label htmlFor="thread-description">Description</Label>
@@ -101,7 +137,15 @@ export function AdminDashboardForms({ threadsPromise }: AdminDashboardFormsProps
                   id="thread-description"
                   name="description"
                   placeholder="Gather specs, blockers, open questions."
+                  onChange={() => descriptionError && clearFieldError('description')}
+                  aria-invalid={!!descriptionError}
+                  aria-describedby={descriptionError ? 'admin-thread-description-error' : undefined}
                 />
+                {descriptionError && (
+                  <p id="admin-thread-description-error" role="alert" className="text-xs text-destructive">
+                    {descriptionError}
+                  </p>
+                )}
               </div>
               <div className="border rounded-card p-4 space-y-3 bg-muted/50">
                 <div className="flex items-center gap-2">
@@ -116,7 +160,15 @@ export function AdminDashboardForms({ threadsPromise }: AdminDashboardFormsProps
                     id="poll-question"
                     name="pollQuestion"
                     placeholder="What is your preferred approach?"
+                    onChange={() => pollQuestionError && clearFieldError('pollQuestion')}
+                    aria-invalid={!!pollQuestionError}
+                    aria-describedby={pollQuestionError ? 'admin-poll-question-error' : undefined}
                   />
+                  {pollQuestionError && (
+                    <p id="admin-poll-question-error" role="alert" className="text-xs text-destructive">
+                      {pollQuestionError}
+                    </p>
+                  )}
                 </div>
                 <div className="space-y-2">
                   <Label>Options (one per line, at least 2)</Label>
@@ -125,10 +177,18 @@ export function AdminDashboardForms({ threadsPromise }: AdminDashboardFormsProps
                     name="pollOptions"
                     placeholder="Option A&#10;Option B&#10;Option C"
                     className="font-mono text-sm"
+                    onChange={() => pollOptionsError && clearFieldError('pollOptions')}
+                    aria-invalid={!!pollOptionsError}
+                    aria-describedby={['admin-poll-options-hint', pollOptionsError ? 'admin-poll-options-error' : null].filter(Boolean).join(' ')}
                   />
-                  <p className="text-xs text-muted-foreground">
+                  <p id="admin-poll-options-hint" className="text-xs text-muted-foreground">
                     Separate each option with a new line.
                   </p>
+                  {pollOptionsError && (
+                    <p id="admin-poll-options-error" role="alert" className="text-xs text-destructive">
+                      {pollOptionsError}
+                    </p>
+                  )}
                 </div>
                 <div className="space-y-2">
                   <Label htmlFor="poll-expires">Expires at (optional)</Label>
@@ -136,7 +196,15 @@ export function AdminDashboardForms({ threadsPromise }: AdminDashboardFormsProps
                     id="poll-expires"
                     name="pollExpiresAt"
                     type="datetime-local"
+                    onChange={() => pollExpiresAtError && clearFieldError('pollExpiresAt')}
+                    aria-invalid={!!pollExpiresAtError}
+                    aria-describedby={pollExpiresAtError ? 'admin-poll-expires-error' : undefined}
                   />
+                  {pollExpiresAtError && (
+                    <p id="admin-poll-expires-error" role="alert" className="text-xs text-destructive">
+                      {pollExpiresAtError}
+                    </p>
+                  )}
                 </div>
               </div>
 
@@ -155,6 +223,11 @@ export function AdminDashboardForms({ threadsPromise }: AdminDashboardFormsProps
             <p className="text-sm text-muted-foreground">Click slug to open the live view.</p>
           </div>
         </div>
+        {deleteError && (
+          <p id="admin-delete-thread-error" role="alert" className="mt-4 text-sm text-destructive">
+            {deleteError}
+          </p>
+        )}
         <div className="mt-6 overflow-x-auto">
           <table className="w-full text-sm">
             <thead className="text-left text-xs uppercase tracking-wide text-muted-foreground">

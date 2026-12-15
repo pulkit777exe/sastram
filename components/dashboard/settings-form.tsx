@@ -69,9 +69,13 @@ export function SettingsForm({ user }: SettingsFormProps) {
   const [bannerUrl, setBannerUrl] = useState(user.bannerUrl || '');
   const [uploadingAvatar, setUploadingAvatar] = useState(false);
   const [uploadingBanner, setUploadingBanner] = useState(false);
+  const [avatarError, setAvatarError] = useState<string | null>(null);
+  const [bannerError, setBannerError] = useState<string | null>(null);
   const [profilePrivacy, setProfilePrivacy] = useState(user.profilePrivacy || 'PUBLIC');
   const [fieldErrors, setFieldErrors] = useState<Record<string, string[]>>({});
   const [formError, setFormError] = useState<string | null>(null);
+  const [notifError, setNotifError] = useState<string | null>(null);
+  const [privacyError, setPrivacyError] = useState<string | null>(null);
   const nameError = fieldErrors.name?.[0];
   const bioError = fieldErrors.bio?.[0];
   const locationError = fieldErrors.location?.[0];
@@ -102,12 +106,19 @@ export function SettingsForm({ user }: SettingsFormProps) {
   async function handleToggleEmail(enabled: boolean) {
     const previous = emailNotifs;
     setEmailNotifs(enabled);
-    const result = await updateUserPreferencesAction({
-      emailDigest: enabled ? 'daily' : 'never',
-    });
-    if (result?.error) {
+    setNotifError(null);
+    try {
+      const result = await updateUserPreferencesAction({
+        emailDigest: enabled ? 'daily' : 'never',
+      });
+      if (result?.error) {
+        setEmailNotifs(previous);
+        setNotifError(result.fieldErrors?.emailDigest?.[0] ?? result.fieldErrors?._root?.[0] ?? result.error ?? 'Failed to save notification setting. Please try again.');
+        return;
+      }
+    } catch {
       setEmailNotifs(previous);
-      toasts.serverError();
+      setNotifError('Failed to save notification setting. Please try again.');
       return;
     }
     toasts.saved();
@@ -116,12 +127,19 @@ export function SettingsForm({ user }: SettingsFormProps) {
   async function handleTogglePush(enabled: boolean) {
     const previous = pushNotifs;
     setPushNotifs(enabled);
-    const result = await updateUserPreferencesAction({
-      pushEnabled: enabled,
-    });
-    if (result?.error) {
+    setNotifError(null);
+    try {
+      const result = await updateUserPreferencesAction({
+        pushEnabled: enabled,
+      });
+      if (result?.error) {
+        setPushNotifs(previous);
+        setNotifError(result.fieldErrors?.pushEnabled?.[0] ?? result.fieldErrors?._root?.[0] ?? result.error ?? 'Failed to save notification setting. Please try again.');
+        return;
+      }
+    } catch {
       setPushNotifs(previous);
-      toasts.serverError();
+      setNotifError('Failed to save notification setting. Please try again.');
       return;
     }
     toasts.saved();
@@ -130,10 +148,17 @@ export function SettingsForm({ user }: SettingsFormProps) {
   async function handleUpdatePrivacy(privacy: ProfilePrivacyValue) {
     const previous = profilePrivacy;
     setProfilePrivacy(privacy);
-    const result = await updateProfilePrivacyAction({ privacy });
-    if (result?.error) {
+    setPrivacyError(null);
+    try {
+      const result = await updateProfilePrivacyAction({ privacy });
+      if (result?.error) {
+        setProfilePrivacy(previous);
+        setPrivacyError(result.fieldErrors?.privacy?.[0] ?? result.fieldErrors?._root?.[0] ?? result.error ?? 'Failed to update privacy setting. Please try again.');
+        return;
+      }
+    } catch {
       setProfilePrivacy(previous);
-      toasts.serverError();
+      setPrivacyError('Failed to update privacy setting. Please try again.');
       return;
     }
     toasts.saved();
@@ -156,20 +181,26 @@ export function SettingsForm({ user }: SettingsFormProps) {
     const file = e.target.files?.[0];
     if (!file) return;
 
+    setAvatarError(null);
     setUploadingAvatar(true);
-    const formData = new FormData();
-    formData.append('file', file);
+    try {
+      const formData = new FormData();
+      formData.append('file', file);
 
-    const result = await uploadAvatar(formData);
-    if (result?.error) {
-      toasts.error(result.error);
-    } else if (result?.data?.url) {
-      setAvatarUrl(result.data.url);
-      toasts.saved();
-    }
-    setUploadingAvatar(false);
-    if (avatarInputRef.current) {
-      avatarInputRef.current.value = '';
+      const result = await uploadAvatar(formData);
+      if (result?.error) {
+        setAvatarError(result.error);
+      } else if (result?.data?.url) {
+        setAvatarUrl(result.data.url);
+        toasts.saved();
+      }
+    } catch {
+      setAvatarError('Failed to upload avatar. Please try again.');
+    } finally {
+      setUploadingAvatar(false);
+      if (avatarInputRef.current) {
+        avatarInputRef.current.value = '';
+      }
     }
   }
 
@@ -177,20 +208,26 @@ export function SettingsForm({ user }: SettingsFormProps) {
     const file = e.target.files?.[0];
     if (!file) return;
 
+    setBannerError(null);
     setUploadingBanner(true);
-    const formData = new FormData();
-    formData.append('file', file);
+    try {
+      const formData = new FormData();
+      formData.append('file', file);
 
-    const result = await uploadBanner(formData);
-    if (result?.error) {
-      toasts.error(result.error);
-    } else if (result?.data?.url) {
-      setBannerUrl(result.data.url);
-      toasts.saved();
-    }
-    setUploadingBanner(false);
-    if (bannerInputRef.current) {
-      bannerInputRef.current.value = '';
+      const result = await uploadBanner(formData);
+      if (result?.error) {
+        setBannerError(result.error);
+      } else if (result?.data?.url) {
+        setBannerUrl(result.data.url);
+        toasts.saved();
+      }
+    } catch {
+      setBannerError('Failed to upload banner. Please try again.');
+    } finally {
+      setUploadingBanner(false);
+      if (bannerInputRef.current) {
+        bannerInputRef.current.value = '';
+      }
     }
   }
 
@@ -233,6 +270,8 @@ export function SettingsForm({ user }: SettingsFormProps) {
                   id="avatar-upload"
                   aria-label="Profile Picture"
                   disabled={uploadingAvatar}
+                  aria-invalid={!!avatarError}
+                  aria-describedby={avatarError ? 'avatar-upload-error' : undefined}
                 />
                 <Button
                   type="button"
@@ -250,6 +289,11 @@ export function SettingsForm({ user }: SettingsFormProps) {
                   )}
                 </Button>
                 <p className="text-xs text-ink-3">JPG, PNG, GIF or WebP. Max 4.5MB</p>
+                {avatarError && (
+                  <p id="avatar-upload-error" role="alert" className="text-xs text-destructive">
+                    {avatarError}
+                  </p>
+                )}
               </div>
             </div>
           </div>
@@ -295,6 +339,8 @@ export function SettingsForm({ user }: SettingsFormProps) {
                 id="banner-upload"
                 aria-label="Banner Image"
                 disabled={uploadingBanner}
+                aria-invalid={!!bannerError}
+                aria-describedby={bannerError ? 'banner-upload-error' : undefined}
               />
               <Button
                 type="button"
@@ -312,6 +358,11 @@ export function SettingsForm({ user }: SettingsFormProps) {
                   </>
                 )}
               </Button>
+              {bannerError && (
+                <p id="banner-upload-error" role="alert" className="text-xs text-destructive mt-2">
+                  {bannerError}
+                </p>
+              )}
             </div>
           </div>
 
@@ -492,7 +543,7 @@ export function SettingsForm({ user }: SettingsFormProps) {
                 Receive daily summaries of your subscribed topics.
               </p>
             </div>
-            <Switch id="settings-email-notifs" checked={emailNotifs} onCheckedChange={handleToggleEmail} />
+            <Switch id="settings-email-notifs" checked={emailNotifs} onCheckedChange={handleToggleEmail} aria-describedby={notifError ? 'settings-notif-error' : undefined} />
           </div>
           <div className="flex items-center justify-between">
             <div className="space-y-0.5">
@@ -503,8 +554,13 @@ export function SettingsForm({ user }: SettingsFormProps) {
                 Receive real-time alerts for mentions.
               </p>
             </div>
-            <Switch id="settings-push-notifs" checked={pushNotifs} onCheckedChange={handleTogglePush} />
+            <Switch id="settings-push-notifs" checked={pushNotifs} onCheckedChange={handleTogglePush} aria-describedby={notifError ? 'settings-notif-error' : undefined} />
           </div>
+          {notifError && (
+            <p id="settings-notif-error" role="alert" className="text-sm text-destructive">
+              {notifError}
+            </p>
+          )}
         </div>
       </div>
 
@@ -542,6 +598,11 @@ export function SettingsForm({ user }: SettingsFormProps) {
               {profilePrivacy === 'PRIVATE' && 'Only you can view your profile.'}
               {profilePrivacy === 'FOLLOWERS_ONLY' && 'Only your followers can view your profile.'}
             </p>
+            {privacyError && (
+              <p id="settings-privacy-error" role="alert" className="text-sm text-destructive">
+                {privacyError}
+              </p>
+            )}
           </div>
         </div>
       </div>

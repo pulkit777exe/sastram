@@ -1,6 +1,6 @@
 'use client';
 
-import { memo, useState } from 'react';
+import { memo, useId, useState } from 'react';
 import { Bookmark, Check, Plus, Loader2, BookmarkPlus } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { toasts } from '@/lib/utils/toast';
@@ -13,18 +13,25 @@ type BulkItem = { threadId?: string; sessionId?: string; messageId?: string; met
 const BULK_CHUNK_SIZE = 50;
 
 export const BulkSaveButton = memo(function BulkSaveButton({ items, label }: { items: BulkItem[]; label?: string }) {
-  const { open, setOpen, collections, loading, newTitle, setNewTitle, containerRef, createCollectionFromInput } = useCollectionsDropdown();
+  const { open, setOpen, collections, loading, newTitle, setNewTitle, containerRef, createCollectionFromInput, error: hookError, clearError } = useCollectionsDropdown();
   const [saving, setSaving] = useState(false);
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
+  const [dropdownError, setDropdownError] = useState<string | null>(null);
+  const instanceId = useId().replace(/:/g, '');
+  const newTitleInputId = `bulk-collection-new-title-${instanceId}`;
+  const dropdownErrorId = `bulk-collection-error-${instanceId}`;
+  const displayError = dropdownError ?? hookError;
 
   const count = items.length;
   const displayLabel = label ?? `Save all (${count})`;
 
   async function bulkAddTo(collectionId: string) {
     if (count === 0) return;
+    setDropdownError(null);
+    clearError();
     const payloads = items.filter((p) => p.threadId || p.sessionId || p.messageId || p.metadata);
     if (payloads.length === 0) {
-      toasts.error('Nothing to save');
+      setDropdownError('Nothing to save');
       return;
     }
     setSaving(true);
@@ -56,14 +63,16 @@ export const BulkSaveButton = memo(function BulkSaveButton({ items, label }: { i
       setProgress(null);
     }
     if (saved > 0) toasts.success(`Saved ${saved} item${saved === 1 ? '' : 's'}${skipped ? `, ${skipped} already saved` : ''}${failed ? `, ${failed} failed` : ''}`);
-    else if (skipped > 0 && failed === 0) toasts.error('All items already saved to this collection');
-    else if (failed > 0) toasts.error(`Saved ${saved}, ${failed} failed`);
-    else toasts.error('Nothing to save');
+    else if (skipped > 0 && failed === 0) setDropdownError('All items already saved to this collection');
+    else if (failed > 0) setDropdownError(`Saved ${saved}, ${failed} failed`);
+    else setDropdownError('Nothing to save');
     if (saved > 0) setOpen(false);
   }
 
   async function createAndBulkAdd() {
     if (!newTitle.trim()) return;
+    setDropdownError(null);
+    clearError();
     setSaving(true);
     try {
       const collectionId = await createCollectionFromInput();
@@ -78,19 +87,30 @@ export const BulkSaveButton = memo(function BulkSaveButton({ items, label }: { i
 
   return (
     <div className="relative" ref={containerRef}>
-      <Button variant="outline" size="sm" className="h-7 gap-1.5 rounded-full border-line bg-surface hover:bg-hover" onClick={() => setOpen((v) => !v)} aria-expanded={open} aria-haspopup="dialog">
+      <Button variant="outline" size="sm" className="h-7 gap-1.5 rounded-full border-line bg-surface hover:bg-hover" onClick={() => { setDropdownError(null); clearError(); setOpen((v) => !v); }} aria-expanded={open} aria-haspopup="dialog">
         <BookmarkPlus size={12} /> {displayLabel}
       </Button>
       {open && (
         <div className="absolute right-0 top-full z-20 mt-2 w-64 rounded-card border border-line bg-surface p-2 shadow-overlay">
           <p className="px-2 pb-2 text-xs font-medium text-ink">Save all {count} to collection</p>
+          {displayError && (
+            <p id={dropdownErrorId} role="alert" className="px-2 pb-2 text-xs text-destructive">
+              {displayError}
+            </p>
+          )}
           <div className="flex gap-1.5 px-1 pb-2">
             <input
+              id={newTitleInputId}
               value={newTitle}
-              onChange={(e) => setNewTitle(e.target.value)}
+              onChange={(e) => {
+                setNewTitle(e.target.value);
+                if (dropdownError) setDropdownError(null);
+              }}
               onKeyDown={(e) => e.key === 'Enter' && createAndBulkAdd()}
               placeholder="New collection"
               aria-label="New collection name"
+              aria-invalid={!!displayError}
+              aria-describedby={displayError ? dropdownErrorId : undefined}
               className="flex-1 rounded-control border border-line bg-field px-2 py-1.5 text-xs focus:outline-none focus:border-line-strong"
             />
             <Button size="sm" className="h-7 px-2" onClick={createAndBulkAdd} disabled={saving || !newTitle.trim()}>

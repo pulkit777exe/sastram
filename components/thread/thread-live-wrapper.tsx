@@ -521,6 +521,27 @@ export function ThreadLiveWrapper({
                     </div>
                   )}
                   <div ref={loadMoreSentinelRef} aria-hidden className="h-px" />
+                  {threadMessages.loadMoreError && (
+                    <div
+                      id={`load-more-error-${threadId}`}
+                      role="alert"
+                      className="mb-3 flex items-center justify-center gap-2 rounded-card border border-red-500/25 bg-red-500/10 px-3 py-2 text-[12px] text-red-700 dark:text-red-300"
+                    >
+                      <AlertCircle size={13} className="shrink-0" aria-hidden />
+                      <span>{threadMessages.loadMoreError}</span>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        className="h-6 px-2 text-[11px]"
+                        onClick={() => void wrappedLoadMoreMessages()}
+                        disabled={isLoadingMore}
+                        aria-describedby={`load-more-error-${threadId}`}
+                      >
+                        Retry
+                      </Button>
+                    </div>
+                  )}
                   <div className="mb-4 flex justify-center">
                     <LoadMoreButton isLoading={isLoadingMore} remaining={remainingToLoad} onLoadMore={wrappedLoadMoreMessages} />
                   </div>

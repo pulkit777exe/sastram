@@ -15,10 +15,13 @@ const badgeVariants = cva(
         destructive:
           'border-transparent bg-destructive text-white [a&]:hover:bg-destructive/90 focus-visible:ring-destructive/20 dark:focus-visible:ring-destructive/40 dark:bg-destructive/60',
         'destructive-subtle':
-          'border-transparent bg-destructive/10 text-destructive [a&]:hover:bg-destructive/15',
-        success: 'border-transparent bg-chart-2/15 text-chart-2 [a&]:hover:bg-chart-2/20',
-        warning: 'border-transparent bg-chart-4/15 text-chart-4 [a&]:hover:bg-chart-4/20',
-        live: 'border-transparent bg-brand/10 text-brand [a&]:hover:bg-brand/15',
+          'border-transparent bg-destructive/10 text-red-700 dark:text-red-300 [a&]:hover:bg-destructive/15',
+        // Text uses fixed Tailwind shades (not shared chart tokens used by pin/verify UI) to pass 4.5:1.
+        success:
+          'border-transparent bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 [a&]:hover:bg-emerald-500/15',
+        warning:
+          'border-transparent bg-amber-500/10 text-amber-800 dark:text-amber-300 [a&]:hover:bg-amber-500/15',
+        live: 'border-transparent bg-brand/10 text-blue-700 dark:text-blue-300 [a&]:hover:bg-brand/15',
         outline: 'text-foreground [a&]:hover:bg-accent [a&]:hover:text-accent-foreground',
       },
     },

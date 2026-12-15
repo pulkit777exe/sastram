@@ -50,6 +50,23 @@ export function ForceGraphCanvas({
     return new Set(nodes.filter((n) => n.name.toLowerCase().includes(q)).map((n) => n.id));
   }, [search, nodes]);
 
+  // Keyboard alternative to clicking canvas nodes: the same search filter
+  // drives the visible link list below the canvas, and Enter in the search
+  // box opens the first matching thread.
+  const visibleNodes = React.useMemo(
+    () => (filteredIds ? nodes.filter((n) => filteredIds.has(n.id)) : nodes),
+    [filteredIds, nodes]
+  );
+
+  function handleSearchKeyDown(e: React.KeyboardEvent<HTMLInputElement>) {
+    if (e.key !== 'Enter') return;
+    const first = visibleNodes[0];
+    if (first?.slug) {
+      e.preventDefault();
+      router.push(`/dashboard/threads/${first.slug}`);
+    }
+  }
+
   // Refs to avoid remounting force-graph on hover/search changes — painter reads latest via refs (KISS)
   const degreeRef = React.useRef(degree);
   const filteredIdsRef = React.useRef(filteredIds);
@@ -278,7 +295,7 @@ export function ForceGraphCanvas({
       <div className="flex flex-wrap items-center gap-2 p-3 border-b border-line bg-canvas/60">
         <div className="relative flex-1 min-w-[180px] max-w-sm">
           <Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-ink-3" />
-          <Input aria-label="Search threads in graph" placeholder="Search threads in graph…" value={search} onChange={(e) => setSearch(e.target.value)} className="pl-8 h-8 text-sm bg-surface" />
+          <Input aria-label="Search threads in graph" placeholder="Search threads in graph…" value={search} onChange={(e) => setSearch(e.target.value)} onKeyDown={handleSearchKeyDown} className="pl-8 h-8 text-sm bg-surface" />
           {search && <button type="button" aria-label="Clear search" onClick={() => setSearch('')} className="absolute right-2 top-1/2 -translate-y-1/2 text-ink-3 hover:text-ink"><X size={14}/></button>}
         </div>
         <div className="ml-auto flex items-center gap-1">
@@ -288,7 +305,7 @@ export function ForceGraphCanvas({
         </div>
       </div>
       <div className="relative">
-        <div ref={containerRef} className="w-full bg-canvas" style={{ minHeight: 380, backgroundImage: 'radial-gradient(circle at 1px 1px, rgba(148,163,184,0.18) 1px, transparent 0)', backgroundSize: '18px 18px' }} />
+        <div ref={containerRef} aria-hidden="true" className="w-full bg-canvas" style={{ minHeight: 380, backgroundImage: 'radial-gradient(circle at 1px 1px, rgba(148,163,184,0.18) 1px, transparent 0)', backgroundSize: '18px 18px' }} />
         {hover && (
           <div className="absolute left-3 top-3 max-w-[280px] rounded-card border border-line bg-surface shadow-lg p-3 pointer-events-none">
             <p className="text-sm font-semibold text-ink leading-snug line-clamp-2">{hover.name}</p>
@@ -301,9 +318,31 @@ export function ForceGraphCanvas({
           </div>
         )}
       </div>
+      {/* Keyboard/screen-reader alternative to canvas nodes: real links to
+          every (search-filtered) thread, always rendered under the canvas. */}
+      <div className="border-t border-line bg-surface px-3 py-3">
+        <h2 className="text-xs font-medium text-ink-3">Threads in graph ({visibleNodes.length})</h2>
+        {visibleNodes.length > 0 ? (
+          <ul className="mt-2 grid gap-1.5 sm:grid-cols-2 max-h-56 overflow-y-auto pr-1">
+            {visibleNodes.map((node) => (
+              <li key={node.id}>
+                <Link
+                  href={`/dashboard/threads/${node.slug}`}
+                  className="group flex items-center justify-between gap-2 rounded-control border border-line bg-canvas px-2.5 py-1.5 text-xs hover:bg-hover hover:border-line-strong transition-colors"
+                >
+                  <span className="truncate text-ink-2 group-hover:text-ink">{node.name}</span>
+                  <ArrowRight size={12} className="shrink-0 text-ink-3 group-hover:text-ink" />
+                </Link>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="mt-2 text-xs text-ink-3">No threads match your search.</p>
+        )}
+      </div>
       <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2.5 border-t border-line bg-surface text-xs">
         <span className="text-ink-3 flex items-center gap-1.5">
-          <span className="hidden sm:inline">Drag to pan · scroll to zoom · </span>click node to open · {nodes.length} nodes
+          <span className="hidden sm:inline">Drag to pan · scroll to zoom · </span>click node to open, or use the list above · {nodes.length} nodes
         </span>
         <span className="inline-flex items-center gap-3">
           <span className="inline-flex items-center gap-1.5"><span className="size-2.5 rounded-full bg-emerald-500 shadow-sm" /> 85%+ high</span>

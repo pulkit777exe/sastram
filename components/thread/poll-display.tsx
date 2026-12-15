@@ -51,6 +51,10 @@ export function PollDisplay({ poll, pollResults, refreshKey }: PollDisplayProps)
   const [results, setResults] = useState<PollResults | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [isVoting, setIsVoting] = useState(false);
+  // Roving-tabindex anchor for the option radios (focus-only navigation —
+  // see handleOptionKeyDown). Defaults to the first option.
+  const [focusedOption, setFocusedOption] = useState(0);
+  const optionButtonRefs = useRef<Array<HTMLButtonElement | null>>([]);
 
   const mountedRef = useRef(true);
   useEffect(() => {
@@ -131,6 +135,20 @@ export function PollDisplay({ poll, pollResults, refreshKey }: PollDisplayProps)
       if (mountedRef.current) setIsVoting(false);
     }
   };
+
+  // Arrow keys move focus between options ONLY — unlike a native radio group
+  // they do not select, because selecting here would cast a vote. Voting
+  // still requires an explicit Enter/Space (native button click) or click.
+  function handleOptionKeyDown(e: React.KeyboardEvent<HTMLButtonElement>, index: number) {
+    const delta =
+      e.key === 'ArrowDown' || e.key === 'ArrowRight' ? 1 :
+      e.key === 'ArrowUp' || e.key === 'ArrowLeft' ? -1 : 0;
+    if (delta === 0) return;
+    e.preventDefault();
+    const nextIndex = (index + delta + poll.options.length) % poll.options.length;
+    setFocusedOption(nextIndex);
+    optionButtonRefs.current[nextIndex]?.focus();
+  }
 
   // Shared 30s tab clock — was a per-instance interval.
   const now = useNow();
@@ -222,10 +240,14 @@ export function PollDisplay({ poll, pollResults, refreshKey }: PollDisplayProps)
                 </div>
               ) : (
                 <button
+                  ref={(el) => { optionButtonRefs.current[index] = el; }}
                   type="button"
                   onClick={() => handleVote(index)}
+                  onKeyDown={(e) => handleOptionKeyDown(e, index)}
+                  onFocus={() => setFocusedOption(index)}
                   disabled={isVoting || hasVoted || !poll.isActive || isExpired}
                   role="radio"
+                  tabIndex={(selectedOption ?? focusedOption) === index ? 0 : -1}
                   aria-checked={isSelected}
                   aria-label={`Vote for: ${option}`}
                   className={cn(

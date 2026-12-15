@@ -21,6 +21,7 @@ import {
 } from '@/components/ui/dialog';
 import { toasts } from '@/lib/utils/toast';
 import { validatePassword } from '@/lib/utils/password-validation';
+import { Check, X } from 'lucide-react';
 
 interface ForgotPasswordModalProps {
   open: boolean;
@@ -42,9 +43,15 @@ function ForgotPasswordEmailForm({
   setIsSubmitting: (v: boolean) => void;
 }) {
   const [email, setEmail] = useState(initialEmail);
+  const [formError, setFormError] = useState<string | null>(null);
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    if (!email.trim()) {
+      setFormError('Enter your email address below.');
+      return;
+    }
+    setFormError(null);
     onEmailChange(email);
     setIsSubmitting(true);
 
@@ -63,8 +70,8 @@ function ForgotPasswordEmailForm({
       }
 
       if (!response.ok || result?.error) {
+        setFormError('Could not send the reset code. Check your email address and try again.');
         toasts.serverError();
-        setIsSubmitting(false);
         return;
       }
 
@@ -72,7 +79,9 @@ function ForgotPasswordEmailForm({
       onSuccess();
     } catch (error) {
       clientLogger.error('ForgotPassword', 'Request OTP failed', error);
+      setFormError('Network error. Check your connection and try again.');
       toasts.networkError();
+    } finally {
       setIsSubmitting(false);
     }
   };
@@ -87,6 +96,11 @@ function ForgotPasswordEmailForm({
       </DialogHeader>
 
       <div className="py-4">
+        {formError && (
+          <p id="forgot-modal-email-error" role="alert" className="text-sm text-destructive mb-3">
+            {formError}
+          </p>
+        )}
         <div className="space-y-2">
           <Label htmlFor="reset-email">Email</Label>
           <Input
@@ -94,9 +108,14 @@ function ForgotPasswordEmailForm({
             type="email"
             required
             value={email}
-            onChange={(event) => setEmail(event.target.value)}
+            onChange={(event) => {
+              setEmail(event.target.value);
+              if (formError) setFormError(null);
+            }}
             disabled={isSubmitting}
             placeholder="name@example.com"
+            aria-invalid={!!formError}
+            aria-describedby={formError ? 'forgot-modal-email-error' : undefined}
           />
         </div>
       </div>
@@ -123,6 +142,7 @@ function ForgotPasswordOtpForm({
 }) {
   const [otp, setOtp] = useState(Array(OTP_LENGTH).fill(''));
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [formError, setFormError] = useState<string | null>(null);
   const [countdown, setCountdown] = useState(RESEND_COUNTDOWN_SECONDS);
   const inputRefs = useRef<(HTMLInputElement | null)[]>([]);
   const verifyingRef = useRef(false);
@@ -153,6 +173,7 @@ function ForgotPasswordOtpForm({
 
     verifyingRef.current = true;
     setIsSubmitting(true);
+    setFormError(null);
 
     try {
       const response = await fetch('/api/email-otp/check-verification-otp', {
@@ -174,6 +195,7 @@ function ForgotPasswordOtpForm({
             ? result.error
             : result?.error?.message || 'Invalid verification code';
 
+        setFormError(/expired/i.test(errorMessage) ? 'This code has expired. Request a new code.' : 'Invalid verification code. Check the 6-digit code and try again.');
         if (/expired/i.test(errorMessage)) {
           toasts.otpExpired();
         } else {
@@ -188,6 +210,7 @@ function ForgotPasswordOtpForm({
       onSuccess();
     } catch (error) {
       clientLogger.error('ForgotPassword', 'Verify OTP failed', error);
+      setFormError('Network error. Check your connection and try again.');
       toasts.networkError();
     } finally {
       verifyingRef.current = false;
@@ -196,6 +219,7 @@ function ForgotPasswordOtpForm({
   };
 
   const handleOtpChange = (index: number, rawValue: string) => {
+    if (formError) setFormError(null);
     const value = rawValue.replace(NON_DIGIT_PATTERN, '');
 
     if (value.length > 1) {
@@ -237,6 +261,7 @@ function ForgotPasswordOtpForm({
     }
 
     setIsSubmitting(true);
+    setFormError(null);
 
     try {
       const response = await fetch('/api/forget-password/email-otp', {
@@ -253,6 +278,7 @@ function ForgotPasswordOtpForm({
       }
 
       if (!response.ok || result?.error) {
+        setFormError('Could not resend the reset code. Please try again.');
         toasts.serverError();
         setIsSubmitting(false);
         return;
@@ -265,6 +291,7 @@ function ForgotPasswordOtpForm({
       setIsSubmitting(false);
     } catch (error) {
       clientLogger.error('ForgotPassword', 'Resend OTP failed', error);
+      setFormError('Network error. Check your connection and try again.');
       toasts.networkError();
       setIsSubmitting(false);
     }
@@ -292,6 +319,8 @@ function ForgotPasswordOtpForm({
               maxLength={1}
               autoComplete={index === 0 ? 'one-time-code' : 'off'}
               aria-label={`Digit ${index + 1} of verification code`}
+              aria-invalid={!!formError}
+              aria-describedby={formError ? 'forgot-modal-otp-error' : undefined}
               className="w-10 text-center"
               value={digit}
               disabled={isSubmitting}
@@ -318,6 +347,12 @@ function ForgotPasswordOtpForm({
             />
           ))}
         </div>
+
+        {formError && (
+          <p id="forgot-modal-otp-error" role="alert" className="text-sm text-destructive text-center">
+            {formError}
+          </p>
+        )}
 
         <div className="flex gap-2">
           <Button
@@ -366,6 +401,7 @@ function ForgotPasswordResetForm({
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [formError, setFormError] = useState<string | null>(null);
 
   const validation = validatePassword(password, confirmPassword);
 
@@ -373,10 +409,12 @@ function ForgotPasswordResetForm({
     event.preventDefault();
 
     if (!validation.valid) {
+      setFormError('Please fix the password requirements below.');
       toasts.error('Please fix password validation issues.');
       return;
     }
 
+    setFormError(null);
     setIsSubmitting(true);
 
     try {
@@ -391,13 +429,14 @@ function ForgotPasswordResetForm({
 
       if (!response.ok || result?.error) {
         const message = result?.error?.message || result?.error || 'Password reset failed';
-        if (/expired/i.test(message)) {
+        if (/expired/i.test(String(message))) {
+          setFormError('This code has expired. Request a new code and try again.');
           toasts.otpExpired();
         } else {
-          toasts.error('Failed to reset password.', message);
+          setFormError('Could not reset your password. Please try again.');
+          toasts.error('Failed to reset password.', String(message));
         }
 
-        setIsSubmitting(false);
         return;
       }
 
@@ -409,7 +448,9 @@ function ForgotPasswordResetForm({
       router.replace('/login');
     } catch (error) {
       clientLogger.error('ForgotPassword', 'Reset password failed', error);
+      setFormError('Network error. Check your connection and try again.');
       toasts.networkError();
+    } finally {
       setIsSubmitting(false);
     }
   };
@@ -424,15 +465,24 @@ function ForgotPasswordResetForm({
       </DialogHeader>
 
       <div className="py-4 space-y-4">
+        {formError && (
+          <p id="forgot-modal-reset-error" role="alert" className="text-sm text-destructive">
+            {formError}
+          </p>
+        )}
         <div className="space-y-2">
           <Label htmlFor="new-password">New Password</Label>
           <Input
             id="new-password"
             type="password"
             value={password}
-            onChange={(event) => setPassword(event.target.value)}
+            onChange={(event) => {
+              setPassword(event.target.value);
+              if (formError) setFormError(null);
+            }}
             disabled={isSubmitting}
             required
+            aria-describedby="forgot-modal-password-rules"
           />
         </div>
 
@@ -442,19 +492,35 @@ function ForgotPasswordResetForm({
             id="confirm-password"
             type="password"
             value={confirmPassword}
-            onChange={(event) => setConfirmPassword(event.target.value)}
+            onChange={(event) => {
+              setConfirmPassword(event.target.value);
+              if (formError) setFormError(null);
+            }}
             disabled={isSubmitting}
             required
+            aria-describedby="forgot-modal-password-rules"
           />
         </div>
 
-        <div className="rounded-control border border-line p-3 text-xs space-y-1 text-muted-foreground">
-          <p className={validation.minLength ? 'text-emerald-500' : ''}>Minimum 8 characters</p>
-          <p className={validation.includesNumber ? 'text-emerald-500' : ''}>At least one number</p>
-          <p className={validation.includesSpecial ? 'text-emerald-500' : ''}>
-            At least one special character
-          </p>
-          <p className={validation.matches ? 'text-emerald-500' : ''}>Passwords match</p>
+        <div id="forgot-modal-password-rules" className="rounded-control border border-line p-3 text-xs space-y-1 text-muted-foreground">
+          {(
+            [
+              { ok: validation.minLength, label: 'Minimum 8 characters' },
+              { ok: validation.includesNumber, label: 'At least one number' },
+              { ok: validation.includesSpecial, label: 'At least one special character' },
+              { ok: validation.matches, label: 'Passwords match' },
+            ] as const
+          ).map(({ ok, label }) => (
+            <p key={label} className={`flex items-center gap-1.5 ${ok ? 'text-emerald-700 dark:text-emerald-400' : ''}`}>
+              {ok ? (
+                <Check size={12} aria-hidden="true" className="shrink-0" />
+              ) : (
+                <X size={12} aria-hidden="true" className="shrink-0" />
+              )}
+              <span className="sr-only">{ok ? 'Met: ' : 'Not met: '}</span>
+              {label}
+            </p>
+          ))}
         </div>
 
         <div className="flex gap-2">

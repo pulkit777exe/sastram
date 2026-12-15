@@ -1,6 +1,6 @@
 'use client';
 
-import type { CSSProperties } from 'react';
+import { useSyncExternalStore, type CSSProperties } from 'react';
 import { useTheme } from 'next-themes';
 import { cn } from '@/lib/utils/cn';
 
@@ -63,8 +63,24 @@ function useResolvedTheme(theme: Theme): ResolvedTheme {
   return resolvedTheme === 'dark' ? 'dark' : 'light';
 }
 
+const emptySubscribe = () => () => {};
+
 export function LogoLoader({ theme = 'light', size = 64, duration = 2.4, className }: LogoLoaderProps) {
-  const resolved = useResolvedTheme(theme);
+  // Gate on mounted (LandingMedia pattern): resolvedTheme comes from
+  // localStorage on the client only, so branching on it during hydration
+  // mismatches the server render for dark-mode users. Before mount, fall
+  // back to the explicit theme (or light) — matching the server output.
+  const mounted = useSyncExternalStore(
+    emptySubscribe,
+    () => true,
+    () => false
+  );
+  const themeResolved = useResolvedTheme(theme);
+  const resolved: ResolvedTheme = mounted
+    ? themeResolved
+    : theme && theme !== 'system'
+      ? theme
+      : 'light';
   const fill = resolved === 'dark' ? THEME_COLORS.dark : 'var(--brand)';
 
   return (

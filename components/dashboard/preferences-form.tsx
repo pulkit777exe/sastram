@@ -26,6 +26,7 @@ export function PreferencesForm({ user }: PreferencesFormProps) {
   const { setTheme: setNextTheme } = useTheme();
   const initialPrefs = parseUserPreferences(user.preferences);
   const [prefs, setPrefs] = useState<UserPreferences>(initialPrefs);
+  const [prefError, setPrefError] = useState<string | null>(null);
 
   async function updatePreference<K extends keyof UserPreferences>(
     key: K,
@@ -34,18 +35,29 @@ export function PreferencesForm({ user }: PreferencesFormProps) {
     const previous = prefs[key];
     const nextPrefs = { ...prefs, [key]: value };
     setPrefs(nextPrefs);
+    setPrefError(null);
 
     if (key === 'theme') {
       setNextTheme(value as 'light' | 'dark' | 'system');
     }
 
-    const result = await updateUserPreferencesAction({ [key]: value });
-    if (result?.error) {
+    try {
+      const result = await updateUserPreferencesAction({ [key]: value });
+      if (result?.error) {
+        setPrefs((prev) => ({ ...prev, [key]: previous }));
+        if (key === 'theme') {
+          setNextTheme(previous as 'light' | 'dark' | 'system');
+        }
+        const fieldLevel = result.fieldErrors?.[key as string]?.[0] ?? result.fieldErrors?._root?.[0];
+        setPrefError(fieldLevel ?? result.error ?? 'Failed to save preference. Please try again.');
+        return;
+      }
+    } catch {
       setPrefs((prev) => ({ ...prev, [key]: previous }));
       if (key === 'theme') {
         setNextTheme(previous as 'light' | 'dark' | 'system');
       }
-      toasts.serverError();
+      setPrefError('Failed to save preference. Please try again.');
       return;
     }
 
@@ -54,6 +66,11 @@ export function PreferencesForm({ user }: PreferencesFormProps) {
 
   return (
     <div className="grid gap-6">
+      {prefError && (
+        <p id="preferences-save-error" role="alert" className="text-sm text-destructive">
+          {prefError}
+        </p>
+      )}
       <div className="rounded-card border border-line bg-surface p-6 shadow-card">
         <div className="mb-6 flex items-center gap-3">
           <div className="flex h-10 w-10 items-center justify-center rounded-control bg-brand/10 text-brand">
@@ -74,7 +91,7 @@ export function PreferencesForm({ user }: PreferencesFormProps) {
                 void updatePreference('theme', value as UserPreferences['theme'])
               }
             >
-              <SelectTrigger className="w-full h-11 rounded-card border-line bg-field/50 text-ink focus-visible:ring-2 focus-visible:ring-brand/50 transition-all">
+              <SelectTrigger aria-describedby={prefError ? 'preferences-save-error' : undefined} className="w-full h-11 rounded-card border-line bg-field/50 text-ink focus-visible:ring-2 focus-visible:ring-brand/50 transition-all">
                 <SelectValue placeholder="Select theme" />
               </SelectTrigger>
               <SelectContent>
@@ -124,7 +141,7 @@ export function PreferencesForm({ user }: PreferencesFormProps) {
                 void updatePreference('emailDigest', value as UserPreferences['emailDigest'])
               }
             >
-              <SelectTrigger className="w-full h-11 rounded-card border-line bg-field/50 text-ink focus-visible:ring-2 focus-visible:ring-brand/50 transition-all">
+              <SelectTrigger aria-describedby={prefError ? 'preferences-save-error' : undefined} className="w-full h-11 rounded-card border-line bg-field/50 text-ink focus-visible:ring-2 focus-visible:ring-brand/50 transition-all">
                 <SelectValue placeholder="Select frequency" />
               </SelectTrigger>
               <SelectContent>
@@ -162,6 +179,7 @@ export function PreferencesForm({ user }: PreferencesFormProps) {
             </div>
             <Switch
               id="push-notifs"
+              aria-describedby={prefError ? 'preferences-save-error' : undefined}
               checked={prefs.pushEnabled}
               onCheckedChange={(enabled) => void updatePreference('pushEnabled', enabled)}
             />
@@ -178,6 +196,7 @@ export function PreferencesForm({ user }: PreferencesFormProps) {
             </div>
             <Switch
               id="mention-emails"
+              aria-describedby={prefError ? 'preferences-save-error' : undefined}
               checked={prefs.mentionEmails}
               onCheckedChange={(enabled) => void updatePreference('mentionEmails', enabled)}
             />
@@ -194,6 +213,7 @@ export function PreferencesForm({ user }: PreferencesFormProps) {
             </div>
             <Switch
               id="reply-emails"
+              aria-describedby={prefError ? 'preferences-save-error' : undefined}
               checked={prefs.replyEmails}
               onCheckedChange={(enabled) => void updatePreference('replyEmails', enabled)}
             />
@@ -224,6 +244,7 @@ export function PreferencesForm({ user }: PreferencesFormProps) {
             </div>
             <Switch
               id="ai-summary"
+              aria-describedby={prefError ? 'preferences-save-error' : undefined}
               checked={prefs.aiSummaryEnabled}
               onCheckedChange={(enabled) => void updatePreference('aiSummaryEnabled', enabled)}
             />
@@ -256,6 +277,7 @@ export function PreferencesForm({ user }: PreferencesFormProps) {
             </div>
             <Switch
               id="public-activity"
+              aria-describedby={prefError ? 'preferences-save-error' : undefined}
               checked={prefs.publicActivityFeed}
               onCheckedChange={(enabled) => void updatePreference('publicActivityFeed', enabled)}
             />
@@ -281,7 +303,7 @@ export function PreferencesForm({ user }: PreferencesFormProps) {
               value={prefs.expertiseLevel ?? 'intermediate'}
               onValueChange={(value) => void updatePreference('expertiseLevel' as keyof UserPreferences, value as UserPreferences['expertiseLevel'])}
             >
-              <SelectTrigger className="w-full h-11 rounded-card border-line bg-field/50">
+              <SelectTrigger aria-describedby={prefError ? 'preferences-save-error' : undefined} className="w-full h-11 rounded-card border-line bg-field/50">
                 <SelectValue placeholder="Select level" />
               </SelectTrigger>
               <SelectContent>
@@ -299,7 +321,7 @@ export function PreferencesForm({ user }: PreferencesFormProps) {
               <Label className="text-base font-medium text-foreground">Deep Research</Label>
               <p className="text-sm text-muted-foreground">Enable async multi-source research (quota-guarded on free tier).</p>
             </div>
-            <Switch checked={(prefs as unknown as { deepResearchEnabled?: boolean }).deepResearchEnabled ?? true} onCheckedChange={(v) => void updatePreference('deepResearchEnabled' as keyof UserPreferences, v as unknown as UserPreferences[keyof UserPreferences])} />
+            <Switch aria-describedby={prefError ? 'preferences-save-error' : undefined} checked={(prefs as unknown as { deepResearchEnabled?: boolean }).deepResearchEnabled ?? true} onCheckedChange={(v) => void updatePreference('deepResearchEnabled' as keyof UserPreferences, v as unknown as UserPreferences[keyof UserPreferences])} />
           </div>
 
           <div className="flex items-center justify-between">
@@ -307,7 +329,7 @@ export function PreferencesForm({ user }: PreferencesFormProps) {
               <Label className="text-base font-medium text-foreground">Challenge Mode</Label>
               <p className="text-sm text-muted-foreground">Allow challenges with counter-sources to re-check AI-estimated signals.</p>
             </div>
-            <Switch checked={(prefs as unknown as { challengeModeEnabled?: boolean }).challengeModeEnabled ?? true} onCheckedChange={(v) => void updatePreference('challengeModeEnabled' as keyof UserPreferences, v as unknown as UserPreferences[keyof UserPreferences])} />
+            <Switch aria-describedby={prefError ? 'preferences-save-error' : undefined} checked={(prefs as unknown as { challengeModeEnabled?: boolean }).challengeModeEnabled ?? true} onCheckedChange={(v) => void updatePreference('challengeModeEnabled' as keyof UserPreferences, v as unknown as UserPreferences[keyof UserPreferences])} />
           </div>
 
           <p className="text-xs text-ink-3 rounded-control bg-field border border-line px-3 py-2">

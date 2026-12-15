@@ -24,6 +24,8 @@ export function BountyButton({ threadId, iconOnly = false, canClaim = false }: {
   const [claiming, setClaiming] = React.useState(false);
   const [open, setOpen] = React.useState(false);
   const [amount, setAmount] = React.useState('10');
+  const [amountError, setAmountError] = React.useState<string | null>(null);
+  const [formError, setFormError] = React.useState<string | null>(null);
 
   const load = React.useCallback(async () => {
     try {
@@ -47,10 +49,13 @@ export function BountyButton({ threadId, iconOnly = false, canClaim = false }: {
     if (adding || loading) return;
     const value = Number.parseInt(amount, 10);
     if (Number.isNaN(value) || value < 1 || value > 1000) {
-      toasts.error('Amount must be 1-1000');
+      setAmountError('Amount must be between 1 and 1000.');
       return;
     }
+    setAmountError(null);
+    setFormError(null);
     setAdding(true);
+    let fieldErrorShown = false;
     try {
       const res = await fetch('/api/bounties', {
         method: 'POST',
@@ -58,13 +63,22 @@ export function BountyButton({ threadId, iconOnly = false, canClaim = false }: {
         body: JSON.stringify({ threadId, amount: value }),
       });
       const json = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(json?.error?.message || 'Failed to add bounty');
+      if (!res.ok) {
+        const fieldMsg = json?.fieldErrors?.amount?.[0];
+        if (fieldMsg) {
+          fieldErrorShown = true;
+          setAmountError(fieldMsg);
+        }
+        throw new Error(fieldMsg || json?.error?.message || json?.error || 'Failed to add bounty');
+      }
       toasts.success(`Bounty +${value} added`);
       setOpen(false);
       setAmount('10');
       await load();
     } catch (e) {
-      toasts.error(e instanceof Error ? e.message : 'Failed to add bounty');
+      const msg = e instanceof Error ? e.message : 'Failed to add bounty';
+      if (!fieldErrorShown) setFormError(msg);
+      toasts.error(msg);
     } finally {
       setAdding(false);
     }
@@ -74,6 +88,8 @@ export function BountyButton({ threadId, iconOnly = false, canClaim = false }: {
 
   const claim = async () => {
     if (claiming || adding) return;
+    setFormError(null);
+    setAmountError(null);
     setClaiming(true);
     try {
       const res = await fetch('/api/bounties/claim', {
@@ -88,14 +104,25 @@ export function BountyButton({ threadId, iconOnly = false, canClaim = false }: {
       setOpen(false);
       await load();
     } catch (e) {
-      toasts.error(e instanceof Error ? e.message : 'Failed to claim bounty');
+      const msg = e instanceof Error ? e.message : 'Failed to claim bounty';
+      setFormError(msg);
+      toasts.error(msg);
     } finally {
       setClaiming(false);
     }
   };
 
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        setOpen(next);
+        if (!next) {
+          setAmountError(null);
+          setFormError(null);
+        }
+      }}
+    >
       <Tooltip>
         <TooltipTrigger asChild>
           <DialogTrigger asChild>
@@ -130,6 +157,11 @@ export function BountyButton({ threadId, iconOnly = false, canClaim = false }: {
           </DialogDescription>
         </DialogHeader>
         <div className="space-y-2 py-2">
+          {formError && (
+            <p id="bounty-form-error" role="alert" className="text-xs text-destructive">
+              {formError}
+            </p>
+          )}
           <Label htmlFor="bounty-amount" className="text-xs">
             Amount (1-1000)
           </Label>
@@ -139,12 +171,22 @@ export function BountyButton({ threadId, iconOnly = false, canClaim = false }: {
             min={1}
             max={1000}
             value={amount}
-            onChange={(event) => setAmount(event.target.value)}
+            onChange={(event) => {
+              setAmount(event.target.value);
+              if (amountError) setAmountError(null);
+            }}
             onKeyDown={(event) => {
               if (event.key === 'Enter') void addBounty();
             }}
             className="h-9"
+            aria-invalid={!!amountError}
+            aria-describedby={amountError ? 'bounty-amount-error' : undefined}
           />
+          {amountError && (
+            <p id="bounty-amount-error" role="alert" className="text-xs text-destructive">
+              {amountError}
+            </p>
+          )}
         </div>
         <DialogFooter>
           {canClaim && total !== null && total > 0 && (

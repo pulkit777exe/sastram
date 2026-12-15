@@ -143,25 +143,30 @@ export function ReportActionDialog({
 
     setSubmitting(true);
     setNoteError(null);
-    const result = await resolveReport({
-      reportId,
-      action: selectedAction,
-      note: note.trim(),
-      notifyReporter,
-      duration: selectedAction === 'SUSPEND_USER' ? duration : undefined,
-      reporterOutcomeCategory,
-    });
-    setSubmitting(false);
+    try {
+      const result = await resolveReport({
+        reportId,
+        action: selectedAction,
+        note: note.trim(),
+        notifyReporter,
+        duration: selectedAction === 'SUSPEND_USER' ? duration : undefined,
+        reporterOutcomeCategory,
+      });
 
-    if (result?.error) {
-      setNoteError(result.error);
-      return;
+      if (result?.error) {
+        setNoteError(result.error);
+        return;
+      }
+
+      toasts.success(result?.data?.message ?? 'Report resolved');
+      onResolved?.();
+      onOpenChange(false);
+      router.refresh();
+    } catch {
+      setNoteError('Failed to submit. Please try again.');
+    } finally {
+      setSubmitting(false);
     }
-
-    toasts.success(result?.data?.message ?? 'Report resolved');
-    onResolved?.();
-    onOpenChange(false);
-    router.refresh();
   }
 
   return (

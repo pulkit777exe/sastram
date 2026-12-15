@@ -24,6 +24,9 @@ export function InlinePoll({ threadId, canManagePoll: _canManagePoll, onPollCrea
   const [options, setOptions] = useState(['', '']);
   const [expiresAt, setExpiresAt] = useState('');
   const [isSaving, setIsSaving] = useState(false);
+  const [questionError, setQuestionError] = useState<string | null>(null);
+  const [optionsError, setOptionsError] = useState<string | null>(null);
+  const [formError, setFormError] = useState<string | null>(null);
 
   const handleAddOption = () => {
     setOptions([...options, '']);
@@ -40,24 +43,28 @@ export function InlinePoll({ threadId, canManagePoll: _canManagePoll, onPollCrea
     const newOptions = [...options];
     newOptions[index] = value;
     setOptions(newOptions);
+    if (optionsError) setOptionsError(null);
   };
 
   const createPoll = async () => {
+    setFormError(null);
     if (!question.trim()) {
-      toasts.error('Please add a question to your poll');
+      setQuestionError('Please add a question to your poll.');
       return;
     }
+    setQuestionError(null);
 
     const validOptions = options.filter((option) => option.trim().length > 0);
     if (validOptions.length < MIN_OPTIONS) {
-      toasts.error(`Please add at least ${MIN_OPTIONS} options to your poll`);
+      setOptionsError(`Please add at least ${MIN_OPTIONS} options to your poll.`);
       return;
     }
 
     if (validOptions.length > MAX_OPTIONS) {
-      toasts.error(`You can add up to ${MAX_OPTIONS} options only`);
+      setOptionsError(`You can add up to ${MAX_OPTIONS} options only.`);
       return;
     }
+    setOptionsError(null);
 
     setIsSaving(true);
 
@@ -69,8 +76,15 @@ export function InlinePoll({ threadId, canManagePoll: _canManagePoll, onPollCrea
         expiresAt: expiresAt ? new Date(expiresAt) : undefined,
       });
       
-      if (result.error) {
-        toasts.error(result.error || 'Failed to create poll');
+      if (result.error || !result.data) {
+        const fieldErrors = (result as { fieldErrors?: Record<string, string[]> }).fieldErrors;
+        const qMsg = fieldErrors?.question?.[0];
+        const oMsg = fieldErrors?.options?.[0];
+        if (qMsg) setQuestionError(qMsg);
+        if (oMsg) setOptionsError(oMsg);
+        const msg = qMsg || oMsg || fieldErrors?._root?.[0] || result.error || 'Failed to create poll';
+        if (!qMsg && !oMsg) setFormError(msg);
+        toasts.error(msg);
       } else if (result.data) {
         const pollData = result.data;
         onPollCreated?.({
@@ -81,6 +95,7 @@ export function InlinePoll({ threadId, canManagePoll: _canManagePoll, onPollCrea
         onToggle(false);
       }
     } catch {
+      setFormError('Failed to create poll. Please try again.');
       toasts.serverError();
     } finally {
       setIsSaving(false);
@@ -102,18 +117,38 @@ export function InlinePoll({ threadId, canManagePoll: _canManagePoll, onPollCrea
       </div>
       
       <div className="space-y-4">
+        {formError && (
+          <p id="inline-poll-form-error" role="alert" className="text-sm text-destructive">
+            {formError}
+          </p>
+        )}
         <div className="space-y-2">
           <Label htmlFor="inline-poll-question" className="text-sm font-medium">Question</Label>
-          <Input 
+          <Input
             id="inline-poll-question"
-            value={question} 
-            onChange={(e) => setQuestion(e.target.value)} 
+            value={question}
+            onChange={(e) => {
+              setQuestion(e.target.value);
+              if (questionError) setQuestionError(null);
+            }}
             placeholder="Enter your poll question"
+            aria-invalid={!!questionError}
+            aria-describedby={questionError ? 'inline-poll-question-error' : undefined}
           />
+          {questionError && (
+            <p id="inline-poll-question-error" role="alert" className="text-xs text-destructive">
+              {questionError}
+            </p>
+          )}
         </div>
         
         <div className="space-y-3">
           <Label className="text-sm font-medium">Options</Label>
+          {optionsError && (
+            <p id="inline-poll-options-error" role="alert" className="text-xs text-destructive">
+              {optionsError}
+            </p>
+          )}
           {options.map((option, index) => (
             <div key={index} className="flex items-center gap-2">
               <Input
@@ -121,6 +156,8 @@ export function InlinePoll({ threadId, canManagePoll: _canManagePoll, onPollCrea
                 onChange={(e) => handleOptionChange(index, e.target.value)}
                 placeholder={`Option ${index + 1}`}
                 aria-label={`Option ${index + 1}`}
+                aria-invalid={!!optionsError}
+                aria-describedby={optionsError ? 'inline-poll-options-error' : undefined}
               />
               {index >= MIN_OPTIONS && (
                 <Button

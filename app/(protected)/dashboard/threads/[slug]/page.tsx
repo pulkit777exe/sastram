@@ -250,12 +250,12 @@ export default async function ThreadPage({ params }: { params: Promise<{ slug: s
 
   return (
     <div className="flex h-full w-full overflow-hidden">
-      <main className="flex min-w-0 flex-1 flex-col">
+      <div className="flex min-w-0 flex-1 flex-col">
         <ForkLineageBreadcrumb threadId={thread.id} />
         <Suspense fallback={<ThreadContentSkeleton />}>
           <ThreadContent thread={thread} session={session} />
         </Suspense>
-      </main>
+      </div>
 
       <ThreadDetailsPanel>
         <Suspense fallback={<ThreadSidebarSkeleton />}>

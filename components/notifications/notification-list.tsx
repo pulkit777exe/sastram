@@ -47,6 +47,7 @@ export function NotificationList({ notifications: initial }: NotificationListPro
   const [notifications, setNotifications] = useState(initial);
   const [isPending, setIsPending] = useState(false);
   const [isLoadingMore, setIsLoadingMore] = useState(false);
+  const [listError, setListError] = useState<string | null>(null);
   const [hasMore, setHasMore] = useState(initial.length >= 20);
   const router = useRouter();
   const { decrementNotificationCount, setNotificationCount } = useNotification();
@@ -54,14 +55,19 @@ export function NotificationList({ notifications: initial }: NotificationListPro
 
   const handleClick = async (notification: NotificationItem) => {
     if (!notification.isRead) {
-      const result = await markNotificationRead({ notificationId: notification.id });
-      if (!result.error) {
-        setNotifications((prev) =>
-          prev.map((n) => (n.id === notification.id ? { ...n, isRead: true } : n))
-        );
-        decrementNotificationCount();
-      } else {
-        toasts.serverError();
+      setListError(null);
+      try {
+        const result = await markNotificationRead({ notificationId: notification.id });
+        if (!result.error) {
+          setNotifications((prev) =>
+            prev.map((n) => (n.id === notification.id ? { ...n, isRead: true } : n))
+          );
+          decrementNotificationCount();
+        } else {
+          setListError(result.error ?? 'Failed to mark notification as read. Please try again.');
+        }
+      } catch {
+        setListError('Failed to mark notification as read. Please try again.');
       }
     }
     if (notification.linkUrl) {
@@ -71,15 +77,21 @@ export function NotificationList({ notifications: initial }: NotificationListPro
 
   const handleMarkAllRead = async () => {
     setIsPending(true);
-    const result = await markAllNotificationsRead();
-    setIsPending(false);
-    if (!result.error) {
-      setNotifications((prev) => prev.map((n) => ({ ...n, isRead: true })));
-      setNotificationCount(0);
-      toasts.saved();
-      return;
+    setListError(null);
+    try {
+      const result = await markAllNotificationsRead();
+      if (!result.error) {
+        setNotifications((prev) => prev.map((n) => ({ ...n, isRead: true })));
+        setNotificationCount(0);
+        toasts.saved();
+        return;
+      }
+      setListError(result.error ?? 'Something went wrong on our end. Please try again in a moment.');
+    } catch {
+      setListError('Something went wrong on our end. Please try again in a moment.');
+    } finally {
+      setIsPending(false);
     }
-    toasts.serverError();
   };
 
   const loadMore = useCallback(async () => {
@@ -88,15 +100,23 @@ export function NotificationList({ notifications: initial }: NotificationListPro
     }
 
     setIsLoadingMore(true);
-    const result = await getNotifications({
-      unreadOnly: false,
-      limit: 20,
-      offset: notifications.length,
-    });
-    setIsLoadingMore(false);
+    setListError(null);
+    let result: Awaited<ReturnType<typeof getNotifications>>;
+    try {
+      result = await getNotifications({
+        unreadOnly: false,
+        limit: 20,
+        offset: notifications.length,
+      });
+    } catch {
+      setListError('Failed to load notifications. Try refreshing.');
+      return;
+    } finally {
+      setIsLoadingMore(false);
+    }
 
     if (result.error || !Array.isArray(result.data)) {
-      toasts.error('Failed to load notifications.', 'Try refreshing.');
+      setListError('Failed to load notifications. Try refreshing.');
       return;
     }
     const data = result.data;
@@ -205,10 +225,26 @@ export function NotificationList({ notifications: initial }: NotificationListPro
     );
   }
 
-  if (notifications.length === 0) return renderEmptyState();
+  if (notifications.length === 0) {
+    return listError ? (
+      <>
+        <p id="notification-list-error" role="alert" className="text-sm text-destructive">
+          {listError}
+        </p>
+        {renderEmptyState()}
+      </>
+    ) : (
+      renderEmptyState()
+    );
+  }
 
   return (
     <div className="space-y-4">
+      {listError && (
+        <p id="notification-list-error" role="alert" className="text-sm text-destructive">
+          {listError}
+        </p>
+      )}
       {renderUnreadHeader()}
 
       <div className="space-y-6">

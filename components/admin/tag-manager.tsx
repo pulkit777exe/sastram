@@ -57,6 +57,9 @@ export function TagManager({ tags: initialTags, total, totalPages, currentPage, 
   const [showMerge, setShowMerge] = useState(false);
   const [mergeSource, setMergeSource] = useState('');
   const [mergeTarget, setMergeTarget] = useState('');
+  const [generalError, setGeneralError] = useState<string | null>(null);
+  const [createNameError, setCreateNameError] = useState<string | null>(null);
+  const [editNameError, setEditNameError] = useState<string | null>(null);
 
   const handleSearch = useCallback(
     (e: React.FormEvent) => {
@@ -69,10 +72,17 @@ export function TagManager({ tags: initialTags, total, totalPages, currentPage, 
   );
 
   const handleCreate = useCallback(async () => {
-    if (!newName.trim()) return;
+    if (!newName.trim()) {
+      setCreateNameError('Enter a tag name.');
+      return;
+    }
+    setGeneralError(null);
+    setCreateNameError(null);
+    const attemptedName = newName.trim();
+    const attemptedColor = newColor;
     const tempId = `temp-${Date.now()}`;
-    const slug = newName.trim().toLowerCase().replace(/\s+/g, '-');
-    const optimisticTag: Tag = { id: tempId, name: newName.trim(), slug, color: newColor, threadCount: 0 };
+    const slug = attemptedName.toLowerCase().replace(/\s+/g, '-');
+    const optimisticTag: Tag = { id: tempId, name: attemptedName, slug, color: attemptedColor, threadCount: 0 };
 
     setTags((prev) => [optimisticTag, ...prev]);
     setNewName('');
@@ -80,53 +90,104 @@ export function TagManager({ tags: initialTags, total, totalPages, currentPage, 
     setShowCreate(false);
     toasts.success('Tag created');
 
-    const res = await createTagAction({ name: newName.trim(), color: newColor });
-    if (res.ok && res.data) {
-      const created = res.data;
-      setTags((prev) => {
-        if (!created) return prev;
-        return prev.map((t) => {
-          if (t.id !== tempId) return t;
-          return { id: created.id, name: newName.trim(), slug: created.slug ?? slug, color: newColor, threadCount: 0 };
+    try {
+      const res = await createTagAction({ name: attemptedName, color: attemptedColor });
+      if (res.ok && res.data) {
+        const created = res.data;
+        setTags((prev) => {
+          if (!created) return prev;
+          return prev.map((t) => {
+            if (t.id !== tempId) return t;
+            return { id: created.id, name: attemptedName, slug: created.slug ?? slug, color: attemptedColor, threadCount: 0 };
+          });
         });
-      });
-    } else {
+      } else {
+        setTags((prev) => prev.filter((t) => t.id !== tempId));
+        const nameMsg = res.fieldErrors?.name?.[0];
+        if (nameMsg) setCreateNameError(nameMsg);
+        else setGeneralError(res.fieldErrors?._root?.[0] || res.error || 'Failed to create tag');
+        setNewName(attemptedName);
+        setNewColor(attemptedColor);
+        setShowCreate(true);
+        toasts.error(nameMsg || res.error || 'Failed to create tag');
+      }
+    } catch {
       setTags((prev) => prev.filter((t) => t.id !== tempId));
-      toasts.error(res.error || 'Failed to create tag');
+      setGeneralError('Failed to create tag. Please try again.');
+      setNewName(attemptedName);
+      setNewColor(attemptedColor);
+      setShowCreate(true);
+      toasts.error('Failed to create tag');
     }
   }, [newName, newColor]);
 
   const handleUpdate = useCallback(async () => {
-    if (!editingId || !editName.trim()) return;
+    if (!editingId || !editName.trim()) {
+      if (editingId) setEditNameError('Enter a tag name.');
+      return;
+    }
+    setGeneralError(null);
+    setEditNameError(null);
+    const attemptedId = editingId;
+    const attemptedName = editName.trim();
+    const attemptedColor = editColor;
     const prev = tags;
-    setTags((p) => p.map((t) => t.id === editingId ? { ...t, name: editName.trim(), color: editColor } : t));
+    setTags((p) => p.map((t) => t.id === attemptedId ? { ...t, name: attemptedName, color: attemptedColor } : t));
     setEditingId(null);
     toasts.success('Tag updated');
 
-    const res = await updateTagAction({ id: editingId, name: editName.trim(), color: editColor });
-    if (!res.ok) {
+    try {
+      const res = await updateTagAction({ id: attemptedId, name: attemptedName, color: attemptedColor });
+      if (!res.ok) {
+        setTags(prev);
+        const nameMsg = res.fieldErrors?.name?.[0];
+        if (nameMsg) setEditNameError(nameMsg);
+        else setGeneralError(res.fieldErrors?._root?.[0] || res.error || 'Failed to update tag');
+        setEditName(attemptedName);
+        setEditColor(attemptedColor);
+        setEditingId(attemptedId);
+        toasts.error(nameMsg || res.error || 'Failed to update tag');
+      }
+    } catch {
       setTags(prev);
-      toasts.error(res.error || 'Failed to update tag');
+      setGeneralError('Failed to update tag. Please try again.');
+      setEditName(attemptedName);
+      setEditColor(attemptedColor);
+      setEditingId(attemptedId);
+      toasts.error('Failed to update tag');
     }
   }, [editingId, editName, editColor, tags]);
 
   const handleDelete = useCallback(async () => {
     if (!deletingId) return;
+    setGeneralError(null);
+    const attemptedId = deletingId;
     const prev = tags;
-    const name = tags.find((t) => t.id === deletingId)?.name ?? '';
-    setTags((p) => p.filter((t) => t.id !== deletingId));
+    const name = tags.find((t) => t.id === attemptedId)?.name ?? '';
+    setTags((p) => p.filter((t) => t.id !== attemptedId));
     setDeletingId(null);
     toasts.success(`Tag "${name}" deleted`);
 
-    const res = await deleteTagAction({ id: deletingId });
-    if (!res.ok) {
+    try {
+      const res = await deleteTagAction({ id: attemptedId });
+      if (!res.ok) {
+        setTags(prev);
+        const msg = res.fieldErrors?._root?.[0] || res.error || 'Failed to delete tag';
+        setGeneralError(msg);
+        toasts.error(msg);
+      }
+    } catch {
       setTags(prev);
-      toasts.error(res.error || 'Failed to delete tag');
+      setGeneralError('Failed to delete tag. Please try again.');
+      toasts.error('Failed to delete tag');
     }
   }, [deletingId, tags]);
 
   const handleMerge = useCallback(async () => {
     if (!mergeSource || !mergeTarget || mergeSource === mergeTarget) return;
+    setGeneralError(null);
+    const attemptedSource = mergeSource;
+    const attemptedTarget = mergeTarget;
     const prev = tags;
     const source = tags.find((t) => t.id === mergeSource);
     setTags((p) => {
@@ -141,10 +202,24 @@ export function TagManager({ tags: initialTags, total, totalPages, currentPage, 
     setMergeTarget('');
     toasts.success('Tags merged');
 
-    const res = await mergeTagsAction({ sourceId: mergeSource, targetId: mergeTarget });
-    if (!res.ok) {
+    try {
+      const res = await mergeTagsAction({ sourceId: attemptedSource, targetId: attemptedTarget });
+      if (!res.ok) {
+        setTags(prev);
+        const msg = res.fieldErrors?._root?.[0] || res.error || 'Failed to merge tags';
+        setGeneralError(msg);
+        setMergeSource(attemptedSource);
+        setMergeTarget(attemptedTarget);
+        setShowMerge(true);
+        toasts.error(msg);
+      }
+    } catch {
       setTags(prev);
-      toasts.error(res.error || 'Failed to merge tags');
+      setGeneralError('Failed to merge tags. Please try again.');
+      setMergeSource(attemptedSource);
+      setMergeTarget(attemptedTarget);
+      setShowMerge(true);
+      toasts.error('Failed to merge tags');
     }
   }, [mergeSource, mergeTarget, tags]);
 
@@ -152,6 +227,11 @@ export function TagManager({ tags: initialTags, total, totalPages, currentPage, 
 
   return (
     <div className="space-y-6">
+      {generalError && (
+        <p id="tag-manager-error" role="alert" className="rounded-control border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm text-destructive">
+          {generalError}
+        </p>
+      )}
       {/* Actions bar */}
       <div className="flex flex-wrap items-center gap-3">
         <form onSubmit={handleSearch} className="flex items-center gap-2 flex-1 min-w-50 max-w-sm">
@@ -170,12 +250,12 @@ export function TagManager({ tags: initialTags, total, totalPages, currentPage, 
           </Button>
         </form>
 
-        <Button type="button" onClick={() => setShowCreate(true)}>
+        <Button type="button" onClick={() => { setCreateNameError(null); setGeneralError(null); setShowCreate(true); }}>
           <Plus className="w-4 h-4 mr-1.5" />
           New Tag
         </Button>
 
-        <Button type="button" onClick={() => setShowMerge(true)} disabled={tags.length < 2}>
+        <Button type="button" onClick={() => { setGeneralError(null); setShowMerge(true); }} disabled={tags.length < 2}>
           <Merge className="w-4 h-4 mr-1.5" />
           Merge Tags
         </Button>
@@ -191,10 +271,20 @@ export function TagManager({ tags: initialTags, total, totalPages, currentPage, 
                 <Input
                   id="new-tag-name"
                   value={newName}
-                  onChange={(e) => setNewName(e.target.value)}
+                  onChange={(e) => {
+                    setNewName(e.target.value);
+                    if (createNameError) setCreateNameError(null);
+                  }}
                   placeholder="e.g. artificial-intelligence"
                   className="h-9 text-sm w-56"
+                  aria-invalid={!!createNameError}
+                  aria-describedby={createNameError ? 'new-tag-name-error' : undefined}
                 />
+                {createNameError && (
+                  <p id="new-tag-name-error" role="alert" className="text-xs text-destructive">
+                    {createNameError}
+                  </p>
+                )}
               </div>
               <div className="space-y-1">
                 <Label htmlFor="new-tag-color" className="text-xs">Color</Label>
@@ -330,11 +420,21 @@ export function TagManager({ tags: initialTags, total, totalPages, currentPage, 
                             <Input
                               aria-label={`Name for tag ${tag.name}`}
                               value={editName}
-                              onChange={(e) => setEditName(e.target.value)}
+                              onChange={(e) => {
+                                setEditName(e.target.value);
+                                if (editNameError) setEditNameError(null);
+                              }}
                               className="h-8 text-sm w-44"
+                              aria-invalid={!!editNameError}
+                              aria-describedby={editNameError ? 'edit-tag-name-error' : undefined}
                               // eslint-disable-next-line jsx-a11y/no-autofocus -- inline row edit replaces the Edit button that had focus; without this, keyboard focus is lost to <body> on edit activation.
                               autoFocus
                             />
+                            {editNameError && (
+                              <p id="edit-tag-name-error" role="alert" className="text-xs text-destructive">
+                                {editNameError}
+                              </p>
+                            )}
                           </td>
                           <td className="px-4 py-2 text-muted-foreground font-mono text-xs">
                             {tag.slug}
@@ -385,6 +485,8 @@ export function TagManager({ tags: initialTags, total, totalPages, currentPage, 
                               <Button type="button" variant="ghost" size="icon-sm"
                                 aria-label={`Edit tag ${tag.name}`}
                                 onClick={() => {
+                                  setEditNameError(null);
+                                  setGeneralError(null);
                                   setEditingId(tag.id);
                                   setEditName(tag.name);
                                   setEditColor(tag.color);

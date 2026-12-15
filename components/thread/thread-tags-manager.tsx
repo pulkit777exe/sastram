@@ -42,6 +42,7 @@ export function ThreadTagsManager({
   const [query, setQuery] = useState('');
   const [busyId, setBusyId] = useState<string | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const popularAttemptedRef = useRef(false);
 
   // Close picker on outside click / Escape
   useEffect(() => {
@@ -60,29 +61,44 @@ export function ThreadTagsManager({
     };
   }, [pickerOpen]);
 
-  // Load popular tags lazily on first open
+  // Load popular tags lazily on first open (attempt-once guard prevents a
+  // retry loop when the load fails and leaves the list empty).
   useEffect(() => {
-    if (!pickerOpen || popular.length > 0 || loadingPopular) return;
+    if (!pickerOpen || popularAttemptedRef.current) return;
+    popularAttemptedRef.current = true;
     setLoadingPopular(true);
-    void getPopularTagsAction({ limit: 50 }).then((result) => {
-      const list = Array.isArray(result.data)
-        ? (result.data as PopularTag[]).map((t) => ({ id: t.id, name: t.name, slug: t.slug }))
-        : [];
-      setPopular(list);
-      setLoadingPopular(false);
-    });
-  }, [pickerOpen, popular.length, loadingPopular]);
+    void (async () => {
+      try {
+        const result = await getPopularTagsAction({ limit: 50 });
+        const list = Array.isArray(result.data)
+          ? (result.data as PopularTag[]).map((t) => ({ id: t.id, name: t.name, slug: t.slug }))
+          : [];
+        setPopular(list);
+      } catch {
+        setPopular([]);
+      } finally {
+        setLoadingPopular(false);
+      }
+    })();
+  }, [pickerOpen]);
 
   async function attach(tag: PopularTag) {
     if (busyId || tags.some((t) => t.tag.id === tag.id)) return;
     setBusyId(tag.id);
     setTags((prev) => [...prev, { tag: { id: tag.id, name: tag.name, slug: tag.slug } }]);
-    const res = await addTagToThreadAction({ threadId, tagId: tag.id });
-    setBusyId(null);
-    if (res?.error) {
+    try {
+      const res = await addTagToThreadAction({ threadId, tagId: tag.id });
+      if (res?.error) {
+        setTags((prev) => prev.filter((t) => t.tag.id !== tag.id));
+        toasts.error(res.error);
+        return;
+      }
+    } catch {
       setTags((prev) => prev.filter((t) => t.tag.id !== tag.id));
-      toasts.error(res.error);
+      toasts.error('Failed to add tag');
       return;
+    } finally {
+      setBusyId(null);
     }
     toasts.success(`Tagged #${tag.name}`);
   }
@@ -92,12 +108,19 @@ export function ThreadTagsManager({
     const snapshot = tags;
     setBusyId(tagId);
     setTags((prev) => prev.filter((t) => t.tag.id !== tagId));
-    const res = await removeTagFromThreadAction({ threadId, tagId });
-    setBusyId(null);
-    if (res?.error) {
+    try {
+      const res = await removeTagFromThreadAction({ threadId, tagId });
+      if (res?.error) {
+        setTags(snapshot);
+        toasts.error(res.error);
+        return;
+      }
+    } catch {
       setTags(snapshot);
-      toasts.error(res.error);
+      toasts.error('Failed to remove tag');
       return;
+    } finally {
+      setBusyId(null);
     }
     toasts.success(`Removed #${tagName}`);
   }

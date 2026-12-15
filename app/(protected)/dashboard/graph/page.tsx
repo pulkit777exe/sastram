@@ -58,7 +58,7 @@ export default async function GraphPage() {
   }
 
   return (
-    <main className="p-6 max-w-5xl mx-auto">
+    <div className="p-6 max-w-5xl mx-auto">
       <div className="flex items-start justify-between gap-4 mb-6">
         <div>
           <h1 className="font-serif-heading text-xl">Relation Graph</h1>
@@ -73,10 +73,10 @@ export default async function GraphPage() {
           <CollectionSaveButton metadata={{ type: 'graph', nodes, links, savedAt: new Date().toISOString() }} label="Save" />
         </div>
       </div>
-      <div className="min-h-[360px] rounded-card" aria-label="Thread relation graph visualization">
+      <div className="min-h-[360px] rounded-card">
         <ForceGraphCanvas nodes={nodes} links={links} />
       </div>
       <p className="text-xs text-ink-3 mt-6 text-center">Showing top {links.length} relations · updated nightly · <Link href="/dashboard/threads" className="underline hover:text-ink">Browse threads</Link></p>
-    </main>
+    </div>
   );
 }

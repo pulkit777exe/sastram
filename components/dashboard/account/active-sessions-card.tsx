@@ -191,7 +191,7 @@ export function ActiveSessionsCard({ currentToken: _currentToken }: { currentTok
                     )}
                     <p className="text-xs text-muted-foreground">
                       {session.ipAddress ? `IP ${session.ipAddress} · ` : ''}
-                      Signed in {new Date(session.createdAt).toLocaleDateString()}
+                      Signed in {new Date(session.createdAt).toLocaleDateString('en-US')}
                     </p>
                   </div>
                 </div>

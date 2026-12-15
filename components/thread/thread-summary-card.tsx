@@ -28,6 +28,7 @@ export function ThreadSummaryCard({ threadId, initialSummary, messageCount, clas
   const [summary, setSummary] = useState<string | null>(initialSummary ?? null);
   const [isPending, setIsPending] = useState(false);
   const [timedOut, setTimedOut] = useState(false);
+  const [generateError, setGenerateError] = useState<string | null>(null);
 
   const mountedRef = useRef(true);
   const isPendingRef = useRef(false);
@@ -76,6 +77,7 @@ export function ThreadSummaryCard({ threadId, initialSummary, messageCount, clas
         setSummary(next);
         setIsPending(false);
         setTimedOut(false);
+        setGenerateError(null);
         stopPolling();
       }
     } catch {
@@ -89,6 +91,7 @@ export function ThreadSummaryCard({ threadId, initialSummary, messageCount, clas
       isPendingRef.current = true;
       setIsPending(true);
       setTimedOut(false);
+      setGenerateError(null);
 
       try {
         const response = await fetch('/api/ai/thread-summary', {
@@ -125,7 +128,7 @@ export function ThreadSummaryCard({ threadId, initialSummary, messageCount, clas
         if (!mountedRef.current) return;
         const message =
           error instanceof Error ? error.message : 'Failed to generate summary. Please try again.';
-        toasts.error(message);
+        setGenerateError(message);
         isPendingRef.current = false;
         setIsPending(false);
       }
@@ -245,6 +248,11 @@ export function ThreadSummaryCard({ threadId, initialSummary, messageCount, clas
             </div>
           )}
         </SkeletonSwap>
+        {generateError && !isPending && (
+          <p id={`summary-generate-error-${threadId}`} role="alert" className="mt-2 text-xs text-destructive">
+            {generateError}
+          </p>
+        )}
       </div>
     </DetailCard>
   );

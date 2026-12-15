@@ -30,6 +30,9 @@ export function CollectionsClient({ initial }: { initial: Collection[] }) {
   const [query, setQuery] = React.useState('');
   const [newTitle, setNewTitle] = React.useState('');
   const [creating, setCreating] = React.useState(false);
+  const [createError, setCreateError] = React.useState<string | null>(null);
+  const [deleteError, setDeleteError] = React.useState<string | null>(null);
+  const [deletingId, setDeletingId] = React.useState<string | null>(null);
   const [view, setView] = React.useState<'grid' | 'list'>('grid');
 
   const filtered = React.useMemo(() => {
@@ -41,9 +44,10 @@ export function CollectionsClient({ initial }: { initial: Collection[] }) {
   const handleCreate = async () => {
     const title = newTitle.trim();
     if (title.length < 3) {
-      toasts.error('Title must be at least 3 characters');
+      setCreateError('Title must be at least 3 characters.');
       return;
     }
+    setCreateError(null);
     setCreating(true);
     try {
       const res = await fetch('/api/collections', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ title }) });
@@ -55,7 +59,9 @@ export function CollectionsClient({ initial }: { initial: Collection[] }) {
       // Local state is the source of truth — no router.refresh() needed.
       setCollections((prev) => [created ?? { id: json.data?.id ?? Date.now().toString(), title, _count: { items: 0 }, updatedAt: new Date().toISOString() } as Collection, ...prev]);
     } catch (e) {
-      toasts.error(e instanceof Error ? e.message : 'Failed to create');
+      const msg = e instanceof Error ? e.message : 'Failed to create collection. Please try again.';
+      setCreateError(msg);
+      toasts.error(msg);
     } finally {
       setCreating(false);
     }
@@ -63,14 +69,21 @@ export function CollectionsClient({ initial }: { initial: Collection[] }) {
 
   const handleDelete = async (id: string, title: string) => {
     if (!confirm(`Delete "${title}"? This cannot be undone.`)) return;
+    setDeleteError(null);
+    setDeletingId(id);
     try {
       const res = await fetch(`/api/collections/${id}`, { method: 'DELETE' });
-      if (!res.ok) throw new Error('Delete failed');
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(json?.fieldErrors?._root?.[0] || json?.error?.message || json?.error || 'Failed to delete collection');
       toasts.success('Collection deleted');
       invalidateCollectionsCache();
       setCollections((prev) => prev.filter((c) => c.id !== id));
-    } catch {
-      toasts.error('Failed to delete');
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : 'Failed to delete collection';
+      setDeleteError(msg);
+      toasts.error(msg);
+    } finally {
+      setDeletingId(null);
     }
   };
 
@@ -81,7 +94,19 @@ export function CollectionsClient({ initial }: { initial: Collection[] }) {
           <div className="flex gap-2 flex-1">
             <div className="relative flex-1">
               <FolderOpen size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-ink-3" />
-              <Input placeholder="New collection — e.g. Q4 Research" value={newTitle} onChange={(e) => setNewTitle(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && handleCreate()} className="pl-9 h-9 text-sm bg-canvas border-line focus-visible:ring-brand/20" />
+              <Input
+                id="new-collection-title"
+                placeholder="New collection — e.g. Q4 Research"
+                value={newTitle}
+                onChange={(e) => {
+                  setNewTitle(e.target.value);
+                  if (createError) setCreateError(null);
+                }}
+                onKeyDown={(e) => e.key === 'Enter' && handleCreate()}
+                className="pl-9 h-9 text-sm bg-canvas border-line focus-visible:ring-brand/20"
+                aria-invalid={!!createError}
+                aria-describedby={createError ? 'new-collection-error' : undefined}
+              />
             </div>
             <Button size="sm" className="h-9 px-4 gap-1.5 shadow-sm" onClick={handleCreate} disabled={creating}>
               {creating ? <Loader2 size={14} className="animate-spin" /> : <Plus size={14} />} Create
@@ -99,6 +124,16 @@ export function CollectionsClient({ initial }: { initial: Collection[] }) {
             </div>
           </div>
         </div>
+        {createError && (
+          <p id="new-collection-error" role="alert" className="text-xs text-destructive mt-2">
+            {createError}
+          </p>
+        )}
+        {deleteError && (
+          <p id="delete-collection-error" role="alert" className="text-xs text-destructive mt-2">
+            {deleteError}
+          </p>
+        )}
       </div>
 
       {filtered.length === 0 ? (
@@ -145,13 +180,13 @@ export function CollectionsClient({ initial }: { initial: Collection[] }) {
                   </span>
                 </div>
                 <h2 className="font-semibold text-sm text-ink line-clamp-2 leading-snug group-hover:text-brand transition-colors">{c.title}</h2>
-                <p className="text-xs text-ink-3 mt-1.5">Updated {new Date(c.updatedAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })} · {c._count.items} items</p>
+                <p className="text-xs text-ink-3 mt-1.5">Updated {new Date(c.updatedAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })} · {c._count.items} items</p>
               </Link>
               <div className="flex items-center justify-between px-4 py-3 border-t border-line bg-canvas/50">
                 <span className="text-xs font-medium text-ink-2">{c._count.items === 0 ? 'Empty' : c._count.items === 1 ? '1 item' : `${c._count.items} items`}</span>
                 <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity">
                   <Button variant="ghost" size="sm" className="h-7 w-7 p-0" asChild><a href={`/api/collections/${c.id}/export`} aria-label={`Export ${c.title}`}><Download size={14}/></a></Button>
-                  <Button variant="ghost" size="sm" className="h-7 w-7 p-0 hover:text-destructive" aria-label={`Delete ${c.title}`} onClick={() => handleDelete(c.id, c.title)}><Trash2 size={14}/></Button>
+                  <Button variant="ghost" size="sm" className="h-7 w-7 p-0 hover:text-destructive" aria-label={`Delete ${c.title}`} disabled={deletingId === c.id} onClick={() => handleDelete(c.id, c.title)}><Trash2 size={14}/></Button>
                 </div>
               </div>
             </div>
@@ -166,7 +201,7 @@ export function CollectionsClient({ initial }: { initial: Collection[] }) {
               </div>
               <div className="flex-1 min-w-0">
                 <h2 className="font-medium text-sm text-ink truncate group-hover:text-brand">{c.title}</h2>
-                <p className="text-xs text-ink-3">{c._count.items} items · {new Date(c.updatedAt).toLocaleDateString()}</p>
+                <p className="text-xs text-ink-3">{c._count.items} items · {new Date(c.updatedAt).toLocaleDateString('en-US')}</p>
               </div>
               <span className="text-xs text-ink-3 hidden sm:inline-flex items-center gap-1">{c._count.items} items <MoreHorizontal size={14}/></span>
             </Link>
