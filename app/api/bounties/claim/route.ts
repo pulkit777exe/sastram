@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { requireSessionOrThrow } from '@/modules/auth';
 import { ok, fail, withErrorHandling, HTTP_STATUS } from '@/lib/utils/api-response';
-import { requireReadOrThrow } from '@/lib/thread-access';
+import { requireWriteOrThrow } from '@/lib/thread-access';
 import { claimBounties } from '@/modules/bounties/repository';
 import { rateLimit } from '@/lib/services/rate-limit';
 
@@ -30,7 +30,10 @@ export const POST = withErrorHandling(async (request: NextRequest) => {
   }
   const { threadId } = parsed.data;
 
-  const thread = await requireReadOrThrow(threadId, session.user.id, session.user.role);
+  // Write gate: claiming settles bounties (a write). evaluateWrite falls
+  // through to evaluateRead for non-public threads, so the creator still
+  // passes but a banned creator is rejected before the creator check below.
+  const thread = await requireWriteOrThrow(threadId, session.user.id, session.user.role);
 
   // Bounties are points contributed by the community; only the thread creator
   // may settle them. Moderators deliberately do not get a payout override.

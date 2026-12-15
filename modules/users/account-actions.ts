@@ -8,6 +8,7 @@ import { getSession, requireSessionOrThrow } from '@/modules/auth';
 import { createServerAction } from '@/lib/utils/server-action';
 import { logger } from '@/lib/infrastructure/logger';
 import { actionSuccess, actionFailure } from '@/lib/utils/server-action';
+import { getUpstashRedis, withRedisTimeout } from '@/lib/infrastructure/redis-upstash';
 
 
 const changePasswordSchema = z.object({
@@ -95,6 +96,52 @@ const revokeSessionSchema = z.object({
   sessionId: z.string().cuid(),
 });
 
+/**
+ * Best-effort secondary-storage cleanup after the DB row is gone. With
+ * secondary storage enabled BA checks the `ba:<token>` cache first, so a
+ * DB-only delete leaves a stolen session authenticating until TTL.
+ * BA also keeps `ba:active-sessions-<userId>` ([{token, expiresAt}]);
+ * filter the revoked token out, mirroring BA's own `deleteSession`.
+ * Never throws: the DB delete already succeeded.
+ */
+async function deleteCachedSession(userId: string, token: string): Promise<void> {
+  try {
+    const redis = getUpstashRedis();
+    if (!redis) return;
+    await withRedisTimeout(redis.del(`ba:${token}`), 4000);
+    try {
+      const listKey = `ba:active-sessions-${userId}`;
+      const raw: unknown = await withRedisTimeout(redis.get(listKey), 4000);
+      // Upstash auto-deserializes JSON, so the list may already be parsed.
+      const parsed: unknown = typeof raw === 'string' ? JSON.parse(raw) : raw;
+      if (!Array.isArray(parsed)) return;
+      const now = Date.now();
+      const filtered = parsed
+        .filter(
+          (s): s is { token: string; expiresAt: number } =>
+            typeof s === 'object' &&
+            s !== null &&
+            typeof (s as { token?: unknown }).token === 'string' &&
+            (s as { token: string }).token !== token &&
+            typeof (s as { expiresAt?: unknown }).expiresAt === 'number' &&
+            (s as { expiresAt: number }).expiresAt > now
+        )
+        .sort((a, b) => a.expiresAt - b.expiresAt);
+      const furthest = filtered[filtered.length - 1]?.expiresAt;
+      if (filtered.length > 0 && furthest) {
+        const ttl = Math.max(1, Math.ceil((furthest - now) / 1000));
+        await withRedisTimeout(redis.set(listKey, JSON.stringify(filtered), { ex: ttl }), 4000);
+      } else {
+        await withRedisTimeout(redis.del(listKey), 4000);
+      }
+    } catch (listError) {
+      logger.warn('[revokeSessionAction] failed to update active-sessions cache', listError);
+    }
+  } catch (error) {
+    logger.warn('[revokeSessionAction] failed to delete cached session', error);
+  }
+}
+
 export const revokeSessionAction = createServerAction(
   { schema: revokeSessionSchema, actionName: 'revokeSessionAction' },
   async ({ sessionId }) => {
@@ -102,12 +149,13 @@ export const revokeSessionAction = createServerAction(
     try {
       const target = await prisma.session.findUnique({
         where: { id: sessionId },
-        select: { userId: true },
+        select: { userId: true, token: true },
       });
       if (!target || target.userId !== session.user.id) {
         return actionFailure('NOT_FOUND', 'Session not found');
       }
       await prisma.session.delete({ where: { id: sessionId } });
+      await deleteCachedSession(target.userId, target.token);
       return actionSuccess({ ok: true });
     } catch (error) {
       logger.error('[revokeSessionAction]', error);

@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { requireSession } from '@/modules/auth';
 import { logger } from '@/lib/infrastructure/logger';
 import { createServerAction } from '@/lib/utils/server-action';
-import { requireReadOrThrow } from '@/lib/thread-access';
+import { requireWriteOrThrow } from '@/lib/thread-access';
 import { infraReactionSideEffects } from '@/modules/reactions/effects';
 import { prismaReactionStore } from '@/modules/reactions/store';
 import type { ReactionDeps } from '@/modules/reactions/store';
@@ -32,7 +32,8 @@ async function requireMessageAccess(
     return null;
   }
 
-  await requireReadOrThrow(threadId, session.user.id, session.user.role);
+  // Toggle add/remove are writes — write gate (also rejects banned users).
+  await requireWriteOrThrow(threadId, session.user.id, session.user.role);
   return { session, threadId };
 }
 

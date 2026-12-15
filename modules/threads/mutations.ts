@@ -264,31 +264,33 @@ export async function createExternalForkDomain({
     description?.trim() || null,
   ].filter(Boolean) as string[];
 
-  const forked = await forkThread({
-    name,
-    description: descriptionParts.join('\n\n').slice(0, 8000),
-    slug,
-    createdBy: userId,
-    forkedFromId: resolvedParentId,
-    visibility: resolvedVisibility,
-    forkKind: 'EXTERNAL',
-    forkPremise: premise,
-    carryOverMode: 'NONE',
-    externalSourceUrl: sourceUrl,
-    externalExcerpt: safeExcerpt,
-    externalAttribution: safeAttribution,
+  // Atomic create: write.ts forkThread has no initialMessage/nested-message
+  // support and write.ts createThread has no fork/external fields, so the
+  // nested create mirroring forkThread's payload lives here. Thread +
+  // initial message + messageCount commit in one statement — no orphan
+  // thread on message failure and no swallowed counter-increment error.
+  const trimmedInitialMessage = initialMessage?.trim() ? initialMessage.trim().slice(0, 10000) : null;
+  const forked = await prisma.thread.create({
+    data: {
+      name,
+      description: descriptionParts.join('\n\n').slice(0, 8000),
+      slug,
+      createdBy: userId,
+      forkedFromId: resolvedParentId,
+      visibility: resolvedVisibility,
+      forkKind: 'EXTERNAL',
+      forkPremise: premise,
+      carryOverMode: 'NONE',
+      carryOverSnapshot: null,
+      externalSourceUrl: sourceUrl,
+      externalExcerpt: safeExcerpt,
+      externalAttribution: safeAttribution,
+      messageCount: trimmedInitialMessage ? 1 : 0,
+      ...(trimmedInitialMessage
+        ? { messages: { create: { content: trimmedInitialMessage, senderId: userId } } }
+        : {}),
+    },
   });
-
-  if (initialMessage?.trim()) {
-    await prisma.message.create({
-      data: {
-        threadId: forked.id,
-        senderId: userId,
-        content: initialMessage.trim().slice(0, 10000),
-      },
-    });
-    await prisma.thread.update({ where: { id: forked.id }, data: { messageCount: { increment: 1 } } }).catch(() => {});
-  }
 
   if (resolvedParentId) {
     await notifyParentOpOnFork(resolvedParentId, { id: forked.id, slug: forked.slug, name: forked.name }, userId);
@@ -342,9 +344,17 @@ export async function proposeSupersedeDomain(args: {
   });
   if (!fork || !fork.forkedFromId) throw new AppError('Fork not found', 'NOT_FOUND', 404);
   if (fork.createdBy !== args.userId) throw new AppError('Only the fork author can propose supersede', 'FORBIDDEN', 403);
+  // State machine: propose only from NONE (first proposal) or DECLINED
+  // (re-proposal after the parent OP declined). PROPOSED/ACCEPTED reject.
+  if (fork.supersedeStatus !== 'NONE' && fork.supersedeStatus !== 'DECLINED') {
+    throw new AppError('Supersede can only be proposed when no proposal is pending or accepted', 'CONFLICT', 409);
+  }
   const reason = boundText(args.reason, MAX_SUPERSEDE_REASON_CHARS);
-  await prisma.thread.update({
-    where: { id: fork.id },
+  // Atomic transition: the conditional updateMany only lands if the status
+  // is still an allowed source state at write time (race with a concurrent
+  // propose/decide yields count 0 -> CONFLICT instead of a lost update).
+  const proposed = await prisma.thread.updateMany({
+    where: { id: fork.id, deletedAt: null, supersedeStatus: { in: ['NONE', 'DECLINED'] } },
     data: {
       supersedeStatus: 'PROPOSED',
       supersedeReason: reason,
@@ -354,6 +364,9 @@ export async function proposeSupersedeDomain(args: {
       supersedeDecidedAt: null,
     },
   });
+  if (proposed.count === 0) {
+    throw new AppError('Supersede can only be proposed when no proposal is pending or accepted', 'CONFLICT', 409);
+  }
   const parent = await prisma.thread.findUnique({ where: { id: fork.forkedFromId }, select: { createdBy: true } });
   if (parent?.createdBy && parent.createdBy !== args.userId) {
     await dispatch({
@@ -386,12 +399,17 @@ export async function decideSupersedeDomain(args: {
   if (!isParentOp && !isModerator) {
     throw new AppError('Only the parent thread owner or a moderator can decide supersede', 'FORBIDDEN', 403);
   }
-  if (fork.supersedeStatus === 'NONE') {
-    throw new AppError('No supersede proposal to decide', 'BAD_REQUEST', 400);
+  // State machine: decide only from PROPOSED. NONE (never proposed) and
+  // ACCEPTED/DECLINED (already decided) reject.
+  if (fork.supersedeStatus !== 'PROPOSED') {
+    throw new AppError('No supersede proposal to decide', 'CONFLICT', 409);
   }
   const reason = boundText(args.reason, MAX_SUPERSEDE_REASON_CHARS);
-  await prisma.thread.update({
-    where: { id: fork.id },
+  // Atomic transition (mirrors appeal-resolve in modules/reports/actions.ts):
+  // conditional updateMany + count check, so a concurrent decide cannot be
+  // overwritten by a second one.
+  const decided = await prisma.thread.updateMany({
+    where: { id: fork.id, deletedAt: null, supersedeStatus: 'PROPOSED' },
     data: {
       supersedeStatus: args.decision,
       supersedeDecidedBy: args.userId,
@@ -399,5 +417,8 @@ export async function decideSupersedeDomain(args: {
       ...(reason ? { supersedeReason: reason } : {}),
     },
   });
+  if (decided.count === 0) {
+    throw new AppError('No supersede proposal to decide', 'CONFLICT', 409);
+  }
   return { ok: true };
 }

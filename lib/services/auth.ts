@@ -8,7 +8,7 @@ import { oAuthProxy } from 'better-auth/plugins';
 import { dash, sentinel } from '@better-auth/infra';
 import { prisma } from '@/lib/infrastructure/prisma';
 import { getEnv } from '@/lib/config/env';
-import { getUpstashRedis } from '@/lib/infrastructure/redis-upstash';
+import { getUpstashRedis, withRedisTimeout } from '@/lib/infrastructure/redis-upstash';
 import { logger } from '@/lib/infrastructure/logger';
 
 const env = getEnv();
@@ -31,25 +31,64 @@ function toStoredString(value: unknown): string | null {
  * Shared (cross-instance) secondary storage over the existing Upstash REST
  * client, so Better Auth rate limiting is not per-serverless-instance.
  * Keys are prefixed to avoid colliding with app-owned Redis keys.
+ *
+ * Every method is fail-soft: a Redis outage must not 500 auth. `get`
+ * returning null makes BA fall back to the DB row
+ * (`storeSessionInDatabase: true`; verified in 1.7.18 internal-adapter
+ * `findSession` — a cache miss proceeds to the DB, only a throw propagates).
+ * Exported for direct unit tests of the degradation paths.
  */
-function createUpstashSecondaryStorage(redis: Redis): SecondaryStorage {
+export function createUpstashSecondaryStorage(redis: Redis): SecondaryStorage {
   const prefix = (key: string) => `ba:${key}`;
+  const timeoutMs = 4000;
   return {
-    get: async (key) => toStoredString(await redis.get(prefix(key))),
-    getAndDelete: async (key) => toStoredString(await redis.getdel(prefix(key))),
+    get: async (key) => {
+      try {
+        return toStoredString(await withRedisTimeout(redis.get(prefix(key)), timeoutMs));
+      } catch (error) {
+        logger.warn('[ba-secondary-storage] get failed; BA falls back to DB', error);
+        return null;
+      }
+    },
+    getAndDelete: async (key) => {
+      try {
+        return toStoredString(await withRedisTimeout(redis.getdel(prefix(key)), timeoutMs));
+      } catch (error) {
+        logger.warn('[ba-secondary-storage] getAndDelete failed; treating as miss', error);
+        return null;
+      }
+    },
     increment: async (key, ttl) => {
-      const [count] = await redis.pipeline().incr(prefix(key)).expire(prefix(key), ttl, 'NX').exec();
-      return typeof count === 'number' ? count : Number(count ?? 0);
+      try {
+        const [count] = await withRedisTimeout(
+          redis.pipeline().incr(prefix(key)).expire(prefix(key), ttl, 'NX').exec(),
+          timeoutMs
+        );
+        return typeof count === 'number' ? count : Number(count ?? 0);
+      } catch (error) {
+        // Fail-open: auth availability over strictness; the proxy limiter
+        // still applies outside /api/auth/*.
+        logger.warn('[ba-secondary-storage] increment failed; failing open', error);
+        return 0;
+      }
     },
     set: async (key, value, ttl) => {
-      if (ttl !== undefined && ttl > 0) {
-        await redis.set(prefix(key), value, { ex: ttl });
-      } else {
-        await redis.set(prefix(key), value);
+      try {
+        if (ttl !== undefined && ttl > 0) {
+          await withRedisTimeout(redis.set(prefix(key), value, { ex: ttl }), timeoutMs);
+        } else {
+          await withRedisTimeout(redis.set(prefix(key), value), timeoutMs);
+        }
+      } catch (error) {
+        logger.warn('[ba-secondary-storage] set failed', error);
       }
     },
     delete: async (key) => {
-      await redis.del(prefix(key));
+      try {
+        await withRedisTimeout(redis.del(prefix(key)), timeoutMs);
+      } catch (error) {
+        logger.warn('[ba-secondary-storage] delete failed', error);
+      }
     },
   };
 }

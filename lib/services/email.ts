@@ -1,5 +1,3 @@
-'use server';
-
 import { getEnv } from '@/lib/config/env';
 import { logger } from '@/lib/infrastructure/logger';
 import { enqueueJob } from '@/lib/services/queue';

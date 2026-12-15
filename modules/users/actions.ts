@@ -2,6 +2,7 @@
 
 import { z } from 'zod';
 import { logger } from '@/lib/infrastructure/logger';
+import { getUpstashRedis, withRedisTimeout } from '@/lib/infrastructure/redis-upstash';
 import { prisma } from '@/lib/infrastructure/prisma';
 import { requireSession } from '@/modules/auth';
 import { revalidatePath } from 'next/cache';
@@ -278,6 +279,28 @@ async function validateDeletionPassword(userId: string, password: string) {
   return null;
 }
 
+/** Best-effort `ba:<token>` + active-sessions cleanup; never fails deletion. */
+async function deleteCachedUserSessions(userId: string, tokens: string[]): Promise<void> {
+  try {
+    const redis = getUpstashRedis();
+    if (!redis) return;
+    for (const token of new Set(tokens)) {
+      try {
+        await withRedisTimeout(redis.del(`ba:${token}`), 4000);
+      } catch (error) {
+        logger.warn('[requestAccountDeletion] failed to delete cached session', error);
+      }
+    }
+    try {
+      await withRedisTimeout(redis.del(`ba:active-sessions-${userId}`), 4000);
+    } catch (error) {
+      logger.warn('[requestAccountDeletion] failed to delete active-sessions cache', error);
+    }
+  } catch (error) {
+    logger.warn('[requestAccountDeletion] cached-session cleanup unavailable', error);
+  }
+}
+
 function buildSoftDeleteTransaction(userId: string) {
   return [
     prisma.user.update({
@@ -325,19 +348,30 @@ export const requestAccountDeletion = withValidation(
     const passwordError = await validateDeletionPassword(userId, password);
     if (passwordError) return passwordError;
 
+    // Capture cache keys before the tx deletes the DB rows: with secondary
+    // storage enabled BA authenticates from `ba:<token>` ahead of the DB.
+    const sessionsToRevoke = await prisma.session.findMany({
+      where: { userId },
+      select: { token: true },
+    });
+
     await prisma.$transaction(buildSoftDeleteTransaction(userId));
+
+    await deleteCachedUserSessions(userId, sessionsToRevoke.map((s) => s.token));
 
     return actionSuccess(null);
   }
 );
 
 async function fetchUserExportData(userId: string, email: string | null) {
+  // Bounded collections: export payload stays finite (5000 rows each;
+  // activities already capped at 500). Shape unchanged for consumers.
   return Promise.all([
     prisma.user.findUnique({ where: { id: userId }, select: USER_EXPORT_SELECT }),
-    prisma.message.findMany({ where: { senderId: userId }, select: MESSAGE_EXPORT_SELECT, orderBy: { createdAt: 'desc' } }),
-    prisma.thread.findMany({ where: { createdBy: userId }, select: THREAD_EXPORT_SELECT, orderBy: { createdAt: 'desc' } }),
-    prisma.threadInvitation.findMany({ where: { email: email ?? '' }, select: INVITATION_EXPORT_SELECT }),
-    prisma.report.findMany({ where: { reporterId: userId }, select: REPORT_EXPORT_SELECT }),
+    prisma.message.findMany({ where: { senderId: userId }, select: MESSAGE_EXPORT_SELECT, orderBy: { createdAt: 'desc' }, take: 5000 }),
+    prisma.thread.findMany({ where: { createdBy: userId }, select: THREAD_EXPORT_SELECT, orderBy: { createdAt: 'desc' }, take: 5000 }),
+    prisma.threadInvitation.findMany({ where: { email: email ?? '' }, select: INVITATION_EXPORT_SELECT, take: 5000 }),
+    prisma.report.findMany({ where: { reporterId: userId }, select: REPORT_EXPORT_SELECT, take: 5000 }),
     prisma.userActivity.findMany({ where: { userId }, select: ACTIVITY_EXPORT_SELECT, orderBy: { createdAt: 'desc' }, take: 500 }),
   ]);
 }

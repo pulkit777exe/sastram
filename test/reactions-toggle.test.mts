@@ -1,41 +1,43 @@
-import { describe, it, beforeEach, afterEach } from 'mocha';
-import { expect } from 'chai';
-import sinon from 'sinon';
-import { stubAuth } from '@/test/api/helpers';
+import { describe, it, beforeEach, afterEach, expect, type Mock } from 'vitest';
+import { stubAuth, stubHeaders, restoreStubs } from '@/test/api/helpers';
 import { prisma } from '@/lib/infrastructure/prisma';
 import { createFakeReactionStore } from '@/modules/reactions/store';
 import { createFakeReactionSideEffects } from '@/modules/reactions/effects';
 
-const nextHeaders = require('next/headers');
-// Lazy require: stubAuth() swaps session exports in beforeEach, so the
-// action module must load after the swap (static import would capture
-// the real requireSession binding at file-load time).
-const toggleReactionCore = (...args: Parameters<typeof import('@/modules/reactions/actions').toggleReactionCore>) =>
-  (require('@/modules/reactions/actions').toggleReactionCore as typeof import('@/modules/reactions/actions').toggleReactionCore)(...args);
+// Static import is safe under Vitest: the global auth mock reads its
+// mutable session lazily on every call, so stubAuth() in beforeEach takes
+// effect without reloading this module (the old lazy-require workaround
+// for require.cache stubAuth is no longer needed).
+import { toggleReactionCore } from '@/modules/reactions/actions';
 
 describe('toggleReactionCore (DB-free via ReactionStore fake)', () => {
-  let sessionStubs: sinon.SinonStub[];
-  let headersStub: sinon.SinonStub;
+  let sessionStubs: Mock[];
+  let headersStub: Mock;
   let origThreadFindUnique: typeof prisma.thread.findUnique;
+  let origUserBanFindFirst: typeof prisma.userBan.findFirst;
 
   const store = () => createFakeReactionStore({ messageThreads: { 'msg-1': 'thread-1' } });
   const effects = () => createFakeReactionSideEffects();
 
   beforeEach(() => {
     sessionStubs = stubAuth();
-    headersStub = sinon.stub(nextHeaders, 'headers').resolves(new Headers());
+    headersStub = stubHeaders();
     origThreadFindUnique = prisma.thread.findUnique;
     (prisma.thread as unknown as Record<string, unknown>).findUnique = (async () => ({
       id: 'thread-1',
       createdBy: 'someone-else',
       visibility: 'PUBLIC',
     })) as unknown as typeof prisma.thread.findUnique;
+    origUserBanFindFirst = prisma.userBan.findFirst;
+    // Write gate checks bans even for PUBLIC threads.
+    (prisma.userBan as unknown as Record<string, unknown>).findFirst = (async () => null) as unknown as typeof prisma.userBan.findFirst;
   });
 
   afterEach(() => {
-    sessionStubs.forEach((s) => s.restore());
-    headersStub.restore();
+    restoreStubs(...sessionStubs);
+    headersStub.mockRestore();
     (prisma.thread as unknown as Record<string, unknown>).findUnique = origThreadFindUnique;
+    (prisma.userBan as unknown as Record<string, unknown>).findFirst = origUserBanFindFirst;
   });
 
   it('toggles on then off with reconciled counts', async () => {

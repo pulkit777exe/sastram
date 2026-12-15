@@ -1,5 +1,3 @@
-'use server';
-
 import { requireSessionOrThrow } from '@/modules/auth';
 import { canModerate, isAdmin } from '@/lib/config/permissions';
 import { AppError } from '@/lib/utils/errors';

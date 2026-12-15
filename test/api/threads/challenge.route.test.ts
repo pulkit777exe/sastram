@@ -1,16 +1,17 @@
-import { describe, it, beforeEach, afterEach } from 'mocha';
-import { expect } from 'chai';
-import sinon from 'sinon';
+import { describe, it, beforeEach, afterEach, expect, vi, type Mock } from 'vitest';
 import { mockRequest, stubAuth, stubHeaders, restoreStubs } from '../helpers';
 import { resetRateLimiters } from '@/lib/services/rate-limit';
 import { installFakePrisma } from '@/test/support/fake-prisma';
+import { POST } from '@/app/api/threads/[threadId]/challenge/route';
+import * as guardRouteModule from '@/lib/middleware/ai-guard-route';
+const guardRouteLoose = guardRouteModule as unknown as { setGuardDepsForTests: (deps: unknown) => void };
+import { requireReadOrThrow, requireWriteOrThrow } from '@/lib/thread-access';
+import { stubEnqueueJob, resetEnqueueJobStub } from '@/test/support/mock-queue-state';
 import { AiCallPath } from '@/lib/services/ai-cost-classification';
 import { AIJobType } from '@/lib/queue/config';
 
-const POST = () => require('@/app/api/threads/[threadId]/challenge/route').POST;
 
 const THREAD_ID = 'cklxy00000000000000000000';
-const queueModulePath = require.resolve('@/lib/services/queue');
 
 function buildRequest() {
   return mockRequest(`/api/threads/${THREAD_ID}/challenge`, {
@@ -24,39 +25,30 @@ function buildContext() {
 }
 
 /** Guard seam: real thread access against fake prisma, stubbed quota/spend leg. */
-function installGuardDeps(checkGuards: sinon.SinonStub, useRealAccess = true) {
-  const guardRoute = require('@/lib/middleware/ai-guard-route');
+function installGuardDeps(checkGuards: Mock, useRealAccess = true) {
   if (!useRealAccess) {
-    guardRoute.setGuardDepsForTests({
+    guardRouteLoose.setGuardDepsForTests({
       checkGuards,
       checkAccess: async (threadId: string) => ({ threadId, createdBy: null, visibility: 'PUBLIC' }),
     });
-    return guardRoute;
+    return guardRouteModule;
   }
-  const { requireReadOrThrow, requireWriteOrThrow } = require('@/lib/thread-access');
-  guardRoute.setGuardDepsForTests({
+  guardRouteLoose.setGuardDepsForTests({
     checkGuards,
     checkAccess: (tid: string, sess: { user: { id: string; role: never } }, access: 'read' | 'write') =>
       access === 'write'
         ? requireWriteOrThrow(tid, sess.user.id, sess.user.role)
         : requireReadOrThrow(tid, sess.user.id, sess.user.role),
   });
-  return guardRoute;
+  return guardRouteModule;
 }
 
-function installEnqueueJobStub() {
-  const enqueueJob = sinon.stub().resolves({ status: 'published', ok: true });
-  require.cache[queueModulePath] = {
-    id: queueModulePath,
-    filename: queueModulePath,
-    loaded: true,
-    exports: { enqueueJob },
-  } as NodeModule;
-  return enqueueJob;
+function installEnqueueJobStub(result: { status: string; ok: boolean } | ((...args: any[]) => { status: string; ok: boolean }) = { status: 'published', ok: true }) {
+  return stubEnqueueJob(result as never);
 }
 
 describe('POST /api/threads/[threadId]/challenge', () => {
-  let stubs: sinon.SinonStub[] = [];
+  let stubs: Mock[] = [];
 
   beforeEach(() => {
     resetRateLimiters();
@@ -67,11 +59,11 @@ describe('POST /api/threads/[threadId]/challenge', () => {
   afterEach(() => {
     restoreStubs(...stubs);
     stubs = [];
-    delete require.cache[queueModulePath];
+    resetEnqueueJobStub();
   });
 
   it('returns 429 from the guard without enqueuing any job', async () => {
-    const checkGuards = sinon.stub().resolves({
+    const checkGuards = vi.fn().mockResolvedValue({
       ok: false,
       rejection: { code: 'RATE_LIMITED', message: 'Daily AI limit reached.', status: 429 },
     });
@@ -79,12 +71,12 @@ describe('POST /api/threads/[threadId]/challenge', () => {
     const enqueueJob = installEnqueueJobStub();
 
     try {
-      const res = await POST()(buildRequest(), buildContext());
+      const res = await POST(buildRequest(), buildContext());
       const body = await res.json();
 
       expect(res.status).to.equal(429);
       expect(body.error?.code).to.equal('RATE_LIMITED');
-      sinon.assert.notCalled(enqueueJob);
+      expect(enqueueJob).not.toHaveBeenCalled();
     } finally {
       guardRoute.setGuardDepsForTests(null);
     }
@@ -105,28 +97,88 @@ describe('POST /api/threads/[threadId]/challenge', () => {
       'message.findMany': async () => [],
       'threadSubscription.findMany': async () => [{ userId: 'subscriber-1' }],
     });
-    const checkGuards = sinon.stub().resolves({ ok: true });
+    const checkGuards = vi.fn().mockResolvedValue({ ok: true });
     const guardRoute = installGuardDeps(checkGuards);
     const enqueueJob = installEnqueueJobStub();
 
     try {
-      const res = await POST()(buildRequest(), buildContext());
+      const res = await POST(buildRequest(), buildContext());
       const body = await res.json();
 
       expect(res.status).to.equal(200);
       expect(body.data).to.deep.equal({ queued: true, jobs: 2 });
-      sinon.assert.calledOnce(checkGuards);
-      expect(checkGuards.firstCall.args[0]).to.equal(AiCallPath.CONFLICT_DETECTION);
+      expect(checkGuards).toHaveBeenCalledOnce();
+      expect(checkGuards.mock.calls[0][0]).to.equal(AiCallPath.CONFLICT_DETECTION);
 
-      sinon.assert.calledTwice(enqueueJob);
-      const [conflictJobType, conflictPayload] = enqueueJob.firstCall.args;
+      expect(enqueueJob).toHaveBeenCalledTimes(2);
+      const [conflictJobType, conflictPayload] = enqueueJob.mock.calls[0];
       expect(conflictJobType).to.equal(AIJobType.DETECT_CONFLICTS);
       expect(conflictPayload.alreadyBilled).to.be.a('string');
       expect(conflictPayload.alreadyBilled.length).to.be.greaterThan(0);
 
-      const [scoreJobType, scorePayload] = enqueueJob.secondCall.args;
+      const [scoreJobType, scorePayload] = enqueueJob.mock.calls[1];
       expect(scoreJobType).to.equal(AIJobType.CALCULATE_RESOLUTION_SCORE);
       expect(scorePayload.alreadyBilled).to.equal(undefined);
+    } finally {
+      guardRoute.setGuardDepsForTests(null);
+      restorePrisma();
+    }
+  });
+
+  function challengePrismaFake() {
+    return installFakePrisma({
+      'thread.findUnique': async () => ({
+        id: THREAD_ID,
+        createdBy: 'other-user',
+        visibility: 'PUBLIC',
+        name: 'Test thread',
+        resolutionScore: 50,
+        isOutdated: false,
+      }),
+      'user.findUnique': async () => null,
+      'userBan.findFirst': async () => null,
+      'message.findMany': async () => [],
+      'threadSubscription.findMany': async () => [{ userId: 'subscriber-1' }],
+    });
+  }
+
+  it('returns 503 and does not enqueue the score job when the conflict enqueue drops', async () => {
+    const restorePrisma = challengePrismaFake();
+    const checkGuards = vi.fn().mockResolvedValue({ ok: true });
+    const guardRoute = installGuardDeps(checkGuards);
+    const enqueueJob = installEnqueueJobStub({ status: 'dropped', ok: false });
+
+    try {
+      const res = await POST(buildRequest(), buildContext());
+      const body = await res.json();
+
+      expect(res.status).to.equal(503);
+      expect(body.error?.code).to.equal('SERVICE_UNAVAILABLE');
+      expect(enqueueJob).toHaveBeenCalledOnce();
+      expect(enqueueJob.mock.calls[0][0]).to.equal(AIJobType.DETECT_CONFLICTS);
+    } finally {
+      guardRoute.setGuardDepsForTests(null);
+      restorePrisma();
+    }
+  });
+
+  it('returns 503 without claiming both jobs when only the score enqueue drops', async () => {
+    const restorePrisma = challengePrismaFake();
+    const checkGuards = vi.fn().mockResolvedValue({ ok: true });
+    const guardRoute = installGuardDeps(checkGuards);
+    const enqueueJob = installEnqueueJobStub((jobType: string) =>
+      jobType === AIJobType.DETECT_CONFLICTS
+        ? { status: 'published', ok: true }
+        : { status: 'dropped', ok: false },
+    );
+
+    try {
+      const res = await POST(buildRequest(), buildContext());
+      const body = await res.json();
+
+      expect(res.status).to.equal(503);
+      expect(body.error?.code).to.equal('SERVICE_UNAVAILABLE');
+      expect(enqueueJob).toHaveBeenCalledTimes(2);
     } finally {
       guardRoute.setGuardDepsForTests(null);
       restorePrisma();

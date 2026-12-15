@@ -33,6 +33,7 @@ import { moderateThreadContent } from '@/lib/services/moderation';
 import { rateLimit } from '@/lib/services/rate-limit';
 import { prisma } from '@/lib/infrastructure/prisma';
 import { enforceNewAccountWriteLimitOrThrow } from '@/lib/services/new-account-limits';
+import { createThreadSchema } from './schemas';
 import { buildClaimRowsFromEvidence, computeClaimStatus, toClaimSummary } from '@/modules/claims';
 import { getKnowledgePromotionDiagnostic, reconcileKnowledgePageForThread } from '@/lib/services/knowledge-promotion';
 import type { ResearchEvidence, Source } from '@/modules/ai-search/types';
@@ -74,15 +75,10 @@ function splitPollOptions(raw: string): string[] {
   return result;
 }
 
-const createThreadInput = z.object({
-  title: z.string().min(3).max(120),
-  visibility: z.literal('PRIVATE').optional(),
-  description: z.string().max(480).optional().or(z.literal('')),
-  initialMessage: z
-    .string()
-    .max(10000, 'Initial message must be 10000 characters or fewer')
-    .optional(),
-  pollQuestion: z.string().min(1).max(500).optional().or(z.literal('')),
+// Server schema extends the shared base (schemas.ts) with the transforms
+// that must not run on the client: newline-splitting poll options and
+// date coercion for the expiry. All other fields keep the base semantics.
+const createThreadInput = createThreadSchema.extend({
   // Poll options arrive as a newline-separated textarea value from the form.
   pollOptions: z.string().transform(splitPollOptions).optional().or(z.literal('')),
   pollExpiresAt: z
@@ -254,9 +250,10 @@ export const forkThreadAction = createServerAction(
   },
   async ({ threadId, title, visibility, forkKind, premise, carryOverMode, selectedMessageIds }) => {
     const session = await requireSessionOrThrow();
+    await enforceNewAccountWriteLimitOrThrow({ userId: session.user.id, role: session.user.role, action: 'thread' });
     const rl = await rateLimit({ key: `fork:${session.user.id}`, type: 'message' });
     if (!rl.success) throw new AppError('Too many forks, slow down', 'RATE_LIMITED', 429);
-    await requireReadOrThrow(threadId, session.user.id, session.user.role);
+    await requireWriteOrThrow(threadId, session.user.id, session.user.role);
 
     const rawTitle = title?.trim() ? title.trim() : undefined;
     const newTitle = rawTitle
@@ -291,6 +288,7 @@ export const proposeSupersedeAction = createServerAction(
   },
   async ({ forkThreadId, reason }) => {
     const session = await requireSessionOrThrow();
+    await requireWriteOrThrow(forkThreadId, session.user.id, session.user.role);
     await proposeSupersedeDomain({
       forkThreadId,
       userId: session.user.id,
@@ -311,6 +309,15 @@ export const decideSupersedeAction = createServerAction(
   },
   async ({ forkThreadId, decision, reason }) => {
     const session = await requireSessionOrThrow();
+    // Decide acts on the parent thread: resolve its id from the fork so the
+    // write gate (ban check; parent OP passes as creator, moderators bypass)
+    // runs on the parent, matching the domain's OP/moderator identity check.
+    const fork = await prisma.thread.findUnique({
+      where: { id: forkThreadId, deletedAt: null },
+      select: { forkedFromId: true },
+    });
+    if (!fork?.forkedFromId) throw new AppError('Fork not found', 'NOT_FOUND', 404);
+    await requireWriteOrThrow(fork.forkedFromId, session.user.id, session.user.role);
     await decideSupersedeDomain({
       forkThreadId,
       userId: session.user.id,

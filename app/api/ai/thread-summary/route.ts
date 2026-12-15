@@ -6,6 +6,8 @@ import { enqueueJob } from '@/lib/services/queue';
 import { AiCallPath } from '@/lib/services/ai-cost-classification';
 import { getEnv } from '@/lib/config/env';
 import { guardAiRoute } from '@/lib/middleware/ai-guard-route';
+import { refundDailyQuota } from '@/lib/services/daily-quota';
+import { logger } from '@/lib/infrastructure/logger';
 import { requireSessionOrThrow } from '@/modules/auth';
 import { requireReadOrThrow } from '@/lib/thread-access';
 import { randomUUID } from 'node:crypto';
@@ -88,14 +90,31 @@ const handler = withErrorHandling(async (req: NextRequest) => {
 
   const messages = await fetchSummaryMessages(threadId);
 
-  await enqueueJob(AIJobType.GENERATE_THREAD_SUMMARY, {
-    threadId,
-    messages,
-    userId: guard.session.user.id,
-    // The guard above consumed the THREAD_SUMMARY estimate — stamp the
-    // request-scoped key so the worker skips re-consumption (ADR-0001).
-    alreadyBilled: randomUUID(),
-  });
+  // Honour the enqueue result before reporting 'pending': a dropped job
+  // queued nothing, so refund the guard's 'analysis' quota (best-effort)
+  // and surface 503 instead. The alreadyBilled stamp only matters once the
+  // job actually queues. enqueueJob throws on QStash publish failure —
+  // treated as a drop for the same reason.
+  let enqueueResult: Awaited<ReturnType<typeof enqueueJob>>;
+  try {
+    enqueueResult = await enqueueJob(AIJobType.GENERATE_THREAD_SUMMARY, {
+      threadId,
+      messages,
+      userId: guard.session.user.id,
+      // The guard above consumed the THREAD_SUMMARY estimate — stamp the
+      // request-scoped key so the worker skips re-consumption (ADR-0001).
+      alreadyBilled: randomUUID(),
+    });
+  } catch (error) {
+    logger.warn('[thread-summary] enqueue failed — refunding guard quota (best-effort)', { error, threadId });
+    await refundDailyQuota('analysis', { userId: guard.session.user.id, threadId });
+    return NextResponse.json(fail('SERVICE_UNAVAILABLE', 'Summary generation temporarily unavailable. Please try again later.'), { status: HTTP_STATUS.SERVICE_UNAVAILABLE });
+  }
+  if (!enqueueResult.ok) {
+    logger.warn('[thread-summary] enqueue dropped — refunding guard quota (best-effort)', { threadId, status: enqueueResult.status });
+    await refundDailyQuota('analysis', { userId: guard.session.user.id, threadId });
+    return NextResponse.json(fail('SERVICE_UNAVAILABLE', 'Summary generation temporarily unavailable. Please try again later.'), { status: HTTP_STATUS.SERVICE_UNAVAILABLE });
+  }
 
   return NextResponse.json(ok({ status: 'pending', message: 'Summary generation started' }));
 });

@@ -6,6 +6,8 @@ import { ok, fail, withErrorHandling, HTTP_STATUS } from '@/lib/utils/api-respon
 import { parseUserPreferences } from '@/lib/schemas/user-preferences';
 import { isSafePublicUrl, sanitizeUserContent } from '@/lib/services/content-safety';
 import { guardAiRoute } from '@/lib/middleware/ai-guard-route';
+import { refundDailyQuota } from '@/lib/services/daily-quota';
+import { logger } from '@/lib/infrastructure/logger';
 import { AiCallPath } from '@/lib/services/ai-cost-classification';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
@@ -78,27 +80,55 @@ export const POST = withErrorHandling(async (request: NextRequest, context?: { p
     { id: 'challenge', content: `Counter-source: ${body.counterSourceUrl}\nNote: ${safeNote}`, senderId: session.user.id },
   ];
 
-  await enqueueJob(AIJobType.DETECT_CONFLICTS, {
-    threadId,
-    messages: challengeMessages as never,
-    subscriberIds: subscribers.map((s: { userId: string | null }) => s.userId!),
-    threadName: thread.name,
-    cronJob: false,
-    // The guard above consumed the CONFLICT_DETECTION estimate — stamp the
-    // request-scoped key so the worker skips re-consumption (ADR-0001).
-    alreadyBilled: randomUUID(),
-  });
+  // Honour both enqueue results. The guard billed CONFLICT_DETECTION once
+  // (stamped only on the conflict job below), so its 'analysis' quota is
+  // refunded only when that stamped job drops — then the score job is not
+  // enqueued either. If the conflict job queues but the score job drops,
+  // the user received partial service: return 503 without a quota refund
+  // (the score worker bills itself when it does run, so no double-bill).
+  let conflictResult: Awaited<ReturnType<typeof enqueueJob>>;
+  try {
+    conflictResult = await enqueueJob(AIJobType.DETECT_CONFLICTS, {
+      threadId,
+      messages: challengeMessages as never,
+      subscriberIds: subscribers.map((s: { userId: string | null }) => s.userId!),
+      threadName: thread.name,
+      cronJob: false,
+      // The guard above consumed the CONFLICT_DETECTION estimate — stamp the
+      // request-scoped key so the worker skips re-consumption (ADR-0001).
+      alreadyBilled: randomUUID(),
+    });
+  } catch (error) {
+    logger.warn('[challenge] conflict enqueue failed — refunding guard quota (best-effort)', { error, threadId });
+    await refundDailyQuota('analysis', { userId: session.user.id, threadId });
+    return NextResponse.json(fail('SERVICE_UNAVAILABLE', 'Challenge temporarily unavailable. Please try again later.'), { status: HTTP_STATUS.SERVICE_UNAVAILABLE });
+  }
+  if (!conflictResult.ok) {
+    logger.warn('[challenge] conflict enqueue dropped — refunding guard quota (best-effort)', { threadId, status: conflictResult.status });
+    await refundDailyQuota('analysis', { userId: session.user.id, threadId });
+    return NextResponse.json(fail('SERVICE_UNAVAILABLE', 'Challenge temporarily unavailable. Please try again later.'), { status: HTTP_STATUS.SERVICE_UNAVAILABLE });
+  }
 
   // Resolution score has its own path; its worker bills itself unchanged.
-  await enqueueJob(AIJobType.CALCULATE_RESOLUTION_SCORE, {
-    threadId,
-    messages: challengeMessages as never,
-    subscriberIds: subscribers.map((s: { userId: string | null }) => s.userId!),
-    threadName: thread.name,
-    oldScore: thread.resolutionScore,
-    isOutdated: thread.isOutdated,
-    cronJob: false,
-  });
+  let scoreResult: Awaited<ReturnType<typeof enqueueJob>>;
+  try {
+    scoreResult = await enqueueJob(AIJobType.CALCULATE_RESOLUTION_SCORE, {
+      threadId,
+      messages: challengeMessages as never,
+      subscriberIds: subscribers.map((s: { userId: string | null }) => s.userId!),
+      threadName: thread.name,
+      oldScore: thread.resolutionScore,
+      isOutdated: thread.isOutdated,
+      cronJob: false,
+    });
+  } catch (error) {
+    logger.warn('[challenge] score enqueue failed after conflict job queued — partial service, no quota refund', { error, threadId });
+    return NextResponse.json(fail('SERVICE_UNAVAILABLE', 'Challenge temporarily unavailable. Please try again later.'), { status: HTTP_STATUS.SERVICE_UNAVAILABLE });
+  }
+  if (!scoreResult.ok) {
+    logger.warn('[challenge] score enqueue dropped after conflict job queued — partial service, no quota refund', { threadId, status: scoreResult.status });
+    return NextResponse.json(fail('SERVICE_UNAVAILABLE', 'Challenge temporarily unavailable. Please try again later.'), { status: HTTP_STATUS.SERVICE_UNAVAILABLE });
+  }
 
   return NextResponse.json(ok({ queued: true, jobs: 2 }));
 });
