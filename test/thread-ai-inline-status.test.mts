@@ -32,14 +32,16 @@ describe('aiInlineStatusReducer', () => {
     expect(untouched).to.equal(prev);
   });
 
-  it('TIMEOUT transitions pending -> failed only (guards prev === pending)', () => {
-    const pending = aiInlineStatusReducer(
-      { m1: 'pending' },
-      { type: 'timeout', messageId: 'm1' }
-    );
-    expect(pending['m1']).to.equal('failed');
+  it('TIMEOUT expires queued/streaming/pending -> failed; terminal states untouched', () => {
+    for (const status of ['queued', 'streaming', 'pending'] as const) {
+      const next = aiInlineStatusReducer(
+        { m1: status },
+        { type: 'timeout', messageId: 'm1' }
+      );
+      expect(next['m1']).to.equal('failed');
+    }
 
-    for (const status of ['queued', 'streaming', 'failed', 'limited'] as const) {
+    for (const status of ['failed', 'limited'] as const) {
       const prev = { m1: status };
       const next = aiInlineStatusReducer(prev, { type: 'timeout', messageId: 'm1' });
       expect(next).to.equal(prev);

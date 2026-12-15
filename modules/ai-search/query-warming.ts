@@ -1,6 +1,6 @@
 import { prisma } from '@/lib/infrastructure/prisma';
 import { executeAISearch } from '@/modules/ai-search/service';
-import { createKeyedLlm } from '@/lib/ai/text';
+import { createKeyedLlm } from '@/lib/ai/keyed-llm';
 import { searchWithExa, searchWithTavily } from '@/modules/ai-search/search-providers';
 import { prismaSearchStore } from '@/modules/ai-search/cache';
 import { enforceAiSpendCap } from '@/lib/services/ai-spend-cap';

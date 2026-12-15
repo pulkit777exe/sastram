@@ -26,12 +26,7 @@ type UiClaim = {
   net?: number;
 };
 
-const STATUS_META: Record<string, { label: string; className: string }> = {
-  OPEN: { label: 'Open', className: 'bg-muted text-ink-2 border-line' },
-  CONFIRMED: { label: 'Confirmed', className: 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border-emerald-500/20' },
-  DISPUTED: { label: 'Disputed', className: 'bg-red-500/10 text-red-700 dark:text-red-300 border-red-500/20' },
-  CONTESTED: { label: 'Contested', className: 'bg-amber-500/10 text-amber-700 dark:text-amber-300 border-amber-500/20' },
-};
+import { STATUS_META } from './status-meta';
 
 function ClaimRow({
   claim,
@@ -120,8 +115,20 @@ export function ClaimList({
     [sorted]
   );
 
-  // Sync when server data changes (e.g. revalidation/navigation).
-  useEffect(() => setItems(sorted), [sorted]);
+  // Sync when server data changes (e.g. revalidation/navigation), with a
+  // vote-clobber guard: a stale prop snapshot racing a just-cast vote must
+  // not overwrite the newer local counts/status for that claim.
+  useEffect(() => {
+    setItems((prev) =>
+      sorted.map((incoming) => {
+        const local = prev.find((c) => c.id === incoming.id);
+        if (!local) return incoming;
+        const localVotes = local.confirmCount + local.disputeCount;
+        const incomingVotes = incoming.confirmCount + incoming.disputeCount;
+        return localVotes > incomingVotes ? local : incoming;
+      })
+    );
+  }, [sorted]);
 
   async function handleRematerialize() {
     if (!threadId || rematerializing) return;

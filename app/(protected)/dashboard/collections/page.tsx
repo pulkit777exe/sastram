@@ -1,4 +1,4 @@
-import { getUserCollections } from '@/modules/collections/repository';
+import { getUserCollections } from '@/modules/collections';
 import { getSession } from '@/modules/auth';
 import { CollectionsClient } from '@/components/collections/CollectionsClient';
 

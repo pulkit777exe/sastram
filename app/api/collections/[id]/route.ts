@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { ok, fail, HTTP_STATUS } from '@/lib/utils/api-response';
-import { getCollection, deleteCollection } from '@/modules/collections/repository';
+import { getCollection, deleteCollection } from '@/modules/collections';
 import { withCollectionsHandler, parseRouteId } from '@/modules/collections/handler';
 import { collectionIdSchema } from '@/modules/collections/schemas';
 import { clampLimit } from '@/lib/db/pagination';

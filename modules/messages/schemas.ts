@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { env } from '@/lib/config/env';
 
-const MAX_CONTENT_LENGTH = 10000;
+export const MAX_CONTENT_LENGTH = 10000;
 
 function isBlobDomainUrl(value: string): boolean {
   try {

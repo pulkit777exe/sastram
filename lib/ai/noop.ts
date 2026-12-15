@@ -3,6 +3,9 @@ import { DEFAULT_THREAD_DNA, DEFAULT_CONFLICT } from './types';
 import { AI_NOT_CONFIGURED_SENTINEL } from '@/lib/services/ai-sentinel';
 
 export class NoOpAIService implements AIService {
+  async generateText() {
+    return AI_NOT_CONFIGURED_SENTINEL;
+  }
   async generateSummary() {
     return AI_NOT_CONFIGURED_SENTINEL;
   }

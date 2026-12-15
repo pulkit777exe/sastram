@@ -7,8 +7,8 @@ import { isAbortError } from '@/lib/utils/retry';
 import { AiCallPath } from '@/lib/services/ai-cost-classification';
 import { logger } from '@/lib/infrastructure/logger';
 import { executeAISearch } from '@/modules/ai-search/service';
-import { createKeyedLlm } from '@/lib/ai/text';
-import { appendSearchResultToSession, getSearchSession, persistSearchSession } from '@/modules/ai-search/repository';
+import { createKeyedLlm } from '@/lib/ai/keyed-llm';
+import { appendSearchResultToSession, getSearchSession, persistSearchSession } from '@/modules/ai-search';
 import { sseChunk, sseEvent, sseHeaders } from '@/lib/utils/sse';
 import { getUserExpertiseLevel, refreshUserExpertise } from '@/lib/services/user-memory';
 import {

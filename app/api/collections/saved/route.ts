@@ -1,11 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { ok } from '@/lib/utils/api-response';
-import { prisma } from '@/lib/infrastructure/prisma';
-import { MAX_COLLECTION_METADATA_BYTES } from '@/modules/collections/repository';
+import { MAX_COLLECTION_METADATA_BYTES, findSavedCollectionIds } from '@/modules/collections';
 import { withCollectionsHandler, parseWith, readJsonBody } from '@/modules/collections/handler';
-import { savePayloadSchema, type SavePayload } from '@/modules/collections/schemas';
-import { metadataHash } from '@/modules/collections/metadata-hash';
-import { Prisma } from '@prisma/client';
+import { savePayloadSchema } from '@/modules/collections/schemas';
 
 function parsePayloadFromSearchParams(searchParams: URLSearchParams) {
   const threadId = searchParams.get('threadId') || undefined;
@@ -24,29 +21,9 @@ function parsePayloadFromSearchParams(searchParams: URLSearchParams) {
   return { threadId, sessionId, messageId, metadata };
 }
 
-async function getSavedCollectionIds(payload: SavePayload, userId: string): Promise<string[]> {
-  const { threadId, sessionId, messageId, metadata } = payload;
-  if (!threadId && !sessionId && !messageId && !metadata) return [];
-  const or: Prisma.CollectionItemWhereInput[] = [];
-  if (threadId) or.push({ threadId });
-  if (sessionId) or.push({ sessionId });
-  if (messageId) or.push({ messageId });
-  if (metadata !== undefined) {
-    // Hash-first (indexed unique), Json-equals fallback for pre-backfill rows.
-    or.push({ metadataHash: metadataHash(metadata) });
-    or.push({ metadata: { equals: metadata as Prisma.InputJsonValue } });
-  }
-  if (or.length === 0) return [];
-  const items = await prisma.collectionItem.findMany({
-    where: { collection: { userId }, OR: or },
-    select: { collectionId: true },
-  });
-  return [...new Set(items.map((i) => i.collectionId))];
-}
-
 export const GET = withCollectionsHandler(async (request: NextRequest, session) => {
   const payload = parseWith(savePayloadSchema, parsePayloadFromSearchParams(new URL(request.url).searchParams));
-  const ids = await getSavedCollectionIds(payload, session.user.id);
+  const ids = await findSavedCollectionIds(payload, session.user.id);
   return NextResponse.json(ok(ids));
 });
 
@@ -58,6 +35,6 @@ export const POST = withCollectionsHandler(async (request: NextRequest, session)
     messageId: typeof body.messageId === 'string' ? body.messageId : undefined,
     metadata: body.metadata,
   });
-  const ids = await getSavedCollectionIds(payload, session.user.id);
+  const ids = await findSavedCollectionIds(payload, session.user.id);
   return NextResponse.json(ok(ids));
 });

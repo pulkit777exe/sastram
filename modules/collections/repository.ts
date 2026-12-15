@@ -283,6 +283,30 @@ export async function removeFromCollection(where: { id: string; collectionId: st
   }
 }
 
+/**
+ * Collection ids (owned by userId) containing an item matching the payload.
+ * Moved from app/api/collections/saved/route.ts so routes stay off prisma.
+ */
+export async function findSavedCollectionIds(payload: SavePayload, userId: string): Promise<string[]> {
+  const { threadId, sessionId, messageId, metadata } = payload;
+  if (!threadId && !sessionId && !messageId && !metadata) return [];
+  const or: Prisma.CollectionItemWhereInput[] = [];
+  if (threadId) or.push({ threadId });
+  if (sessionId) or.push({ sessionId });
+  if (messageId) or.push({ messageId });
+  if (metadata !== undefined) {
+    // Hash-first (indexed unique), Json-equals fallback for pre-backfill rows.
+    or.push({ metadataHash: metadataHash(metadata) });
+    or.push({ metadata: { equals: metadata as Prisma.InputJsonValue } });
+  }
+  if (or.length === 0) return [];
+  const items = await prisma.collectionItem.findMany({
+    where: { collection: { userId }, OR: or },
+    select: { collectionId: true },
+  });
+  return [...new Set(items.map((i) => i.collectionId))];
+}
+
 export async function deleteCollection(collectionId: string, userId: string) {
   const existing = await prisma.collection.findFirst({
     where: { id: collectionId, userId },

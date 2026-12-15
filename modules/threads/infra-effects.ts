@@ -7,12 +7,6 @@ import { ROUTES } from '@/lib/config/routes';
 import type { ThreadSideEffectsPort } from './side-effects';
 
 export const infraThreadSideEffects: ThreadSideEffectsPort = {
-  // DNA/score jobs are now written to the transactional outbox inside
-  // createThread's $transaction (modules/threads/write.ts) and relayed by
-  // /api/cron/relay-outbox; this port member is retained as a no-op so
-  // existing ThreadSideEffectsPort consumers stay source-compatible.
-  async enqueueInitialAiJobs() {},
-
   revalidateThreadPage(slug) {
     if (slug) revalidatePath(ROUTES.THREAD(slug));
   },

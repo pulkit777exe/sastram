@@ -4,8 +4,11 @@ export { AISearchError } from './synthesis';
 export { getCachedResult, cacheResult } from './cache';
 export {
   persistSearchSession,
+  appendSearchResultToSession,
   listUserSearchSessions,
+  listThreadedSessionsLite,
   getSearchSession,
+  softDeleteSearchSession,
 } from './repository';
 export type { PersistedSession } from './repository';
 export { prewarmFollowUpQueries } from './query-warming';

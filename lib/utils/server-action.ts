@@ -43,6 +43,23 @@ export function actionSuccess<T>(data: T): ActionEnvelope<T> {
   return { ok: true, data, error: null, errorCode: null };
 }
 
+/** Map an arbitrary error-code string (e.g. AppError.code) onto the envelope code union. */
+export function toActionErrorCode(code: string | undefined): ActionErrorCode {
+  switch (code) {
+    case 'AUTH_REQUIRED':
+    case 'FORBIDDEN':
+    case 'VALIDATION_ERROR':
+    case 'NOT_FOUND':
+    case 'RATE_LIMITED':
+    case 'CONFLICT':
+    case 'SERVICE_UNAVAILABLE':
+    case 'INTERNAL_ERROR':
+      return code;
+    default:
+      return 'INTERNAL_ERROR';
+  }
+}
+
 export function actionFailure<T = null>(
   code: ActionErrorCode,
   message: string,

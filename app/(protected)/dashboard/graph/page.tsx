@@ -10,7 +10,7 @@ import { CollectionSaveButton } from '@/components/collections/CollectionSaveBut
 export default async function GraphPage() {
   const session = await requireSession();
 
-  const filter = await visibilityFilter(session!.user.id, (session!.user.role as never) ?? null);
+  const filter = await visibilityFilter(session!.user.id, session!.user.role ?? null);
   const isEmptyFilter = Object.keys(filter).length === 0;
   const sourceWhere = isEmptyFilter ? { deletedAt: null } : { ...filter, deletedAt: null };
   const targetWhere = isEmptyFilter ? { deletedAt: null } : { ...filter, deletedAt: null };

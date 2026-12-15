@@ -55,35 +55,13 @@ describe('createThread outbox integration', () => {
       {
         data: {
           jobType: AIJobType.GENERATE_THREAD_DNA,
-          payload: {
-            threadId: 'thread-1',
-            messages: [
-              {
-                id: 'msg-1',
-                content: 'Opening post',
-                senderId: 'user-1',
-                sender: { id: 'user-1', name: null, image: null },
-                createdAt,
-              },
-            ],
-          },
+          payload: { threadId: 'thread-1', messageId: 'msg-1' },
         },
       },
       {
         data: {
           jobType: AIJobType.CALCULATE_RESOLUTION_SCORE,
-          payload: {
-            threadId: 'thread-1',
-            messages: [
-              {
-                id: 'msg-1',
-                content: 'Opening post',
-                senderId: 'user-1',
-                sender: { id: 'user-1', name: null, image: null },
-                createdAt,
-              },
-            ],
-          },
+          payload: { threadId: 'thread-1', messageId: 'msg-1' },
         },
       },
     ]);

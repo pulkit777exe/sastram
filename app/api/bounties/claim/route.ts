@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { requireSessionOrThrow } from '@/modules/auth';
 import { ok, fail, withErrorHandling, HTTP_STATUS } from '@/lib/utils/api-response';
 import { requireWriteOrThrow } from '@/lib/thread-access';
-import { claimBounties } from '@/modules/bounties/repository';
+import { claimBounties } from '@/modules/bounties';
 import { rateLimit } from '@/lib/services/rate-limit';
 
 const claimSchema = z.object({ threadId: z.string().cuid() });

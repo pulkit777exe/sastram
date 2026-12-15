@@ -3,7 +3,7 @@ import { getEnv } from '@/lib/config/env';
 import { wrapUserContent, DATA_ONLY_INSTRUCTION } from '@/lib/ai/prompt-boundary';
 import { cleanJsonText } from '@/lib/ai/helpers';
 import { isQuotaError } from '@/lib/utils/errors';
-import { getErrorStatus } from '@/lib/ai/text';
+import { getErrorStatus } from '@/lib/ai/transport';
 import type { ConversationMessage, LlmAdapter } from './ports';
 import type {
   Source,

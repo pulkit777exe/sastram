@@ -92,6 +92,21 @@ export function useThreadReadReceipts({
     };
   }, [unreadCount, markThreadAsRead]);
 
+  /**
+   * Increment unread for freshly arrived messages (poll arrivals). The caller
+   * (thread-live-wrapper) diffs liveMessages ids and filters out own messages;
+   * this only bumps the count and pins the first unread id when none is set.
+   * Mark-read semantics are unchanged (scroll/auto-mark still clear it).
+   */
+  const notifyNewMessages = useCallback((incoming: Array<{ id: string }>) => {
+    if (incoming.length === 0) return;
+    setUnreadCount((prev) => prev + incoming.length);
+    const first = incoming[0];
+    if (first) {
+      setFirstUnreadMessageId((prev) => prev ?? first.id);
+    }
+  }, []);
+
   const scrollToFirstUnread = useCallback(() => {
     if (firstUnreadMessageId) {
       document
@@ -107,6 +122,7 @@ export function useThreadReadReceipts({
     firstUnreadMessageId,
     setFirstUnreadMessageId,
     markThreadAsRead,
+    notifyNewMessages,
     scrollToFirstUnread,
   };
 }

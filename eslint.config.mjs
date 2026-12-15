@@ -88,6 +88,93 @@ const eslintConfig = defineConfig([
     },
   },
   {
+    // App layer (routes + pages): consume module actions/services/barrels,
+    // never repositories or Prisma directly. Allowlisted exceptions below.
+    files: ['app/**/*.{js,jsx,mjs,ts,tsx,mts,cts}'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            {
+              group: ['@/modules/*/repository', '@/modules/*/repository/**'],
+              message:
+                'App routes/pages must consume module actions/services/barrels, not direct repositories.',
+            },
+            {
+              group: ['@/lib/infrastructure/prisma'],
+              message:
+                'App layer must not import Prisma directly; use module seams (allowlisted direct-fetch pages excluded).',
+            },
+          ],
+        },
+      ],
+    },
+  },
+  {
+    // Allowlist: pages that legitimately fetch directly (canvas, graph,
+    // settings, banned, k/[slug], sitemap, dashboard thread pages, admin
+    // moderation) + bootstrap route (owned by another wave; migrate via
+    // modules/users seam when that lands).
+    files: [
+      'app/(protected)/dashboard/canvas/page.tsx',
+      'app/(protected)/dashboard/graph/page.tsx',
+      'app/(protected)/dashboard/settings/page.tsx',
+      'app/(protected)/dashboard/threads/page.tsx',
+      'app/(protected)/dashboard/threads/\\[slug\\]/page.tsx',
+      'app/(protected)/dashboard/admin/moderation/page.tsx',
+      'app/(protected)/dashboard/bookmarks/page.tsx',
+      'app/banned/page.tsx',
+      'app/k/\\[slug\\]/page.tsx',
+      'app/sitemap.ts',
+      'app/api/bootstrap/route.ts',
+    ],
+    rules: {
+      'no-restricted-imports': 'off',
+    },
+  },
+  {
+    // Transitional: existing API routes that read via Prisma directly keep
+    // the repository ban (above) but may still import Prisma until migrated
+    // to module seams. New routes must not import Prisma into app/**.
+    files: [
+      'app/api/ai/deep-research/route.ts',
+      'app/api/ai/resolution-score/route.ts',
+      'app/api/ai/spend/route.ts',
+      'app/api/ai/thread-dna/route.ts',
+      'app/api/ai/thread-summary/route.ts',
+      'app/api/cron/cleanup-blobs/route.ts',
+      'app/api/cron/daily-digest/route.ts',
+      'app/api/cron/update-threads/route.ts',
+      'app/api/health/route.ts',
+      'app/api/invitations/accept/route.ts',
+      'app/api/threads/\\[threadId\\]/ai-reply/route.ts',
+      'app/api/threads/\\[threadId\\]/ai-reply/stream/route.ts',
+      'app/api/threads/\\[threadId\\]/challenge/route.ts',
+      'app/api/threads/\\[threadId\\]/fork/route.ts',
+      'app/api/threads/\\[threadId\\]/fork/tree/route.ts',
+      'app/api/threads/similar/route.ts',
+      'app/api/user/preferences/route.ts',
+      'app/api/v1/moderation/queue/route.ts',
+      'app/api/v1/moderation/rules/route.ts',
+      'app/api/v1/moderation/stats/route.ts',
+    ],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            {
+              group: ['@/modules/*/repository', '@/modules/*/repository/**'],
+              message:
+                'App routes/pages must consume module actions/services/barrels, not direct repositories.',
+            },
+          ],
+        },
+      ],
+    },
+  },
+  {
     files: ['test/**/*.{mts,ts,tsx,js}'],
     rules: {
       '@typescript-eslint/no-unused-expressions': 'off',

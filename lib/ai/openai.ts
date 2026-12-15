@@ -3,8 +3,17 @@ import { logger } from '@/lib/infrastructure/logger';
 import { getEnv } from '@/lib/config/env';
 import type { ThreadDNA } from '@/lib/schemas/thread-dna';
 import { wrapUserContent, DATA_ONLY_INSTRUCTION } from '@/lib/ai/prompt-boundary';
-import { logAiUsage } from '@/lib/services/ai-usage-logger';
-import type { AIService, MessageInput, ImageModerationResult } from './types';
+import type { AIService, MessageInput, ImageModerationResult, GenerateTextOptions } from './types';
+import {
+  threadDnaOperationSchema,
+  resolutionScoreSchema,
+  conflictSchema,
+  toxicitySchema,
+  openAiFormat,
+  type StructuredOutputFormat,
+} from './schemas';
+import { formatStreamError, logAiUsageSafe, readOpenAiSseStream } from './transport';
+import { generateThreadSummaryWithService } from './summarize';
 import {
   MAX_CONTENT_CHARS,
   buildMessageContent,
@@ -17,7 +26,6 @@ import {
   parseResolutionScore,
 } from './helpers';
 import { THREAD_DNA_SYSTEM_PROMPT, CONFLICT_SYSTEM_PROMPT } from './prompts';
-import { getLangChainService } from '@/lib/services/ai-langchain';
 
 type ModerationResponse = {
   results?: Array<{
@@ -46,73 +54,16 @@ function clampConfidence(value: number): number {
   return Math.min(1, Math.max(0, value));
 }
 
-// Hand-mapped from the Gemini responseSchema consts in gemini.ts (phase 1) to
-// OpenAI strict structured-output rules: every object sets
-// additionalProperties:false and lists ALL properties in `required`. Fields
-// that are optional on the Gemini side (conflict tuple/reason) become
-// nullable unions, which strict mode requires instead of omission. The
-// zod/manual parsers in helpers.ts still run on the returned text afterwards
-// as belt-and-suspenders. Free-text callsites (summary, daily digest,
-// streaming) and the Moderations-API image call below take no schema.
-interface StructuredOutputFormat {
-  name: string;
-  schema: Record<string, unknown>;
-}
-
-const THREAD_DNA_RESPONSE_FORMAT: StructuredOutputFormat = {
-  name: 'thread_dna',
-  schema: {
-    type: 'object',
-    required: ['questionType', 'expertiseLevel', 'topics', 'readTimeMinutes'],
-    additionalProperties: false,
-    properties: {
-      questionType: { type: 'string', enum: ['factual', 'opinion', 'technical', 'comparison', 'other'] },
-      expertiseLevel: { type: 'string', enum: ['beginner', 'intermediate', 'advanced', 'expert'] },
-      topics: { type: 'array', items: { type: 'string' }, minItems: 1, maxItems: 5 },
-      readTimeMinutes: { type: 'integer', minimum: 1 },
-    },
-  },
-};
-
-const RESOLUTION_SCORE_RESPONSE_FORMAT: StructuredOutputFormat = {
-  name: 'resolution_score',
-  schema: {
-    type: 'object',
-    required: ['score'],
-    additionalProperties: false,
-    properties: {
-      score: { type: 'integer', minimum: 0, maximum: 100 },
-    },
-  },
-};
-
-const CONFLICT_RESPONSE_FORMAT: StructuredOutputFormat = {
-  name: 'conflict_detection',
-  schema: {
-    type: 'object',
-    required: ['hasConflict', 'conflictingMessages', 'reason'],
-    additionalProperties: false,
-    properties: {
-      hasConflict: { type: 'boolean' },
-      // Nullable union: when there is no conflict the model emits null.
-      // parseConflict still validates a non-null value as a 2-tuple.
-      conflictingMessages: { type: ['array', 'null'], items: { type: 'integer' } },
-      reason: { type: ['string', 'null'] },
-    },
-  },
-};
-
-const TOXICITY_RESPONSE_FORMAT: StructuredOutputFormat = {
-  name: 'toxicity_classification',
-  schema: {
-    type: 'object',
-    required: ['toxicity'],
-    additionalProperties: false,
-    properties: {
-      toxicity: { type: 'number', minimum: 0, maximum: 1 },
-    },
-  },
-};
+// Derived from the shared zod operation schemas (lib/ai/schemas.ts) via the
+// OpenAI strict converter: additionalProperties:false, ALL properties
+// required, optional fields as nullable unions. The zod/manual parsers in
+// helpers.ts still run on the returned text afterwards as belt-and-suspenders.
+// Free-text callsites (summary, daily digest, streaming) and the
+// Moderations-API image call below take no schema.
+const THREAD_DNA_RESPONSE_FORMAT: StructuredOutputFormat = openAiFormat('thread_dna', threadDnaOperationSchema);
+const RESOLUTION_SCORE_RESPONSE_FORMAT: StructuredOutputFormat = openAiFormat('resolution_score', resolutionScoreSchema);
+const CONFLICT_RESPONSE_FORMAT: StructuredOutputFormat = openAiFormat('conflict_detection', conflictSchema);
+const TOXICITY_RESPONSE_FORMAT: StructuredOutputFormat = openAiFormat('toxicity_classification', toxicitySchema);
 
 export class OpenAIService implements AIService {
   private readonly baseUrl = 'https://api.openai.com/v1/chat/completions';
@@ -131,10 +82,11 @@ export class OpenAIService implements AIService {
   private async callOpenAI(
     systemPrompt: string,
     userContent: string,
-    maxTokens: number,
+    maxTokens: number | undefined,
     operation: string = 'openai-call',
     signal?: AbortSignal,
-    structured?: StructuredOutputFormat
+    structured?: StructuredOutputFormat,
+    jsonMode?: boolean
   ): Promise<string> {
     const start = Date.now();
     // No external timer here: withRetry owns the per-attempt timeout. The
@@ -150,7 +102,7 @@ export class OpenAIService implements AIService {
               { role: 'system', content: systemPrompt },
               { role: 'user', content: userContent },
             ],
-            max_tokens: maxTokens,
+            ...(maxTokens !== undefined ? { max_tokens: maxTokens } : {}),
             temperature: 0.4,
             ...(structured
               ? {
@@ -159,7 +111,9 @@ export class OpenAIService implements AIService {
                     json_schema: { name: structured.name, strict: true, schema: structured.schema },
                   },
                 }
-              : {}),
+              : jsonMode
+                ? { response_format: { type: 'json_object' } }
+                : {}),
           }),
           signal: retrySignal,
         });
@@ -178,16 +132,35 @@ export class OpenAIService implements AIService {
     );
 
     const latencyMs = Date.now() - start;
-    logAiUsage({
-      operation,
-      provider: 'openai',
-      model: this.model,
-      inputTokens: data.usage?.prompt_tokens ?? 0,
-      outputTokens: data.usage?.completion_tokens ?? 0,
-      latencyMs,
-    }).catch((e) => logger.warn('[OpenAIService] usage log failed', { error: e }));
+    logAiUsageSafe(
+      {
+        operation,
+        provider: 'openai',
+        model: this.model,
+        inputTokens: data.usage?.prompt_tokens ?? 0,
+        outputTokens: data.usage?.completion_tokens ?? 0,
+        latencyMs,
+      },
+      '[OpenAIService] usage log failed'
+    );
 
     return data.choices[0]?.message?.content ?? '';
+  }
+
+  async generateText(prompt: string, opts?: GenerateTextOptions): Promise<string> {
+    // Single configured model: opts.model is a Gemini-side concept (the
+    // keyed-LLM failover always pairs a Gemini model request with this
+    // service's configured OpenAI model, matching the old text.ts seam).
+    const text = await this.callOpenAI(
+      '',
+      prompt,
+      undefined,
+      opts?.operation ?? 'generate-text',
+      opts?.signal,
+      undefined,
+      opts?.jsonMode
+    );
+    return text.trim();
   }
 
   async generateStreamingResponse(
@@ -224,54 +197,9 @@ export class OpenAIService implements AIService {
         throw new Error(`OpenAI ${streamingResponse.status}: ${streamingResponse.statusText}`);
       }
 
-      const streamReader = streamingResponse.body?.getReader();
-      if (streamReader === undefined || streamReader === null) throw new Error('No response body from OpenAI');
-
-      const textDecoder = new TextDecoder();
-      let sseBuffer = '';
-
-      while (true) {
-        const { done, value } = await streamReader.read();
-        if (done) break;
-
-        resetStall();
-        sseBuffer += textDecoder.decode(value, { stream: true });
-        const sseLines = sseBuffer.split('\n');
-        const remainingBuffer = sseLines.pop() ?? '';
-        sseBuffer = remainingBuffer;
-
-        for (const sseLine of sseLines) {
-          const trimmedLine = sseLine.trim();
-          if (!trimmedLine.startsWith('data: ')) continue;
-          const jsonPayload = trimmedLine.slice(6).trim();
-          if (jsonPayload === '[DONE]') continue;
-          try {
-            const parsedPayload = JSON.parse(jsonPayload);
-            const deltaText = parsedPayload.choices[0]?.delta?.content;
-            if (deltaText !== undefined && deltaText !== null && deltaText.length > 0) onChunk(deltaText);
-          } catch {
-            // Malformed SSE chunk — skip silently
-          }
-        }
-      }
+      await readOpenAiSseStream(streamingResponse.body, onChunk, { resetStall });
     } catch (streamError) {
-      let errorDetail: Record<string, unknown>;
-      if (streamError instanceof Error) {
-        let stackPreview = '';
-        if (streamError.stack !== undefined) {
-          stackPreview = streamError.stack.split('\n').slice(0, 3).join(' | ');
-        }
-        errorDetail = { message: streamError.message, name: streamError.name, stack: stackPreview };
-      } else {
-        let rawText: string;
-        try {
-          rawText = JSON.stringify(streamError) ?? String(streamError);
-        } catch {
-          rawText = String(streamError);
-        }
-        errorDetail = { raw: rawText };
-      }
-      logger.error('[OpenAIService.generateStreamingResponse]', errorDetail);
+      logger.error('[OpenAIService.generateStreamingResponse]', formatStreamError(streamError));
       throw streamError;
     } finally {
       clear();
@@ -296,8 +224,7 @@ export class OpenAIService implements AIService {
 
   async generateThreadSummary(messages: MessageInput[], signal?: AbortSignal): Promise<string> {
     try {
-      const summarizerService = getLangChainService();
-      return await summarizerService.generateThreadSummary(messages);
+      return await generateThreadSummaryWithService(this, messages, signal);
     } catch (error) {
       logger.warn('[OpenAIService.generateThreadSummary] thread summarizer failed, falling back to basic', {
         error,

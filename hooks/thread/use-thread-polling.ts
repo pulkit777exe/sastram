@@ -22,12 +22,19 @@ interface InternalPollingOptions extends UseThreadPollingOptions {
   onStaleChange?: (stale: boolean) => void;
 }
 
-// Adaptive polling: 20s base → 60s after 3 empty polls, 3s when AI pending, paused when tab hidden
+// Adaptive polling: 20s base → 60s after 3 empty polls, 3s when AI in flight (queued/streaming/pending), paused when tab hidden
 const BASE_INTERVAL_MS = 20_000;
 const FAST_INTERVAL_MS = 3_000;
 const MAX_INTERVAL_MS = 60_000;
 const BACKOFF_MULTIPLIER = 2;
 const BACKOFF_THRESHOLD = 3;
+
+function isFastPollMode(aiInlineStatus: AiInlineStatusMap): boolean {
+  // Fast-poll while any AI reply is in flight (queued/streaming, not just pending).
+  return Object.values(aiInlineStatus).some(
+    (status) => status === 'pending' || status === 'queued' || status === 'streaming'
+  );
+}
 
 function syncThreadPolling(options: InternalPollingOptions): () => void {
   const {
@@ -57,7 +64,7 @@ function syncThreadPolling(options: InternalPollingOptions): () => void {
 
   // Single poll attempt — updates backoff counters and merges new messages
   async function pollOnce(): Promise<void> {
-    const isFastMode = Object.values(aiInlineStatusRef.current).includes('pending');
+    const isFastMode = isFastPollMode(aiInlineStatusRef.current);
     try {
       const since = lastMessageTimestampRef.current;
       const result = await backfillThreadMessages({ threadId, since });
@@ -126,7 +133,7 @@ function syncThreadPolling(options: InternalPollingOptions): () => void {
   function scheduleNext(): void {
     if (cancelled) return;
     clearScheduled();
-    const isFastMode = Object.values(aiInlineStatusRef.current).includes('pending');
+    const isFastMode = isFastPollMode(aiInlineStatusRef.current);
     const delay = isFastMode ? FAST_INTERVAL_MS : currentInterval;
     timeoutId = setTimeout(async () => {
       timeoutId = null;

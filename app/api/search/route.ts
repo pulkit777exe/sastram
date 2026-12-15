@@ -1,10 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { ok, fail, HTTP_STATUS } from '@/lib/utils/api-response';
-import { searchThreads, searchMessages, searchUsers } from '@/modules/search/repository';
+import { searchThreads, searchMessages, searchUsers } from '@/modules/search';
 import { getSession } from '@/modules/auth';
 import { logger } from '@/lib/infrastructure/logger';
 import { rateLimit } from '@/lib/services/rate-limit';
 import { getRequestIp } from '@/lib/utils/request-ip';
+import type { Role } from '@prisma/client';
 
 async function checkRateLimitOrThrow(key: string): Promise<NextResponse | null> {
   const rateLimitResult = await rateLimit(`search:${key}`);
@@ -71,14 +72,14 @@ async function handleSearchByType(
   threadId: string | undefined,
   limit: number,
   offset: number,
-  viewer: { id: string; role: unknown } | null
+  viewer: { id: string; role: Role } | null
 ) {
   if (type === 'threads') {
-    const result = await searchThreads(q, limit, offset, undefined, viewer?.id, viewer?.role as never);
+    const result = await searchThreads(q, limit, offset, undefined, viewer?.id, viewer?.role);
     return NextResponse.json(ok(result));
   }
   if (type === 'messages') {
-    const result = await searchMessages(q, threadId, limit, offset, viewer?.id, viewer?.role as never);
+    const result = await searchMessages(q, threadId, limit, offset, viewer?.id, viewer?.role);
     return NextResponse.json(ok(result));
   }
   if (type === 'users') {

@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { fail, HTTP_STATUS } from '@/lib/utils/api-response';
-import { getCollection } from '@/modules/collections/repository';
+import { getCollection } from '@/modules/collections';
 import { withCollectionsHandler, parseRouteId } from '@/modules/collections/handler';
 import { collectionIdSchema } from '@/modules/collections/schemas';
 import { toMarkdown } from '@/modules/collections/metadata';

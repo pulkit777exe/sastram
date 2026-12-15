@@ -1,7 +1,7 @@
 import { notFound, redirect } from 'next/navigation';
 import Link from 'next/link';
 import { getSession } from '@/modules/auth';
-import { getCollection } from '@/modules/collections/repository';
+import { getCollection } from '@/modules/collections';
 import { Bookmark, Search, Download, FolderOpen, ArrowLeft, Calendar, Layers } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';

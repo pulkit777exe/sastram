@@ -26,8 +26,10 @@ export function aiInlineStatusReducer(state: AiInlineStatusMap, action: AiInline
       return next;
     }
     case 'timeout': {
-      // TIMEOUT only transitions pending -> failed; every other state is left alone.
-      if (state[action.messageId] !== 'pending') return state;
+      // TIMEOUT expires every in-flight state (queued/streaming/pending) to
+      // failed; terminal states (failed/limited) are left alone.
+      const current = state[action.messageId];
+      if (current !== 'queued' && current !== 'streaming' && current !== 'pending') return state;
       return { ...state, [action.messageId]: 'failed' };
     }
     default:
@@ -97,6 +99,8 @@ export function useAiInlineStatus(options?: UseAiInlineStatusOptions) {
     [armTimeout, clearTimer]
   );
 
+  // Name kept for existing callers (useThreadSync); semantics now follow the
+  // reducer 'timeout' transition: queued/streaming/pending -> failed.
   const markFailedIfPending = useCallback((messageId: string) => {
     setStatus((prev) => aiInlineStatusReducer(prev, { type: 'timeout', messageId }));
   }, []);

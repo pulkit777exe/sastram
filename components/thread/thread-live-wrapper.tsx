@@ -240,6 +240,22 @@ export function ThreadLiveWrapper({
     isAtBottom,
   });
 
+  // Receipt increment: poll arrivals (new ids not from the current user)
+  // bump unread. First run only seeds the id set (initial render is not "new");
+  // id-set diff (not length) keeps load-older prepends from miscounting.
+  const prevLiveMessageIdsRef = useRef<Set<string> | null>(null);
+  const notifyNewMessages = readReceipts.notifyNewMessages;
+  useEffect(() => {
+    const currentIds = new Set(liveMessages.map((m) => m.id));
+    const prevIds = prevLiveMessageIdsRef.current;
+    prevLiveMessageIdsRef.current = currentIds;
+    if (prevIds === null) return;
+    const incoming = liveMessages.filter((m) => !prevIds.has(m.id) && m.senderId !== currentUser.id);
+    if (incoming.length > 0) {
+      notifyNewMessages(incoming);
+    }
+  }, [liveMessages, currentUser.id, notifyNewMessages]);
+
   // Derived — cheap, no memo needed
   const pinnedMessage = liveMessages.find((m) => m.isPinned) ?? null;
 

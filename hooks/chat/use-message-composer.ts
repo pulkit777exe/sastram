@@ -176,6 +176,7 @@ export function useMessageComposer(options: UseMessageComposerOptions): UseMessa
       setIsSubmitting(true);
       setError(null);
 
+      try {
       const data = formData ?? new FormData();
       data.set('threadId', threadId);
       data.set('content', messageContent);
@@ -213,7 +214,6 @@ export function useMessageComposer(options: UseMessageComposerOptions): UseMessa
             }
           } else {
             toasts.error('Failed to upload file');
-            setIsSubmitting(false);
             onMessageError?.(tempId);
             setContent(prevContent);
             mentions.setMentionedUserIds(prevMentions);
@@ -221,7 +221,6 @@ export function useMessageComposer(options: UseMessageComposerOptions): UseMessa
           }
         } catch {
           toasts.error('Failed to upload file');
-          setIsSubmitting(false);
           onMessageError?.(tempId);
           setContent(prevContent);
           mentions.setMentionedUserIds(prevMentions);
@@ -237,8 +236,19 @@ export function useMessageComposer(options: UseMessageComposerOptions): UseMessa
         data.set('clientStreams', '1');
       }
 
-      const result = await postMessage(data);
-      setIsSubmitting(false);
+      let result;
+      try {
+        result = await postMessage(data);
+      } catch {
+        // Wedge fix: a thrown post must restore the draft like the
+        // result.error branch below, not strand the optimistic message.
+        onMessageError?.(tempId);
+        setContent(prevContent);
+        mentions.setMentionedUserIds(prevMentions);
+        setError('Failed to post message');
+        toasts.error('Failed to post message');
+        return;
+      }
 
       if (result?.error) {
         onMessageError?.(tempId);
@@ -300,6 +310,11 @@ export function useMessageComposer(options: UseMessageComposerOptions): UseMessa
         if (result.data.aiInlineLimited) {
           toasts.aiInlineRateLimit();
         }
+      }
+      } finally {
+        // Always release the submitting wedge (upload-fail returns and
+        // thrown posts included); draft-restore semantics stay above.
+        setIsSubmitting(false);
       }
     },
     [

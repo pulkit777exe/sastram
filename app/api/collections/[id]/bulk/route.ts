@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { ok, HTTP_STATUS } from '@/lib/utils/api-response';
 import { AppError } from '@/lib/utils/errors';
-import { addManyToCollection } from '@/modules/collections/repository';
+import { addManyToCollection } from '@/modules/collections';
 import { prismaCollectionPolicy } from '@/modules/collections/policy';
 import { withCollectionsHandler, parseRouteId, parseWith } from '@/modules/collections/handler';
 import { savePayloadSchema, collectionIdSchema } from '@/modules/collections/schemas';

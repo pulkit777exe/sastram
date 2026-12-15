@@ -74,6 +74,30 @@ function buildMessagePatch(existing: Message, incoming: Message): Partial<Messag
     patch.factCheckStatus = incoming.factCheckStatus;
     changed = true;
   }
+  if (existing.isLiked !== incoming.isLiked) {
+    patch.isLiked = incoming.isLiked;
+    changed = true;
+  }
+  if (existing.isAiResponse !== incoming.isAiResponse) {
+    patch.isAiResponse = incoming.isAiResponse;
+    changed = true;
+  }
+  if (
+    existing.sender?.id !== incoming.sender?.id ||
+    existing.sender?.name !== incoming.sender?.name ||
+    existing.sender?.image !== incoming.sender?.image
+  ) {
+    patch.sender = incoming.sender;
+    changed = true;
+  }
+  if (JSON.stringify(existing.reactions ?? null) !== JSON.stringify(incoming.reactions ?? null)) {
+    patch.reactions = incoming.reactions;
+    changed = true;
+  }
+  if (JSON.stringify(existing.poll ?? null) !== JSON.stringify(incoming.poll ?? null)) {
+    patch.poll = incoming.poll;
+    changed = true;
+  }
   if (existing.truncated !== incoming.truncated) {
     patch.truncated = incoming.truncated;
     changed = true;
@@ -217,16 +241,19 @@ export function useThreadMessages({
 
   const mergeBackfill = useCallback(
     (newMessages: Message[]) => {
-      let hasNew = false;
-      setLiveMessages((prev) => {
-        const { merged, hasNew: foundNew } = mergeMessages(prev, newMessages);
-        hasNew = foundNew;
-        if (foundNew) {
-          lastMessageTimestampRef.current = new Date(merged[merged.length - 1].createdAt).toISOString();
-        }
-        return merged;
-      });
-      return hasNew;
+      // Purity: compute hasNew + timestamp advancement OUTSIDE the setState
+      // updater (updaters may run twice under StrictMode and must stay pure).
+      // Derive from the ref snapshot and sync the ref synchronously so
+      // consecutive merges compose before the next render/effect flush.
+      const { merged, hasNew } = mergeMessages(liveMessagesRef.current, newMessages);
+      if (!hasNew) return false;
+      liveMessagesRef.current = merged;
+      const last = merged[merged.length - 1];
+      if (last) {
+        lastMessageTimestampRef.current = new Date(last.createdAt).toISOString();
+      }
+      setLiveMessages(merged);
+      return true;
     },
     []
   );

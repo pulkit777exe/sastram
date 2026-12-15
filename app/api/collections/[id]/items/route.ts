@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { ok } from '@/lib/utils/api-response';
-import { addToCollection, removeFromCollection } from '@/modules/collections/repository';
+import { addToCollection, removeFromCollection } from '@/modules/collections';
 import { prismaCollectionPolicy } from '@/modules/collections/policy';
 import { withCollectionsHandler, parseRouteId, parseJsonBody, parseQueryParam } from '@/modules/collections/handler';
 import { savePayloadSchema, collectionIdSchema, itemIdSchema } from '@/modules/collections/schemas';

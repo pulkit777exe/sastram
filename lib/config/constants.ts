@@ -50,5 +50,4 @@ export const FILE_LIMITS = {
 
 export const DEFAULT_PAGE_SIZE = 50;
 export const MAX_PAGE_SIZE = 100;
-export const MS_PER_DAY = 24 * 60 * 60 * 1000;
-export const MS_PER_WEEK = 7 * MS_PER_DAY;
+// MS_PER_DAY/MS_PER_WEEK removed: zero importers (call sites keep local copies).

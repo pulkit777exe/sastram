@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { listThreads } from '@/modules/threads/repository';
+import { listThreads } from '@/modules/threads';
 import { ok, fail, HTTP_STATUS } from '@/lib/utils/api-response';
 import { requireSessionOrThrow } from '@/modules/auth';
 import { logger } from '@/lib/infrastructure/logger';

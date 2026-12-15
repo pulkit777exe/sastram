@@ -1,7 +1,7 @@
 import { prisma } from '@/lib/infrastructure/prisma';
 import { requireSession } from '@/modules/auth';
 import { crossReference } from '@/modules/ai-search/synthesis';
-import { createKeyedLlm } from '@/lib/ai/text';
+import { createKeyedLlm } from '@/lib/ai/keyed-llm';
 import { checkAiGuards } from '@/lib/ai/guard';
 import { AiCallPath } from '@/lib/services/ai-cost-classification';
 import { logger } from '@/lib/infrastructure/logger';
@@ -35,7 +35,7 @@ export default async function CanvasPage({
     const hasAccess = await canAccessThread(
       { threadId: thread.id, createdBy: thread.createdBy, visibility: thread.visibility as never },
       session.user.id,
-      session.user.role as never
+      session.user.role
     );
     if (!hasAccess) return null;
     const { visibility: _v, createdBy: _c, ...rest } = thread;

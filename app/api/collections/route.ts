@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { ok } from '@/lib/utils/api-response';
-import { createCollection, getUserCollections, getUserCollectionsLight } from '@/modules/collections/repository';
+import { createCollection, getUserCollections, getUserCollectionsLight } from '@/modules/collections';
 import { withCollectionsHandler, parseJsonBody } from '@/modules/collections/handler';
 import { createCollectionSchema } from '@/modules/collections/schemas';
 

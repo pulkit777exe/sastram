@@ -1,7 +1,3 @@
-import type { JobMessageData } from '@/lib/queue/types';
-
-type InitialMessage = Pick<JobMessageData, 'id' | 'content' | 'senderId' | 'sender' | 'createdAt'>;
-
 export interface ThreadActivityRecord {
   userId: string;
   type: string;
@@ -11,10 +7,8 @@ export interface ThreadActivityRecord {
 }
 
 export interface ThreadSideEffectsPort {
-  enqueueInitialAiJobs: (args: {
-    threadId: string;
-    message: InitialMessage;
-  }) => Promise<void>;
+  // enqueueInitialAiJobs removed: DNA/score jobs are written to the
+  // transactional outbox inside createThread's $transaction (write.ts).
   revalidateThreadPage: (slug: string | null) => void;
   revalidateDashboard: () => void;
   recordActivity: (args: ThreadActivityRecord) => Promise<unknown>;

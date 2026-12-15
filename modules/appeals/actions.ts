@@ -7,7 +7,8 @@ import { recordActivity } from '@/modules/activity/repository';
 import { prisma } from '@/lib/infrastructure/prisma';
 import { logger } from '@/lib/infrastructure/logger';
 import { computeHasMore } from '@/lib/db/pagination';
-import { actionFailure, actionSuccess, withValidation } from '@/lib/utils/server-action';
+import { actionFailure, actionSuccess, createServerAction } from '@/lib/utils/server-action';
+import { DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE } from '@/lib/config/constants';
 import { getBannedUsersSchema } from '@/modules/moderation';
 import { ROUTES } from '@/lib/config/routes';
 import { requireModerationRole } from '@/modules/policy';
@@ -174,9 +175,8 @@ async function notifyAppealResult(userId: string | null, approved: boolean, resp
   });
 }
 
-export const submitAppeal = withValidation(
-  createAppealSchema,
-  'submitAppeal',
+export const submitAppeal = createServerAction(
+  { schema: createAppealSchema, actionName: 'submitAppeal' },
   async ({ reason, reportId }) => {
     const session = await requireSession(false);
 
@@ -217,10 +217,10 @@ export const submitAppeal = withValidation(
   }
 );
 
-export const getAppeals = withValidation(listSchema, 'getAppeals', async (filters) => {
+export const getAppeals = createServerAction({ schema: listSchema, actionName: 'getAppeals' }, async (filters) => {
   await requireModerationRole();
 
-  const limit = Math.min(filters.limit || 50, 100);
+  const limit = Math.min(filters.limit || DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE);
   const offset = filters.offset || 0;
 
   const [appeals, totalCount] = await listPendingAppeals(limit, offset);
@@ -240,9 +240,8 @@ export const getAppeals = withValidation(listSchema, 'getAppeals', async (filter
   });
 });
 
-export const resolveAppeal = withValidation(
-  resolveAppealSchema,
-  'resolveAppeal',
+export const resolveAppeal = createServerAction(
+  { schema: resolveAppealSchema, actionName: 'resolveAppeal' },
   async ({ appealId, approved, response }) => {
     const session = await requireModerationRole();
 
@@ -358,13 +357,12 @@ export const resolveAppeal = withValidation(
   }
 );
 
-export const getBannedUsers = withValidation(
-  getBannedUsersSchema,
-  'getBannedUsers',
+export const getBannedUsers = createServerAction(
+  { schema: getBannedUsersSchema, actionName: 'getBannedUsers' },
   async (filters) => {
     await requireModerationRole();
 
-    const limit = Math.min(filters.limit || 50, 100);
+    const limit = Math.min(filters.limit || DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE);
     const offset = filters.offset || 0;
 
     const whereClause = buildBannedUsersWhereClause(filters);

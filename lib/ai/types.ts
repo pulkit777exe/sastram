@@ -19,7 +19,17 @@ export interface ConflictResult {
   reason?: string;
 }
 
+export interface GenerateTextOptions {
+  model?: string;
+  jsonMode?: boolean;
+  signal?: AbortSignal;
+  /** Usage-log operation label (defaults to 'generate-text'). */
+  operation?: string;
+}
+
 export interface AIService {
+  /** Raw single-prompt generation (trimmed). Throw on provider failure. */
+  generateText(prompt: string, opts?: GenerateTextOptions): Promise<string>;
   generateSummary(content: string, signal?: AbortSignal): Promise<string>;
   generateThreadSummary(messages: MessageInput[], signal?: AbortSignal): Promise<string>;
   generateDailyDigest(messages: MessageInput[], signal?: AbortSignal): Promise<string>;

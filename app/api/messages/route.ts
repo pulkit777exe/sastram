@@ -10,6 +10,7 @@ import { AppError } from '@/lib/utils/errors';
 import { logger } from '@/lib/infrastructure/logger';
 import { sanitize, store } from '@/lib/attachments';
 import { FILE_LIMITS } from '@/lib/config/constants';
+import { MAX_CONTENT_LENGTH } from '@/modules/messages/schemas';
 
 async function authenticateRequest() {
   return requireSessionOrThrow();
@@ -32,8 +33,8 @@ function validateFormInputs(formData: FormData): { threadId: string; rawContent:
     return NextResponse.json(fail('VALIDATION_ERROR', 'Invalid threadId'), { status: HTTP_STATUS.BAD_REQUEST });
   }
   const rawContent = formData.get('content') as string;
-  if (rawContent && rawContent.length > 5000) {
-    return NextResponse.json(fail('VALIDATION_ERROR', 'Content too long (max 5000)'), { status: HTTP_STATUS.BAD_REQUEST });
+  if (rawContent && rawContent.length > MAX_CONTENT_LENGTH) {
+    return NextResponse.json(fail('VALIDATION_ERROR', `Content too long (max ${MAX_CONTENT_LENGTH})`), { status: HTTP_STATUS.BAD_REQUEST });
   }
   const parentId = formData.get('parentId') as string | null;
   if (parentId && !/^c[a-z0-9]{24}$/.test(parentId)) {

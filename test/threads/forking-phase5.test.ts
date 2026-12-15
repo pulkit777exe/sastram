@@ -7,7 +7,6 @@ const fakeSideEffects = {
   copyThreadTags: async () => {},
   revalidateThreadPage: () => {},
   revalidateDashboard: () => {},
-  enqueueInitialAiJobs: async () => {},
   recordActivity: async () => ({}) as any,
   refreshExpertise: () => {},
 };
