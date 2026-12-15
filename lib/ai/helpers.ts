@@ -154,9 +154,10 @@ function clampScore(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value));
 }
 
-// Unparseable toxicity output is NOT evidence of safety. 0.7 is the default
-// REVIEW threshold in moderation.ts (MLClassifier: >=0.5 FLAG, >=threshold
-// REVIEW, >=0.9 BLOCK), so a parse failure lands in review instead of ALLOW.
+// Legacy parse-failure sentinel, retained only for parseToxicity's exported
+// compatibility behavior. classifyToxicity implementations must NOT use it:
+// they use parseToxicityStrict and throw on unparseable output so callers can
+// distinguish AI degradation (fail-open past regex) from toxicity evidence.
 export const TOXICITY_PARSE_FAILURE_SCORE = 0.7;
 
 export function parseToxicity(responseText: string): number {
@@ -164,6 +165,15 @@ export function parseToxicity(responseText: string): number {
   if (toxicityMatch === null || toxicityMatch[1] === undefined) return TOXICITY_PARSE_FAILURE_SCORE;
   const parsedScore = parseFloat(toxicityMatch[1]);
   if (isNaN(parsedScore)) return TOXICITY_PARSE_FAILURE_SCORE;
+  return clampScore(parsedScore, MIN_TOXICITY_SCORE, MAX_TOXICITY_SCORE);
+}
+
+/** Strict variant for classifyToxicity: null means unparseable (caller throws). */
+export function parseToxicityStrict(responseText: string): number | null {
+  const toxicityMatch = responseText.match(/"toxicity"\s*:\s*(-?[0-9.]+)/i);
+  if (toxicityMatch === null || toxicityMatch[1] === undefined) return null;
+  const parsedScore = parseFloat(toxicityMatch[1]);
+  if (isNaN(parsedScore)) return null;
   return clampScore(parsedScore, MIN_TOXICITY_SCORE, MAX_TOXICITY_SCORE);
 }
 

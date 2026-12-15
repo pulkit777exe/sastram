@@ -1,31 +1,40 @@
-import { expect } from 'chai';
-import sinon from 'sinon';
-import { TOXICITY_PARSE_FAILURE_SCORE } from '@/lib/ai/helpers';
+import { describe, it, beforeEach, afterEach, expect, vi, type Mock } from 'vitest';
 
-describe('AI Service — classifyToxicity', function () {
-  this.timeout(10000);
+// Contract: classifyToxicity throws on AI failure/unparseable output (never a
+// sentinel score); MLClassifier catches throws as degraded REVIEW.
+async function expectClassifyThrows(fn: () => Promise<number>): Promise<Error> {
+  try {
+    await fn();
+  } catch (error) {
+    expect(error).to.be.instanceOf(Error);
+    return error as Error;
+  }
+  throw new Error('expected classifyToxicity to throw');
+}
+
+describe('AI Service — classifyToxicity', { timeout: 10000 }, function () {
 
   afterEach(function () {
-    sinon.restore();
+    vi.restoreAllMocks();
   });
 
   describe('GeminiService — classifyToxicity parsing', function () {
-    function makeGeminiService() {
-      const { GeminiService } = require('@/lib/ai') as {
-        GeminiService: new () => { ai: { models: { generateContent: sinon.SinonStub } }; classifyToxicity: (text: string) => Promise<number> };
+    async function makeGeminiService() {
+      const { GeminiService } = (await import('@/lib/ai')) as unknown as {
+        GeminiService: new () => { ai: { models: { generateContent: Mock } }; classifyToxicity: (text: string) => Promise<number> };
       };
       const service = new GeminiService();
       service.ai = {
         models: {
-          generateContent: sinon.stub(),
+          generateContent: vi.fn(),
         },
       };
       return { service, stub: service.ai.models.generateContent };
     }
 
     it('parses valid JSON toxicity response', async function () {
-      const { service, stub } = makeGeminiService();
-      stub.resolves({
+      const { service, stub } = await makeGeminiService();
+      stub.mockResolvedValue({
         text: '{"toxicity": 0.85}',
         usageMetadata: { promptTokenCount: 0, candidatesTokenCount: 0 },
       });
@@ -35,8 +44,8 @@ describe('AI Service — classifyToxicity', function () {
     });
 
     it('clamps score > 1 to 1', async function () {
-      const { service, stub } = makeGeminiService();
-      stub.resolves({
+      const { service, stub } = await makeGeminiService();
+      stub.mockResolvedValue({
         text: '{"toxicity": 1.5}',
         usageMetadata: { promptTokenCount: 0, candidatesTokenCount: 0 },
       });
@@ -46,8 +55,8 @@ describe('AI Service — classifyToxicity', function () {
     });
 
     it('clamps negative score to 0', async function () {
-      const { service, stub } = makeGeminiService();
-      stub.resolves({
+      const { service, stub } = await makeGeminiService();
+      stub.mockResolvedValue({
         text: '{"toxicity": -0.5}',
         usageMetadata: { promptTokenCount: 0, candidatesTokenCount: 0 },
       });
@@ -56,38 +65,37 @@ describe('AI Service — classifyToxicity', function () {
       expect(score).to.equal(0);
     });
 
-    // Failure/unparseable => REVIEW-equivalent sentinel (0.7), never silent ALLOW (0).
-    it('returns the failure sentinel when AI call fails', async function () {
-      const { service, stub } = makeGeminiService();
-      stub.rejects(new Error('API error'));
+    it('throws when AI call fails', async function () {
+      const { service, stub } = await makeGeminiService();
+      stub.mockRejectedValue(new Error('API error'));
 
-      const score = await service.classifyToxicity('Any content');
-      expect(score).to.equal(TOXICITY_PARSE_FAILURE_SCORE);
+      const error = await expectClassifyThrows(() => service.classifyToxicity('Any content'));
+      expect(error.message).to.equal('API error');
     });
 
-    it('returns the failure sentinel when response has no toxicity field', async function () {
-      const { service, stub } = makeGeminiService();
-      stub.resolves({
+    it('throws when response has no toxicity field', async function () {
+      const { service, stub } = await makeGeminiService();
+      stub.mockResolvedValue({
         text: '{"result": "safe"}',
         usageMetadata: { promptTokenCount: 0, candidatesTokenCount: 0 },
       });
 
-      const score = await service.classifyToxicity('Content');
-      expect(score).to.equal(TOXICITY_PARSE_FAILURE_SCORE);
+      const error = await expectClassifyThrows(() => service.classifyToxicity('Content'));
+      expect(error.message).to.equal('unparseable-toxicity-response');
     });
   });
 
   describe('OpenAIService — classifyToxicity parsing', function () {
-    let fetchStub: sinon.SinonStub;
+    let fetchStub: Mock;
 
     beforeEach(function () {
-      fetchStub = sinon.stub(globalThis, 'fetch');
+      fetchStub = vi.spyOn(globalThis, 'fetch');
     });
 
     function mockOpenAIResponse(body: string) {
-      fetchStub.resolves({
+      fetchStub.mockResolvedValue({
         ok: true,
-        json: sinon.stub().resolves({
+        json: vi.fn().mockResolvedValue({
           choices: [{ message: { content: body } }],
         }),
       } as unknown as Response);
@@ -111,23 +119,32 @@ describe('AI Service — classifyToxicity', function () {
       expect(score).to.equal(1);
     });
 
-    // Failure/unparseable => REVIEW-equivalent sentinel (0.7), never silent ALLOW (0).
-    it('returns the failure sentinel when AI call fails', async function () {
+    it('throws when AI call fails', async function () {
       const { OpenAIService } = await import('@/lib/ai');
       const service = new OpenAIService('test-key');
-      fetchStub.rejects(new Error('API timeout'));
+      fetchStub.mockRejectedValue(new Error('API timeout'));
 
-      const score = await service.classifyToxicity('Any content');
-      expect(score).to.equal(TOXICITY_PARSE_FAILURE_SCORE);
+      const error = await expectClassifyThrows(() => service.classifyToxicity('Any content'));
+      expect(error.message).to.equal('API timeout');
     });
 
-    it('returns the failure sentinel when response has no toxicity field', async function () {
+    it('throws when response has no toxicity field', async function () {
       const { OpenAIService } = await import('@/lib/ai');
       const service = new OpenAIService('test-key');
       mockOpenAIResponse('{"error": "invalid"}');
 
-      const score = await service.classifyToxicity('Content');
-      expect(score).to.equal(TOXICITY_PARSE_FAILURE_SCORE);
+      const error = await expectClassifyThrows(() => service.classifyToxicity('Content'));
+      expect(error.message).to.equal('unparseable-toxicity-response');
+    });
+  });
+
+  describe('NoOpAIService — classifyToxicity', function () {
+    it('throws ai-not-configured', async function () {
+      const { NoOpAIService } = await import('@/lib/ai/noop');
+      const service = new NoOpAIService();
+
+      const error = await expectClassifyThrows(() => service.classifyToxicity('Content'));
+      expect(error.message).to.equal('ai-not-configured');
     });
   });
 });

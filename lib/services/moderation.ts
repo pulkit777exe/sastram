@@ -52,6 +52,10 @@ export type ModerationResult = {
     attachments?: Array<{ id: string; url: string; type: string; name: string | null; size: bigint | null }>;
   } | null;
   pendingModeration?: boolean;
+  // True only for REVIEW caused by ML degradation (no key, spend cap, throw,
+  // unparseable output) — not toxicity evidence. Pipeline fail-opens these
+  // past the regex cheap-path; evidence REVIEW/FLAG/BLOCK still reject.
+  degradedMl?: boolean;
 };
 
 export class RateLimitFilter {
@@ -158,6 +162,9 @@ export class RegexFilter {
   }
 }
 
+// Policy: evidence verdicts (toxicity thresholds) reject/block; degradation
+// verdicts (degraded:true — no key, spend cap, throw, unparseable) fail open
+// past the already-passed regex cheap-path so AI health never gates posting.
 export class MLClassifier {
   async analyze(
     message: MessageLike,
@@ -167,6 +174,7 @@ export class MLClassifier {
     severity: 'LOW' | 'MEDIUM' | 'HIGH' | 'CRITICAL';
     confidence: number;
     categories: string[];
+    degraded?: boolean;
   }> {
     if (!env.CONTENT_MODERATION_ENABLED) {
       return {
@@ -174,6 +182,7 @@ export class MLClassifier {
         severity: 'LOW',
         confidence: 0,
         categories: [],
+        degraded: false,
       };
     }
 
@@ -181,21 +190,18 @@ export class MLClassifier {
     // unconditionally silently disabled ML moderation on OpenAI deployments.
     const providerKey = env.AI_PROVIDER === 'gemini' ? env.GEMINI_API_KEY : env.OPENAI_API_KEY;
     if (!providerKey) {
-      // Fail safe: regex moderation still ran, but an enabled ML layer with no
-      // key is reduced coverage, not a clean bill of health.
       return {
         action: 'REVIEW',
         severity: 'LOW',
         confidence: 0,
         categories: ['provider-not-configured'],
+        degraded: true,
       };
     }
 
     try {
-      // Moderation is classified CHEAP so the cost gate normally passes, but
-      // production fails closed when the shared spend counter is unavailable.
-      // Do not call the provider in that case; surface the reduced coverage as
-      // REVIEW instead of silently pretending the content was classified.
+      // CHEAP cost gate; when the spend counter is unavailable/reached, do
+      // not call the provider — degraded REVIEW (fail-open past regex).
       const moderationCost = classifyAiCallCost(AiCallPath.TEXT_TOXICITY_MODERATION).estimatedCostUsd;
       const spendCap = await consumeSpendCap(moderationCost);
       if (!spendCap.allowed) {
@@ -205,6 +211,7 @@ export class MLClassifier {
           severity: 'LOW',
           confidence: 0,
           categories: ['spend-cap-unavailable'],
+          degraded: true,
         };
       }
 
@@ -213,11 +220,20 @@ export class MLClassifier {
       const historyText = formattedHistory.join('\n');
       const threadText = `${historyText}\nNew message: ${message.content}`;
 
-      let toxicity = 0;
+      let toxicity: number;
       try {
         toxicity = await aiService.classifyToxicity(threadText);
       } catch (error) {
-        logger.warn('Could not analyze content, defaulting to safe:', error);
+        // Never silent ALLOW without a trace: degraded REVIEW (allowed by
+        // the processor past regex), logged server-side with the reason.
+        logger.warn('moderation degraded: classifier-error', error);
+        return {
+          action: 'REVIEW',
+          severity: 'LOW',
+          confidence: 0,
+          categories: ['classifier-error'],
+          degraded: true,
+        };
       }
 
       // Clamp toxicity to valid confidence range.
@@ -228,23 +244,24 @@ export class MLClassifier {
       const threshold = env.MODERATION_CONFIDENCE_THRESHOLD || 0.7;
 
       if (confidence >= TOXICITY_BLOCK_THRESHOLD) {
-        return { action: 'BLOCK', severity: 'HIGH', confidence, categories: ['toxicity', 'harmful'] };
+        return { action: 'BLOCK', severity: 'HIGH', confidence, categories: ['toxicity', 'harmful'], degraded: false };
       }
       if (confidence >= threshold) {
-        return { action: 'REVIEW', severity: 'MEDIUM', confidence, categories: ['potential-violation'] };
+        return { action: 'REVIEW', severity: 'MEDIUM', confidence, categories: ['potential-violation'], degraded: false };
       }
       if (confidence >= TOXICITY_FLAG_THRESHOLD) {
-        return { action: 'FLAG', severity: 'LOW', confidence, categories: ['review-suggested'] };
+        return { action: 'FLAG', severity: 'LOW', confidence, categories: ['review-suggested'], degraded: false };
       }
 
-      return { action: 'ALLOW', severity: 'LOW', confidence, categories: [] };
+      return { action: 'ALLOW', severity: 'LOW', confidence, categories: [], degraded: false };
     } catch (error) {
-      logger.error('ML classifier error:', error);
+      logger.warn('moderation degraded: ml-error', error);
       return {
         action: 'REVIEW',
         severity: 'LOW',
         confidence: 0,
         categories: ['ml-error'],
+        degraded: true,
       };
     }
   }
@@ -370,27 +387,39 @@ export class MessageModerationPipeline {
 
     const mlWantsBlock = mlResult.action === 'BLOCK';
     const mlWantsReview = mlResult.action === 'REVIEW';
-    const shouldApplyMl = mlWantsBlock || (mlWantsReview && finalAction !== 'BLOCK');
+    const mlDegradedReview = mlWantsReview && mlResult.degraded === true;
+    // Degraded REVIEW only takes effect (as fail-open) when regex already
+    // ALLOWed; it must never mask a regex FLAG/REVIEW verdict.
+    const shouldApplyMl =
+      mlWantsBlock ||
+      (mlWantsReview && finalAction !== 'BLOCK' && (!mlDegradedReview || finalAction === 'ALLOW'));
+    let degradedMl = false;
     if (shouldApplyMl) {
       finalAction = mlResult.action;
       finalSeverity = mlResult.severity;
       reason = `ML analysis: ${mlResult.categories.join(', ')}`;
+      degradedMl = mlDegradedReview;
     }
 
-    const isAllowedAndEscalated = ctxResult.shouldEscalate && finalAction === 'ALLOW';
+    // Cheap local escalation still blocks, incl. over a degraded REVIEW.
+    const isAllowedAndEscalated =
+      ctxResult.shouldEscalate && (finalAction === 'ALLOW' || (finalAction === 'REVIEW' && degradedMl));
     if (isAllowedAndEscalated) {
       finalAction = 'REVIEW';
       finalSeverity = 'MEDIUM';
+      degradedMl = false;
       reason = `Contextual escalation: ${ctxResult.reason}`;
     }
 
+    const allowed = finalAction === 'ALLOW' || (finalAction === 'REVIEW' && degradedMl);
     return {
-      success: finalAction === 'ALLOW',
+      success: allowed,
       action: finalAction,
       severity: finalSeverity,
       confidence,
       reason,
-      pendingModeration: finalAction !== 'ALLOW',
+      pendingModeration: !allowed,
+      degradedMl,
     };
   }
 }

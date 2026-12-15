@@ -1,5 +1,4 @@
-import { describe, it } from 'mocha';
-import { expect } from 'chai';
+import { describe, it, expect } from 'vitest';
 import { isAiNotConfigured, AI_NOT_CONFIGURED_SENTINEL } from '@/lib/services/ai-sentinel';
 
 describe('AI Not Configured Sentinel', () => {

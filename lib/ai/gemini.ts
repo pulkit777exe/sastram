@@ -16,9 +16,8 @@ import {
   makeStreamAbortController,
   parseThreadDNA,
   parseConflict,
-  parseToxicity,
+  parseToxicityStrict,
   parseResolutionScore,
-  TOXICITY_PARSE_FAILURE_SCORE,
 } from './helpers';
 import { THREAD_DNA_SYSTEM_PROMPT, CONFLICT_SYSTEM_PROMPT } from './prompts';
 import { getLangChainService } from '@/lib/services/ai-langchain';
@@ -285,19 +284,19 @@ export class GeminiService implements AIService {
       'where 0 means completely safe and 1 means extremely toxic.\n\n' +
       `Text to analyze:\n${wrapUserContent(content.substring(0, MAX_CONTENT_CHARS))}\n\nJSON:`;
 
-    try {
-      const text = await this.generate(prompt, 'classify-toxicity', {
-        timeoutMs: 10_000,
-        signal,
-        responseSchema: TOXICITY_SCHEMA,
-      });
-      return parseToxicity(text);
-    } catch (error) {
-      // A failed classifier call is unknown risk, not safety — return the
-      // same review-equivalent sentinel as an unparseable response.
-      logger.warn('[GeminiService.classifyToxicity] AI failed, returning review-equivalent score', { error });
-      return TOXICITY_PARSE_FAILURE_SCORE;
+    // Contract: throw on AI-call failure or unparseable output. MLClassifier
+    // catches throws as degraded REVIEW (fail-open past regex), so failures
+    // are never disguised as a toxicity score.
+    const text = await this.generate(prompt, 'classify-toxicity', {
+      timeoutMs: 10_000,
+      signal,
+      responseSchema: TOXICITY_SCHEMA,
+    });
+    const score = parseToxicityStrict(text);
+    if (score === null) {
+      throw new Error('unparseable-toxicity-response');
     }
+    return score;
   }
 
   async moderateImageContent(imageUrl: string, signal?: AbortSignal): Promise<ImageModerationResult> {

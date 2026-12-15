@@ -12,7 +12,7 @@ import { enforceNewAccountWriteLimit } from '@/lib/services/new-account-limits';
 import { parseMentions, resolveUserMentions } from '@/modules/messages/mention-parser';
 import { infraMessageSideEffects } from '@/modules/messages/infra-effects';
 import { moderateIncomingMessage } from './moderation-hooks';
-import { createMentionsForMessage } from './mentions';
+import { createMentionsForMessage } from './mentions-internal';
 import { queueAiInlineIfRequested } from './ai-inline';
 import { filterReadableUserIds, requireWriteOrThrow } from '@/lib/thread-access';
 import { validatePollExpiry } from '@/modules/polls/validate';
@@ -102,6 +102,10 @@ async function filterValidMentionIds(mentionIds: string[]): Promise<string[]> {
   const validSet = new Set(existing.map((u) => u.id));
   return mentionIds.filter((id) => validSet.has(id));
 }
+
+// Generic copy only: never surface internal verdicts/reason codes to users;
+// server logs (moderation processor) keep the codes.
+const BLOCKED_MESSAGE = 'Message blocked by content filter';
 
 function buildBlockedResult(
   message: string,
@@ -261,9 +265,8 @@ export const postMessage = createServerAction(
         poll: validation.data.poll as { question: string; options: string[]; expiresAt?: string | Date | null } | null | undefined,
       });
       if (!moderationResult.success) {
-        const reason = moderationResult.reason ?? 'Message blocked by content filter';
         const pending = moderationResult.pendingModeration ?? null;
-        return buildBlockedResult(reason, pending);
+        return buildBlockedResult(BLOCKED_MESSAGE, pending);
       }
       return finalizePostSuccess({
         messageId: moderationResult.messageId!,

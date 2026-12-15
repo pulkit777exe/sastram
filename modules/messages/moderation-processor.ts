@@ -83,7 +83,18 @@ export class MessageService {
   ): Promise<ModerationResult> {
     const result = await this.evaluateMessage(message, context);
 
-    if (result.action !== 'ALLOW') {
+    // Degraded REVIEW (AI outage/spend/no-key, degradedMl) fail-opens past
+    // regex; evidence REVIEW/FLAG/BLOCK still reject before any write.
+    const degradedAllow = result.action === 'REVIEW' && result.degradedMl === true;
+    if (degradedAllow) {
+      logger.warn('moderation degraded', {
+        reason: result.reason,
+        threadId: message.threadId,
+        authorId: message.authorId,
+      });
+    }
+
+    if (result.action !== 'ALLOW' && !degradedAllow) {
       // No Report row: Report.messageId requires a persisted message, and
       // blocked content must never be persisted (reads filter only
       // deletedAt). The attempt is logged instead.

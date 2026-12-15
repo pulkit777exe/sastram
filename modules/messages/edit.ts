@@ -20,6 +20,10 @@ import {
   getMessageEditHistorySchema,
 } from '@/modules/messages/schemas';
 
+// Generic copy only: never surface internal verdicts/reason codes to users;
+// server logs keep the codes.
+const BLOCKED_MESSAGE = 'Message blocked by content filter';
+
 function buildBlockedResult(message: string): ActionResult<{ ok: false }> {
   return {
     data: { ok: false },
@@ -69,9 +73,15 @@ export const editMessage = createServerAction(
         content: safeContent,
         parentId: null,
       });
+      if (moderationResult.degradedMl === true) {
+        logger.warn('moderation degraded', {
+          reason: moderationResult.reason,
+          threadId: message.threadId,
+          authorId: session.user.id,
+        });
+      }
       if (!moderationResult.success) {
-        const reason = moderationResult.reason ?? 'Message blocked by content filter';
-        return buildBlockedResult(reason);
+        return buildBlockedResult(BLOCKED_MESSAGE);
       }
       await prisma.$transaction([
         prisma.messageEdit.create({

@@ -1,20 +1,54 @@
-import { describe, it, beforeEach, afterEach } from 'mocha';
-import { expect } from 'chai';
+import { describe, it, beforeEach, afterEach, expect } from 'vitest';
 import { prisma } from '@/lib/infrastructure/prisma';
 import { installFakePrisma } from '@/test/support/fake-prisma';
-
-const getMessageServiceClass = () =>
-  require('@/modules/messages/moderation-processor').MessageService as typeof import('@/modules/messages/moderation-processor').MessageService;
+import { aiService } from '@/lib/ai';
+import { GeminiService } from '@/lib/ai/gemini';
+import { OpenAIService } from '@/lib/ai/openai';
+import { MessageService } from '@/modules/messages/moderation-processor';
+import { resetEnvCache } from '@/lib/config/env';
 
 describe('MessageService moderation gate-then-write', () => {
   let restorePrisma: () => void;
   let transactionCalls: number;
   let messageCreateCalls: number;
   let origTransaction: unknown;
+  let savedEnv: Record<string, string | undefined>;
+  let origClassifyToxicity: typeof aiService.classifyToxicity;
+  let origGeminiClassify: unknown;
+  let origOpenAIClassify: unknown;
+
+  const ML_ENV_KEYS = ['CONTENT_MODERATION_ENABLED', 'GEMINI_API_KEY', 'OPENAI_API_KEY', 'AI_PROVIDER'] as const;
+
+  // Vitest isolates each test file's module graph, so the statically
+  // imported aiService singleton IS the instance the processor calls.
+  function freshAiService() {
+    return aiService;
+  }
+
+  // Enable ML moderation and stub the provider seam (aiService singleton used
+  // by MLClassifier). providerKey:false exercises the missing-key short-circuit.
+  function enableMlWithToxicity(impl: () => Promise<number>, opts: { providerKey?: boolean } = {}) {
+    process.env.CONTENT_MODERATION_ENABLED = 'true';
+    process.env.AI_PROVIDER = 'gemini';
+    if (opts.providerKey === false) {
+      delete process.env.GEMINI_API_KEY;
+    } else {
+      process.env.GEMINI_API_KEY = 'test-gemini-key';
+    }
+    const fresh = freshAiService();
+    (fresh as unknown as { classifyToxicity: typeof aiService.classifyToxicity }).classifyToxicity = impl;
+    GeminiService.prototype.classifyToxicity = impl;
+    OpenAIService.prototype.classifyToxicity = impl;
+    resetEnvCache();
+  }
 
   beforeEach(() => {
     transactionCalls = 0;
     messageCreateCalls = 0;
+    savedEnv = Object.fromEntries(ML_ENV_KEYS.map((key) => [key, process.env[key]]));
+    origClassifyToxicity = freshAiService().classifyToxicity;
+    origGeminiClassify = GeminiService.prototype.classifyToxicity;
+    origOpenAIClassify = OpenAIService.prototype.classifyToxicity;
     restorePrisma = installFakePrisma({
       'moderationRule.findMany': async () => [
         { id: 'rule-1', pattern: 'blockedword', action: 'BLOCK', severity: 'HIGH', category: 'test' },
@@ -38,10 +72,23 @@ describe('MessageService moderation gate-then-write', () => {
   afterEach(() => {
     (prisma as unknown as Record<string, unknown>).$transaction = origTransaction;
     restorePrisma();
+    (freshAiService() as unknown as { classifyToxicity: typeof aiService.classifyToxicity }).classifyToxicity =
+      origClassifyToxicity;
+    GeminiService.prototype.classifyToxicity = origGeminiClassify as typeof GeminiService.prototype.classifyToxicity;
+    OpenAIService.prototype.classifyToxicity = origOpenAIClassify as typeof OpenAIService.prototype.classifyToxicity;
+    for (const key of ML_ENV_KEYS) {
+      const value = savedEnv[key];
+      if (value === undefined) {
+        delete process.env[key];
+      } else {
+        process.env[key] = value;
+      }
+    }
+    resetEnvCache();
   });
 
   it('BLOCK verdict returns before any message/poll/counter write', async () => {
-    const service = new (getMessageServiceClass())();
+    const service = new MessageService();
     const result = await service.processMessage(
       { content: 'this contains blockedword', authorId: 'gate-user-1', threadId: 'thread-1', parentId: null },
       { threadId: 'thread-1', participantIds: ['gate-user-1'], recentHistory: [] }
@@ -56,7 +103,7 @@ describe('MessageService moderation gate-then-write', () => {
   });
 
   it('evaluateMessage (edit path) returns the verdict without writes', async () => {
-    const service = new (getMessageServiceClass())();
+    const service = new MessageService();
 
     const blocked = await service.evaluateMessage(
       { content: 'this contains blockedword', authorId: 'gate-user-2', threadId: 'thread-1', parentId: null },
@@ -72,6 +119,97 @@ describe('MessageService moderation gate-then-write', () => {
     expect(allowed.success).to.equal(true);
     expect(allowed.action).to.equal('ALLOW');
 
+    expect(transactionCalls).to.equal(0);
+    expect(messageCreateCalls).to.equal(0);
+  });
+
+  it('degraded classifier (provider throw) fail-opens past regex and CREATES the message', async () => {
+    enableMlWithToxicity(async () => {
+      throw new Error('provider down');
+    });
+    const createdIds: string[] = [];
+    const prismaRecord = prisma as unknown as Record<string, unknown>;
+    prismaRecord.$transaction = async (cb: (tx: unknown) => Promise<unknown>) =>
+      cb({
+        message: {
+          create: async () => {
+            createdIds.push('msg-degraded-1');
+            return {
+              id: 'msg-degraded-1',
+              content: 'a perfectly civil reply',
+              threadId: 'thread-1',
+              senderId: 'gate-user-4',
+              parentId: null,
+              depth: 0,
+              createdAt: new Date(),
+              updatedAt: new Date(),
+              attachments: [],
+            };
+          },
+        },
+        thread: { update: async () => ({}) },
+        poll: { create: async () => ({}) },
+      });
+
+    const service = new MessageService();
+    const result = await service.processMessage(
+      { content: 'a perfectly civil reply', authorId: 'gate-user-4', threadId: 'thread-1', parentId: null },
+      { threadId: 'thread-1', participantIds: ['gate-user-4'], recentHistory: [] }
+    );
+
+    expect(result.action).to.equal('REVIEW');
+    expect(result.degradedMl).to.equal(true);
+    expect(result.success).to.equal(true);
+    expect(result.pendingModeration).to.equal(false);
+    expect(result.messageId).to.equal('msg-degraded-1');
+    expect(createdIds).to.deep.equal(['msg-degraded-1']);
+  });
+
+  it('missing provider key is degraded REVIEW (success=true for the edit path), no writes', async () => {
+    enableMlWithToxicity(async () => 0, { providerKey: false });
+
+    const service = new MessageService();
+    const result = await service.evaluateMessage(
+      { content: 'a perfectly civil reply', authorId: 'gate-user-5', threadId: 'thread-1', parentId: null },
+      { threadId: 'thread-1', participantIds: ['gate-user-5'], recentHistory: [] }
+    );
+
+    expect(result.action).to.equal('REVIEW');
+    expect(result.degradedMl).to.equal(true);
+    expect(result.success).to.equal(true);
+    expect(transactionCalls).to.equal(0);
+    expect(messageCreateCalls).to.equal(0);
+  });
+
+  it('evidence REVIEW (toxicity in review band) creates nothing', async () => {
+    enableMlWithToxicity(async () => 0.8);
+
+    const service = new MessageService();
+    const result = await service.processMessage(
+      { content: 'a perfectly civil reply', authorId: 'gate-user-6', threadId: 'thread-1', parentId: null },
+      { threadId: 'thread-1', participantIds: ['gate-user-6'], recentHistory: [] }
+    );
+
+    expect(result.success).to.equal(false);
+    expect(result.action).to.equal('REVIEW');
+    expect(result.degradedMl).to.not.equal(true);
+    expect(result.messageId).to.equal(undefined);
+    expect(transactionCalls).to.equal(0);
+    expect(messageCreateCalls).to.equal(0);
+  });
+
+  it('ML BLOCK (toxicity >= block threshold) creates nothing', async () => {
+    enableMlWithToxicity(async () => 0.95);
+
+    const service = new MessageService();
+    const result = await service.processMessage(
+      { content: 'a perfectly civil reply', authorId: 'gate-user-7', threadId: 'thread-1', parentId: null },
+      { threadId: 'thread-1', participantIds: ['gate-user-7'], recentHistory: [] }
+    );
+
+    expect(result.success).to.equal(false);
+    expect(result.action).to.equal('BLOCK');
+    expect(result.messageId).to.equal(undefined);
     expect(transactionCalls).to.equal(0);
     expect(messageCreateCalls).to.equal(0);
   });

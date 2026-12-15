@@ -1,6 +1,4 @@
-import { describe, it, afterEach } from 'mocha';
-import { expect } from 'chai';
-import sinon from 'sinon';
+import { describe, it, afterEach, expect, vi } from 'vitest';
 import { OpenAIService } from '@/lib/ai/openai';
 
 function moderationResponse(payload: {
@@ -16,11 +14,11 @@ function moderationResponse(payload: {
 
 describe('OpenAIService image moderation', () => {
   afterEach(() => {
-    sinon.restore();
+    vi.restoreAllMocks();
   });
 
   it('sends the image to the multimodal moderation endpoint', async () => {
-    const fetchStub = sinon.stub(globalThis, 'fetch').resolves(
+    const fetchStub = vi.spyOn(globalThis, 'fetch').mockResolvedValue(
       moderationResponse({
         flagged: false,
         categories: { sexual: false, violence: false },
@@ -32,9 +30,9 @@ describe('OpenAIService image moderation', () => {
 
     expect(result.classification).to.equal('SAFE');
     expect(result.confidence).to.be.closeTo(0.98, 0.001);
-    expect(fetchStub.calledOnce).to.equal(true);
+    expect(fetchStub).toHaveBeenCalledOnce();
 
-    const [url, init] = fetchStub.firstCall.args;
+    const [url, init] = fetchStub.mock.calls[0];
     expect(url).to.equal('https://api.openai.com/v1/moderations');
     const body = JSON.parse(String(init?.body));
     expect(body.model).to.equal('omni-moderation-latest');
@@ -44,7 +42,7 @@ describe('OpenAIService image moderation', () => {
   });
 
   it('classifies flagged images as NSFW and names the categories', async () => {
-    sinon.stub(globalThis, 'fetch').resolves(
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(
       moderationResponse({
         flagged: true,
         categories: { sexual: true, violence: false },
