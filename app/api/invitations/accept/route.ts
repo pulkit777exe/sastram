@@ -7,6 +7,35 @@ import { AppError } from '@/lib/utils/errors';
 import { rateLimit } from '@/lib/services/rate-limit';
 import { revalidatePath } from 'next/cache';
 
+type InvitationState = {
+  status: string;
+  thread: { slug: string; deletedAt: Date | null } | null;
+} | null;
+
+async function loadInvitationState(invitationId: string): Promise<InvitationState> {
+  return prisma.threadInvitation.findUnique({
+    where: { id: invitationId },
+    select: { status: true, thread: { select: { slug: true, deletedAt: true } } },
+  });
+}
+
+/**
+ * Response for a freshly re-read invitation after a conditional transition
+ * lost its race. Returns null when the row is still PENDING (caller decides).
+ */
+function responseForCurrentState(current: InvitationState): NextResponse | null {
+  if (!current || current.thread === null || current.thread.deletedAt !== null) {
+    return NextResponse.json(fail('NOT_FOUND', 'Invitation not found'), { status: HTTP_STATUS.NOT_FOUND });
+  }
+  if (current.status === 'ACCEPTED') {
+    return NextResponse.json(ok({ threadSlug: current.thread.slug, alreadyAccepted: true }));
+  }
+  if (current.status === 'DECLINED' || current.status === 'EXPIRED') {
+    return NextResponse.json(fail(current.status, `This invitation has been ${current.status.toLowerCase()}`), { status: 410 });
+  }
+  return null;
+}
+
 export async function POST(request: NextRequest) {
   try {
     const session = await requireSessionOrThrow();
@@ -40,15 +69,6 @@ export async function POST(request: NextRequest) {
       return NextResponse.json(fail('NOT_FOUND', 'Invitation not found'), { status: HTTP_STATUS.NOT_FOUND });
     }
 
-    const isExpired = invitation.expiresAt && invitation.expiresAt.getTime() <= Date.now();
-    if (isExpired) {
-      await prisma.threadInvitation.update({
-        where: { id: invitationId },
-        data: { status: 'EXPIRED' },
-      });
-      return NextResponse.json(fail('EXPIRED', 'This invitation has expired'), { status: 410 });
-    }
-
     // Do not reveal the invited address (or the invitation status) to anyone
     // else holding a forwarded link.
     if (invitation.email.toLowerCase() !== session.user.email.toLowerCase()) {
@@ -58,6 +78,8 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    // Status wins over the clock: an accepted membership must never
+    // retroactively expire, and declined/expired rows report their status.
     if (invitation.status === 'ACCEPTED') {
       return NextResponse.json(ok({ threadSlug: invitation.thread.slug, alreadyAccepted: true }));
     }
@@ -66,10 +88,34 @@ export async function POST(request: NextRequest) {
       return NextResponse.json(fail(invitation.status, `This invitation has been ${invitation.status.toLowerCase()}`), { status: 410 });
     }
 
-    await prisma.threadInvitation.update({
-      where: { id: invitationId },
+    // Only PENDING remains. Transitions below are conditional on PENDING so
+    // a concurrent accept/decline/expire cannot be overwritten.
+    const isExpired = invitation.expiresAt && invitation.expiresAt.getTime() <= Date.now();
+    if (isExpired) {
+      const expired = await prisma.threadInvitation.updateMany({
+        where: { id: invitationId, status: 'PENDING' },
+        data: { status: 'EXPIRED' },
+      });
+      if (expired.count === 0) {
+        // Race loser: report the state a concurrent request transitioned to.
+        const current = await loadInvitationState(invitationId);
+        const currentResponse = responseForCurrentState(current);
+        if (currentResponse) return currentResponse;
+      }
+      return NextResponse.json(fail('EXPIRED', 'This invitation has expired'), { status: 410 });
+    }
+
+    const accepted = await prisma.threadInvitation.updateMany({
+      where: { id: invitationId, status: 'PENDING' },
       data: { status: 'ACCEPTED', inviteeId: session.user.id },
     });
+    if (accepted.count === 0) {
+      const current = await loadInvitationState(invitationId);
+      const currentResponse = responseForCurrentState(current);
+      if (currentResponse) return currentResponse;
+      logger.error('[invitations/accept] conditional accept lost with invitation still PENDING', { invitationId });
+      return NextResponse.json(fail('INTERNAL_ERROR', 'Something went wrong'), { status: HTTP_STATUS.INTERNAL });
+    }
 
     revalidatePath(`/dashboard/threads/${invitation.thread.slug}`);
     return NextResponse.json(ok({ threadSlug: invitation.thread.slug }));

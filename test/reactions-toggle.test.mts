@@ -51,6 +51,16 @@ describe('toggleReactionCore (DB-free via ReactionStore fake)', () => {
     expect(off.data).to.deep.equal({ hasReacted: false, likeCount: 0 });
   });
 
+  it('returns NOT_FOUND for a soft-deleted message and writes no reaction', async () => {
+    const deletedStore = createFakeReactionStore({
+      messageThreads: { 'msg-deleted': 'thread-1' },
+      deletedMessageIds: ['msg-deleted'],
+    });
+    const res = await toggleReactionCore({ messageId: 'msg-deleted', emoji: '👍' }, { store: deletedStore, sideEffects: effects() });
+    expect(res.errorCode).to.equal('NOT_FOUND');
+    expect(deletedStore.reactions).to.deep.equal([]);
+  });
+
   it('returns NOT_FOUND for an unknown message', async () => {
     const res = await toggleReactionCore({ messageId: 'missing', emoji: '👍' }, { store: store(), sideEffects: effects() });
     expect(res.errorCode).to.equal('NOT_FOUND');

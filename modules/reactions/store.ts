@@ -20,6 +20,7 @@ export interface ReactionSideEffectsPort {
  * run DB-free (auth resolution + toggle + count all behind the seam).
  */
 export interface ReactionStore {
+  /** Thread id, or null when the message is missing or soft-deleted. */
   resolveThreadId(messageId: string): Promise<string | null>;
   getReaction(messageId: string, userId: string, emoji: string): Promise<ReactionRecord | null>;
   addReaction(messageId: string, userId: string, emoji: string): Promise<void>;
@@ -44,9 +45,10 @@ export const prismaReactionStore: ReactionStore = {
   async resolveThreadId(messageId) {
     const message = await prisma.message.findUnique({
       where: { id: messageId },
-      select: { threadId: true },
+      select: { threadId: true, deletedAt: true },
     });
-    return message?.threadId ?? null;
+    if (!message || message.deletedAt !== null) return null;
+    return message.threadId;
   },
   async getReaction(messageId, userId, emoji) {
     const found = await repoGetUserReaction(messageId, userId, emoji);
@@ -64,14 +66,16 @@ export const prismaReactionStore: ReactionStore = {
 };
 
 /** In-memory store for tests — no DB required. */
-export function createFakeReactionStore(seed: { messageThreads?: Record<string, string>; reactions?: { messageId: string; userId: string; emoji: string }[] } = {}): ReactionStore & {
+export function createFakeReactionStore(seed: { messageThreads?: Record<string, string>; deletedMessageIds?: string[]; reactions?: { messageId: string; userId: string; emoji: string }[] } = {}): ReactionStore & {
   reactions: { messageId: string; userId: string; emoji: string }[];
 } {
   const threads = new Map(Object.entries(seed.messageThreads ?? {}));
+  const deleted = new Set(seed.deletedMessageIds ?? []);
   const reactions = [...(seed.reactions ?? [])];
   return {
     reactions,
     async resolveThreadId(messageId) {
+      if (deleted.has(messageId)) return null;
       return threads.get(messageId) ?? null;
     },
     async getReaction(messageId, userId, emoji) {

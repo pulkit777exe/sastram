@@ -13,7 +13,7 @@ import {
   requireWriteOrThrow,
 } from '@/lib/thread-access';
 import { actionSuccess, actionFailure, type ActionResult } from '@/lib/utils/server-action';
-import { AppError } from '@/lib/utils/errors';
+import { AppError, isPrismaUniqueConstraintError } from '@/lib/utils/errors';
 import {
   editMessageSchema,
   pinMessageSchema,
@@ -83,21 +83,29 @@ export const editMessage = createServerAction(
       if (!moderationResult.success) {
         return buildBlockedResult(BLOCKED_MESSAGE);
       }
-      await prisma.$transaction([
-        prisma.messageEdit.create({
-          data: {
-            messageId,
-            content: message.content,
-          },
-        }),
-        prisma.message.update({
-          where: { id: messageId },
+      // Conditional write: a delete landing after the read/moderation above
+      // must not resurrect content or leave an orphan edit-history row.
+      let editApplied = false;
+      await prisma.$transaction(async (tx) => {
+        const updated = await tx.message.updateMany({
+          where: { id: messageId, deletedAt: null },
           data: {
             content: safeContent,
             isEdited: true,
           },
-        }),
-      ]);
+        });
+        if (updated.count === 0) return;
+        editApplied = true;
+        await tx.messageEdit.create({
+          data: {
+            messageId,
+            content: message.content,
+          },
+        });
+      });
+      if (!editApplied) {
+        return actionFailure('NOT_FOUND', 'Message not found');
+      }
 
       // No path revalidation: the editing client applies the change in place
       // via onMessageUpdate, and other viewers get fresh data on navigation.
@@ -138,20 +146,36 @@ export const pinMessage = createServerAction(
 
       const shouldPin = !message.isPinned;
 
-      await prisma.$transaction(async (tx) => {
-        // Only one pinned message per thread — unpin the incumbent first.
-        if (shouldPin) {
-          await tx.message.updateMany({
-            where: { threadId: message.threadId, isPinned: true },
-            data: { isPinned: false },
-          });
-        }
+      try {
+        await prisma.$transaction(async (tx) => {
+          // Only one pinned message per thread — unpin the incumbent first.
+          if (shouldPin) {
+            await tx.message.updateMany({
+              where: { threadId: message.threadId, isPinned: true, deletedAt: null },
+              data: { isPinned: false },
+            });
+          }
 
-        await tx.message.update({
-          where: { id: messageId },
-          data: { isPinned: shouldPin },
+          const updated = await tx.message.updateMany({
+            where: { id: messageId, deletedAt: null },
+            data: { isPinned: shouldPin },
+          });
+          if (updated.count === 0) {
+            // Roll back the unpin above via the transaction abort.
+            throw new AppError('Message not found', 'MESSAGE_NOT_FOUND', 404);
+          }
         });
-      });
+      } catch (error) {
+        if (AppError.isAppError(error) && error.code === 'MESSAGE_NOT_FOUND') {
+          return actionFailure('NOT_FOUND', 'Message not found');
+        }
+        // Concurrent pin won the partial-unique race (migration
+        // messages_pinned_thread_uidx) — the loser conflicts, never double-pins.
+        if (isPrismaUniqueConstraintError(error)) {
+          return actionFailure('CONFLICT', 'Another message is already pinned in this thread');
+        }
+        throw error;
+      }
 
       await recordActivity({
         userId: session.user.id,

@@ -18,12 +18,18 @@ async function generateAIInlineResponse(
 ) {
   const parentMessage = await prisma.message.findUnique({
     where: { id: messageId },
-    select: { id: true, depth: true, threadId: true },
+    select: { id: true, depth: true, threadId: true, deletedAt: true },
   });
 
   if (!parentMessage) {
     logger.error('[worker:ai] Parent message not found', { messageId });
     return { queued: false, handled: false, error: 'Parent message not found' };
+  }
+
+  if (parentMessage.deletedAt !== null) {
+    // Terminal skip: never create/stream a reply under a deleted parent.
+    logger.info('[worker:ai] Skipping AI reply for deleted parent message', { messageId });
+    return { queued: false, handled: false, skipped: true, error: 'Parent message deleted' };
   }
 
   let aiMessage: { id: string } | null = null;

@@ -37,7 +37,7 @@ describe('knowledge promotion', () => {
 
   it('promotes only public, live, verified, current threads with a real aiSummary', async () => {
     let candidateWhere: unknown;
-    const upserts: unknown[] = [];
+    const creates: unknown[] = [];
 
     restore = installFakePrisma({
       'knowledgePage.updateMany': async () => ({ count: 0 }),
@@ -49,8 +49,8 @@ describe('knowledge promotion', () => {
           { id: 'thread-ready', aiSummary: 'A real synthesized answer.' },
         ];
       },
-      'knowledgePage.upsert': async (args: unknown) => {
-        upserts.push(args);
+      'knowledgePage.create': async (args: unknown) => {
+        creates.push(args);
         return { id: 'page-ready' };
       },
     });
@@ -72,23 +72,15 @@ describe('knowledge promotion', () => {
         },
       },
     });
-    expect(upserts).to.have.lengthOf(1);
-    expect(upserts[0]).to.deep.equal({
-      where: { threadId: 'thread-ready' },
-      create: {
+    expect(creates).to.have.lengthOf(1);
+    expect(creates[0]).to.deep.equal({
+      data: {
         threadId: 'thread-ready',
         synthesizedContent: 'A real synthesized answer.',
         version: 1,
         status: 'ACTIVE',
         demotedAt: null,
         demotedReason: null,
-      },
-      update: {
-        synthesizedContent: 'A real synthesized answer.',
-        status: 'ACTIVE',
-        demotedAt: null,
-        demotedReason: null,
-        version: { increment: 1 },
       },
     });
     expect(result.created).to.equal(1);
@@ -96,76 +88,72 @@ describe('knowledge promotion', () => {
   });
 
   it('never falls back to the thread name when aiSummary is missing', async () => {
-    let upserted = false;
+    let created = false;
 
     restore = installFakePrisma({
       'knowledgePage.updateMany': async () => ({ count: 0 }),
       'knowledgePage.findMany': async () => [],
       'thread.findMany': async () => [{ id: 'thread-no-summary', aiSummary: null }],
-      'knowledgePage.upsert': async () => {
-        upserted = true;
+      'knowledgePage.create': async () => {
+        created = true;
         return { id: 'page' };
       },
     });
 
     const result = await promoteThreadsToKnowledgePages();
 
-    expect(upserted).to.equal(false);
+    expect(created).to.equal(false);
     expect(result.skipped).to.equal(1);
     expect(result.created).to.equal(0);
   });
 
   it('leaves an unchanged page alone and does not bump its version', async () => {
-    let upserted = false;
+    let wrote = false;
 
     restore = installFakePrisma({
-      'knowledgePage.updateMany': async () => ({ count: 0 }),
+      'knowledgePage.updateMany': async (args: { where?: { id?: unknown } }) => {
+        // Demote pass may call updateMany; a promotion write targets a page id.
+        if (args.where?.id !== undefined) wrote = true;
+        return { count: 0 };
+      },
       'knowledgePage.findMany': pagesFindMany([
         { id: 'page-ready', threadId: 'thread-ready', synthesizedContent: 'Same answer.', version: 4, status: 'ACTIVE' },
       ]),
       'thread.findMany': async () => [{ id: 'thread-ready', aiSummary: 'Same answer.' }],
-      'knowledgePage.upsert': async () => {
-        upserted = true;
+      'knowledgePage.create': async () => {
+        wrote = true;
         return { id: 'page-ready' };
       },
     });
 
     const result = await promoteThreadsToKnowledgePages();
 
-    expect(upserted).to.equal(false);
+    expect(wrote).to.equal(false);
     expect(result.unchanged).to.equal(1);
     expect(result.updated).to.equal(0);
   });
 
   it('bumps the version when the synthesized content changes', async () => {
-    const upserts: unknown[] = [];
+    const promoteUpdates: unknown[] = [];
 
     restore = installFakePrisma({
-      'knowledgePage.updateMany': async () => ({ count: 0 }),
+      'knowledgePage.updateMany': async (args: { where: { id?: string } }) => {
+        // Demote pass has no page-id where; the conditional promotion write does.
+        if (args.where.id !== undefined) promoteUpdates.push(args);
+        return { count: 1 };
+      },
       'knowledgePage.findMany': pagesFindMany([
         { id: 'page-ready', threadId: 'thread-ready', synthesizedContent: 'Old answer.', version: 4, status: 'ACTIVE' },
       ]),
       'thread.findMany': async () => [{ id: 'thread-ready', aiSummary: 'New answer.' }],
-      'knowledgePage.upsert': async (args: unknown) => {
-        upserts.push(args);
-        return { id: 'page-ready' };
-      },
     });
 
     const result = await promoteThreadsToKnowledgePages();
 
     expect(result.updated).to.equal(1);
-    expect(upserts[0]).to.deep.equal({
-      where: { threadId: 'thread-ready' },
-      create: {
-        threadId: 'thread-ready',
-        synthesizedContent: 'New answer.',
-        version: 1,
-        status: 'ACTIVE',
-        demotedAt: null,
-        demotedReason: null,
-      },
-      update: {
+    expect(promoteUpdates[0]).to.deep.equal({
+      where: { id: 'page-ready', status: 'ACTIVE' },
+      data: {
         synthesizedContent: 'New answer.',
         status: 'ACTIVE',
         demotedAt: null,
@@ -173,6 +161,23 @@ describe('knowledge promotion', () => {
         version: { increment: 1 },
       },
     });
+  });
+
+  it('counts a concurrent-demote race (conditional write loses) as failed, not updated', async () => {
+    restore = installFakePrisma({
+      // Demote pass and the conditional promotion write both lose (count 0):
+      // the promotion race-skip must surface as failed, not updated.
+      'knowledgePage.updateMany': async () => ({ count: 0 }),
+      'knowledgePage.findMany': pagesFindMany([
+        { id: 'page-ready', threadId: 'thread-ready', synthesizedContent: 'Old answer.', version: 4, status: 'ACTIVE' },
+      ]),
+      'thread.findMany': async () => [{ id: 'thread-ready', aiSummary: 'New answer.' }],
+    });
+
+    const result = await promoteThreadsToKnowledgePages();
+
+    expect(result.updated).to.equal(0);
+    expect(result.failed).to.equal(1);
   });
 
   it('soft-demotes pages whose thread is private, deleted, outdated, or below threshold', async () => {
@@ -256,35 +261,26 @@ describe('knowledge promotion', () => {
   });
 
   it('reactivates an identical DEMOTED page without bumping version', async () => {
-    const upserts: unknown[] = [];
+    const promoteUpdates: unknown[] = [];
 
     restore = installFakePrisma({
-      'knowledgePage.updateMany': async () => ({ count: 0 }),
+      'knowledgePage.updateMany': async (args: { where: { id?: string } }) => {
+        if (args.where.id !== undefined) promoteUpdates.push(args);
+        return { count: 1 };
+      },
       'knowledgePage.findMany': pagesFindMany([
         { id: 'page-ready', threadId: 'thread-ready', synthesizedContent: 'Same answer.', version: 4, status: 'DEMOTED' },
       ]),
       'thread.findMany': async () => [{ id: 'thread-ready', aiSummary: 'Same answer.' }],
-      'knowledgePage.upsert': async (args: unknown) => {
-        upserts.push(args);
-        return { id: 'page-ready' };
-      },
     });
 
     const result = await promoteThreadsToKnowledgePages();
 
     expect(result.updated).to.equal(1);
     expect(result.unchanged).to.equal(0);
-    expect(upserts[0]).to.deep.equal({
-      where: { threadId: 'thread-ready' },
-      create: {
-        threadId: 'thread-ready',
-        synthesizedContent: 'Same answer.',
-        version: 1,
-        status: 'ACTIVE',
-        demotedAt: null,
-        demotedReason: null,
-      },
-      update: {
+    expect(promoteUpdates[0]).to.deep.equal({
+      where: { id: 'page-ready', status: 'DEMOTED' },
+      data: {
         synthesizedContent: 'Same answer.',
         status: 'ACTIVE',
         demotedAt: null,

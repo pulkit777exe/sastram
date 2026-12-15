@@ -77,7 +77,7 @@ describe('Appeals Repository (fake-prisma seam)', () => {
   });
 
   describe('finalizeAppealResolution', () => {
-    it('approval sets status APPROVED and lifts the ban, restoring the account to ACTIVE', async () => {
+    it('approval sets status APPROVED and lifts site-wide bans only, restoring the account to ACTIVE', async () => {
       const tx = installFakeTransaction(0);
 
       await finalizeAppealResolution({
@@ -99,9 +99,21 @@ describe('Appeals Repository (fake-prisma seam)', () => {
       expect(data.resolvedAt).to.be.instanceOf(Date);
 
       expect(tx.calls.banUpdateMany).to.deep.equal([
-        { where: { userId: 'user-1', isActive: true }, data: { isActive: false } },
+        { where: { userId: 'user-1', threadId: null, isActive: true }, data: { isActive: false } },
       ]);
-      expect(tx.calls.banCount).to.deep.equal([{ where: { userId: 'user-1', isActive: true } }]);
+      expect(tx.calls.banCount).to.have.lengthOf(1);
+      const countWhere = tx.calls.banCount[0]!.where as {
+        userId: string;
+        threadId: string | null;
+        isActive: boolean;
+        OR: [{ expiresAt: null }, { expiresAt: { gt: Date } }];
+      };
+      expect(countWhere.userId).to.equal('user-1');
+      expect(countWhere.threadId).to.equal(null);
+      expect(countWhere.isActive).to.equal(true);
+      expect(countWhere.OR[0]).to.deep.equal({ expiresAt: null });
+      expect(countWhere.OR[1]!.expiresAt.gt).to.be.instanceOf(Date);
+      expect(countWhere.OR[1]!.expiresAt.gt.getTime()).to.be.greaterThan(0);
       expect(tx.calls.userUpdate).to.deep.equal([{ where: { id: 'user-1' }, data: { status: 'ACTIVE' } }]);
     });
 

@@ -353,6 +353,9 @@ model Thread {
   @@map("threads")
 }
 
+// DB-only partial unique (one live pinned message per thread):
+// messages_pinned_thread_uidx in migration
+// 20261215101121_claimset_active_unique_and_pin_unique — not expressible here.
 model Message {
   id              String          @id @default(cuid())
   content         String          @db.Text
@@ -856,6 +859,9 @@ model ThreadRelation {
   @@map("thread_relations")
 }
 
+// DB-only partial unique (one ACTIVE set per message):
+// claim_sets_active_message_uidx in migration
+// 20261215101121_claimset_active_unique_and_pin_unique — not expressible here.
 model ClaimSet {
   id                    String         @id @default(cuid())
   messageId             String
@@ -875,6 +881,7 @@ model ClaimSet {
   supersededByClaimSet ClaimSet? @relation("ClaimSetSupersession")
   claims            Claim[]
 
+  @@unique([messageId, version], map: "claim_sets_message_version_uidx")
   @@index([messageId, status])
   @@index([messageId, version])
   @@index([sourceSessionId])

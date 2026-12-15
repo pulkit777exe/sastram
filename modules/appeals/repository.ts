@@ -7,6 +7,7 @@
  */
 import type { AppealVoteDecision } from '@prisma/client';
 import { prisma } from '@/lib/infrastructure/prisma';
+import { activeBanWhere } from '@/lib/thread-access';
 
 // ── Shared selects ──────────────────────────────────────────────────────────
 export const APPEAL_USER_SELECT = { id: true, name: true, email: true, image: true } as const;
@@ -56,7 +57,7 @@ export async function resolveAppealMessageId(userId: string, reportId?: string):
 
 export async function findActiveBanForUser(userId: string) {
   return prisma.userBan.findFirst({
-    where: { userId, isActive: true },
+    where: { userId, ...activeBanWhere() },
     orderBy: { createdAt: 'desc' },
   });
 }
@@ -123,7 +124,7 @@ export async function listPendingAppeals(limit: number, offset: number) {
 export async function listActiveBansForUsers(userIds: string[]) {
   if (userIds.length === 0) return [];
   return prisma.userBan.findMany({
-    where: { userId: { in: userIds }, isActive: true },
+    where: { userId: { in: userIds }, ...activeBanWhere() },
     orderBy: { createdAt: 'desc' },
   });
 }
@@ -168,8 +169,10 @@ export interface FinalizeAppealParams {
 
 /**
  * Marks the appeal resolved and applies ban/suspend consequences in one
- * transaction: approval lifts every active ban and restores the account to
- * ACTIVE only when no active ban remains.
+ * transaction: approval lifts site-wide bans only (report-created bans have
+ * no threadId; thread-scoped bans from other contexts survive — they block
+ * only their thread) and restores the account to ACTIVE only when no
+ * active site-wide ban remains.
  *
  * Returns true only when this call transitioned the appeal from PENDING.
  */
@@ -186,8 +189,13 @@ export async function finalizeAppealResolution(params: FinalizeAppealParams): Pr
     if (updated.count !== 1) return false;
 
     if (approved && appealUserId) {
-      await tx.userBan.updateMany({ where: { userId: appealUserId, isActive: true }, data: { isActive: false } });
-      const remainingBans = await tx.userBan.count({ where: { userId: appealUserId, isActive: true } });
+      await tx.userBan.updateMany({
+        where: { userId: appealUserId, threadId: null, isActive: true },
+        data: { isActive: false },
+      });
+      const remainingBans = await tx.userBan.count({
+        where: { userId: appealUserId, ...activeBanWhere(null) },
+      });
       if (remainingBans === 0) {
         await tx.user.update({ where: { id: appealUserId }, data: { status: 'ACTIVE' } });
       }

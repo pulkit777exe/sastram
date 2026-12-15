@@ -4,6 +4,7 @@ import { prisma } from '@/lib/infrastructure/prisma';
 import { buildBannedUsersWhereClause } from './policy';
 import { requireModerationRole } from '@/modules/policy';
 import { getBannedUsersSchema } from './schemas';
+import { activeBanWhere } from '@/lib/thread-access';
 import { createServerAction } from '@/lib/utils/server-action';
 import { actionSuccess } from '@/lib/utils/server-action';
 import { computeHasMore } from '@/lib/db/pagination';
@@ -27,7 +28,12 @@ export const getBannedUsers = createServerAction(
     const limit = Math.min(filters.limit || 50, 100);
     const offset = filters.offset || 0;
 
-    const whereClause = buildBannedUsersWhereClause(filters);
+    const baseWhere = buildBannedUsersWhereClause(filters);
+    // Expiry-aware "active" definition when active bans are requested;
+    // inactive/all listings keep the historical filter unchanged.
+    const whereClause = filters.isActive
+      ? { ...baseWhere, ...activeBanWhere(filters.threadId ?? undefined) }
+      : baseWhere;
 
     const [bans, totalCount] = await Promise.all([
       prisma.userBan.findMany({

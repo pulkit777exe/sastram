@@ -44,6 +44,7 @@ export async function toggleReactionCore(
   const { sideEffects = infraReactionSideEffects, store = prismaReactionStore } = deps;
   const authorized = await requireMessageAccess(input.messageId, store);
   if (authorized === null) {
+    // Missing or soft-deleted (`resolveThreadId` returns null for both).
     return actionFailure('NOT_FOUND', 'Message not found');
   }
 

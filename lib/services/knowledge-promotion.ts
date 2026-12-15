@@ -1,3 +1,4 @@
+import type { KnowledgePageStatus } from '@prisma/client';
 import { prisma } from '@/lib/infrastructure/prisma';
 import { logger } from '@/lib/infrastructure/logger';
 
@@ -149,6 +150,48 @@ async function demoteIneligiblePages(
   return { demoted: result.count + blankSummaryCount, failed: 0 };
 }
 
+type ExistingKnowledgePage = { id: string; synthesizedContent: string; status: KnowledgePageStatus };
+
+/**
+ * Writes a promoted page without overwriting a concurrent demote: existing
+ * rows update conditionally on the status read at eligibility time, so a
+ * demote that landed after that read (status changed) makes the write a
+ * no-op race skip instead of a silent re-activation. New pages are created.
+ */
+async function writePromotedPage(params: {
+  threadId: string;
+  synthesizedContent: string;
+  contentChanged: boolean;
+  existing: ExistingKnowledgePage | null;
+}): Promise<'created' | 'updated' | 'race-skipped'> {
+  const { threadId, synthesizedContent, contentChanged, existing } = params;
+  if (!existing) {
+    await prisma.knowledgePage.create({
+      data: { threadId, synthesizedContent, version: 1, status: 'ACTIVE', demotedAt: null, demotedReason: null },
+    });
+    return 'created';
+  }
+  const result = await prisma.knowledgePage.updateMany({
+    where: { id: existing.id, status: existing.status },
+    data: {
+      synthesizedContent,
+      status: 'ACTIVE',
+      demotedAt: null,
+      demotedReason: null,
+      ...(contentChanged ? { version: { increment: 1 } } : {}),
+    },
+  });
+  if (result.count === 0) {
+    logger.warn('[knowledge-promotion] promotion skipped: page status changed since eligibility read (concurrent demote?)', {
+      threadId,
+      pageId: existing.id,
+      readStatus: existing.status,
+    });
+    return 'race-skipped';
+  }
+  return 'updated';
+}
+
 /**
  * Best-effort targeted reconciliation for a single thread.
  * Reduces cron-convergence latency for claim/promotion-relevant changes.
@@ -205,16 +248,11 @@ export async function reconcileKnowledgePageForThread(threadId: string): Promise
     });
     if (existing?.synthesizedContent === synthesizedContent && existing.status === 'ACTIVE') return;
 
-    await prisma.knowledgePage.upsert({
-      where: { threadId },
-      create: { threadId, synthesizedContent, version: 1, status: 'ACTIVE', demotedAt: null, demotedReason: null },
-      update: {
-        synthesizedContent,
-        status: 'ACTIVE',
-        demotedAt: null,
-        demotedReason: null,
-        version: existing?.synthesizedContent === synthesizedContent ? undefined : { increment: 1 },
-      },
+    await writePromotedPage({
+      threadId,
+      synthesizedContent,
+      contentChanged: existing?.synthesizedContent !== synthesizedContent,
+      existing: existing ?? null,
     });
   } catch (error) {
     logger.error('[knowledge-promotion] targeted reconcile failed', error, { threadId });
@@ -259,7 +297,7 @@ export async function promoteThreadsToKnowledgePages(
       const readyThreadIds = batch.filter((t) => t.aiSummary?.trim()).map((t) => t.id);
       const existingByThreadId = new Map<
         string,
-        { id: string; synthesizedContent: string; version: number; status: string }
+        { id: string; synthesizedContent: string; version: number; status: KnowledgePageStatus }
       >();
       let existingFetchFailed = false;
       if (readyThreadIds.length > 0) {
@@ -296,19 +334,15 @@ export async function promoteThreadsToKnowledgePages(
             continue;
           }
 
-          await prisma.knowledgePage.upsert({
-            where: { threadId },
-            create: { threadId, synthesizedContent, version: 1, status: 'ACTIVE', demotedAt: null, demotedReason: null },
-            update: {
-              synthesizedContent,
-              status: 'ACTIVE',
-              demotedAt: null,
-              demotedReason: null,
-              ...(contentChanged ? { version: { increment: 1 } } : {}),
-            },
+          const outcome = await writePromotedPage({
+            threadId,
+            synthesizedContent,
+            contentChanged,
+            existing: existing ?? null,
           });
 
-          if (existing) result.updated++;
+          if (outcome === 'race-skipped') result.failed++;
+          else if (existing) result.updated++;
           else result.created++;
         } catch (error) {
           result.failed++;

@@ -20,7 +20,7 @@ import { logger } from '@/lib/infrastructure/logger';
 import { createServerAction, withValidation } from '@/lib/utils/server-action';
 import { AppError, isPrismaUniqueConstraintError } from '@/lib/utils/errors';
 import { threadIdSchema } from '@/lib/utils/validation-common';
-import { actionFailure, actionSuccess, type ActionErrorCode } from '@/lib/utils/server-action';
+import { actionFailure, actionSuccess, toActionErrorCode } from '@/lib/utils/server-action';
 import { requireManageOrThrow, requireReadOrThrow, requireWriteOrThrow } from '@/lib/thread-access';
 import { validatePollExpiry } from './validate';
 import { rateLimit } from '@/lib/services/rate-limit';
@@ -33,58 +33,39 @@ const resolveMarketPollSchema = z.object({
   resolvedOptionIndex: z.number().int().min(0),
 });
 
-function fail(error: string, errorCode: ActionErrorCode) {
-  return actionFailure(errorCode, error);
-}
-
 function isVotingClosed(poll: { isActive: boolean; expiresAt: Date | null }): boolean {
   return !poll.isActive || isPollExpired(poll.expiresAt);
 }
 
 function validatePollVoteAccess(
   poll: NonNullable<Awaited<ReturnType<typeof getPollByIdRepo>>>
-): ReturnType<typeof fail> | null {
+): ReturnType<typeof actionFailure> | null {
   if (isVotingClosed(poll)) {
-    return fail('Voting is closed for this poll', 'CONFLICT');
+    return actionFailure('CONFLICT', 'Voting is closed for this poll');
   }
   return null;
 }
 
 function internalError() {
-  return fail('Something went wrong', 'INTERNAL_ERROR');
+  return actionFailure('INTERNAL_ERROR', 'Something went wrong');
 }
 
 function pollNotFound() {
-  return fail('Poll not found', 'NOT_FOUND');
+  return actionFailure('NOT_FOUND', 'Poll not found');
 }
 
 function notAMember() {
-  return fail('You are not a member of this thread', 'FORBIDDEN');
+  return actionFailure('FORBIDDEN', 'You are not a member of this thread');
 }
 
 function revalidatePollThread(slugOrId: string) {
   revalidatePath(ROUTES.THREAD(slugOrId));
 }
 
-function toActionErrorCode(code: string | undefined): ActionErrorCode {
-  switch (code) {
-    case 'AUTH_REQUIRED':
-    case 'FORBIDDEN':
-    case 'VALIDATION_ERROR':
-    case 'NOT_FOUND':
-    case 'RATE_LIMITED':
-    case 'CONFLICT':
-    case 'INTERNAL_ERROR':
-      return code;
-    default:
-      return 'INTERNAL_ERROR';
-  }
-}
-
 function toActionError(error: unknown) {
   if (AppError.isAppError(error)) {
     const code = toActionErrorCode(error.code);
-    return fail(error.message, code);
+    return actionFailure(code, error.message);
   }
   return null;
 }
@@ -99,19 +80,19 @@ function isPollExpired(expiresAt: Date | null): boolean {
 function validateOptionIndexBounds(
   poll: NonNullable<Awaited<ReturnType<typeof getPollByIdRepo>>>,
   optionIndex: number
-): ReturnType<typeof fail> | null {
+): ReturnType<typeof actionFailure> | null {
   const rawOptions = (poll as unknown as { options: unknown }).options;
   const options = Array.isArray(rawOptions) ? rawOptions : [];
   if (optionIndex < 0 || optionIndex >= options.length) {
-    return fail('Invalid option index', 'VALIDATION_ERROR');
+    return actionFailure('VALIDATION_ERROR', 'Invalid option index');
   }
   return null;
 }
 
-async function checkPollVoteRateLimit(userId: string): Promise<ReturnType<typeof fail> | null> {
+async function checkPollVoteRateLimit(userId: string): Promise<ReturnType<typeof actionFailure> | null> {
   try {
     const rl = await rateLimit({ key: `poll-vote:${userId}`, type: 'api' });
-    if (!rl.success) return fail('Too many vote attempts, try later', 'RATE_LIMITED');
+    if (!rl.success) return actionFailure('RATE_LIMITED', 'Too many vote attempts, try later');
     return null;
   } catch {
     return null;
@@ -125,15 +106,15 @@ export const createPollAction = withValidation(
     try {
       const expiryError = validatePollExpiry(expiresAt ?? null);
       if (expiryError) {
-        return fail(expiryError, 'VALIDATION_ERROR');
+        return actionFailure('VALIDATION_ERROR', expiryError);
       }
       const session = await requireSession();
       try {
         await requireManageOrThrow(threadId, session.user.id, session.user.role);
       } catch (error) {
         if (AppError.isAppError(error)) {
-          if (error.code === 'NOT_FOUND') return fail('Thread not found', 'NOT_FOUND');
-          return fail('Insufficient permissions to create poll', 'FORBIDDEN');
+          if (error.code === 'NOT_FOUND') return actionFailure('NOT_FOUND', 'Thread not found');
+          return actionFailure('FORBIDDEN', 'Insufficient permissions to create poll');
         }
         throw error;
       }
@@ -142,10 +123,13 @@ export const createPollAction = withValidation(
       if (messageId) {
         const message = await prisma.message.findUnique({
           where: { id: messageId },
-          select: { threadId: true },
+          select: { threadId: true, deletedAt: true },
         });
         if (!message || message.threadId !== threadId) {
-          return fail('messageId must belong to the specified threadId', 'FORBIDDEN');
+          return actionFailure('FORBIDDEN', 'messageId must belong to the specified threadId');
+        }
+        if (message.deletedAt !== null) {
+          return actionFailure('NOT_FOUND', 'Message not found');
         }
       }
 
@@ -212,7 +196,7 @@ export const voteOnPollAction = withValidation(
       return actionSuccess(null);
     } catch (err) {
       if (isPrismaUniqueConstraintError(err)) {
-        return fail('You have already voted on this poll', 'CONFLICT');
+        return actionFailure('CONFLICT', 'You have already voted on this poll');
       }
       const mapped = toActionError(err);
       if (mapped !== null) return mapped;
@@ -244,8 +228,8 @@ export const closePollAction = createServerAction(
       return actionSuccess(null);
     } catch (error) {
       if (AppError.isAppError(error)) {
-        if (error.code === 'NOT_FOUND') return fail('Thread not found', 'NOT_FOUND');
-        if (error.code === 'FORBIDDEN') return fail('Insufficient permissions', 'FORBIDDEN');
+        if (error.code === 'NOT_FOUND') return actionFailure('NOT_FOUND', 'Thread not found');
+        if (error.code === 'FORBIDDEN') return actionFailure('FORBIDDEN', 'Insufficient permissions');
       }
       logger.error('[closePoll]', error);
       return internalError();
@@ -270,10 +254,10 @@ export const resolveMarketPollAction = createServerAction(
         return pollNotFound();
       }
       if (!poll.isMarket) {
-        return fail('Not a market poll', 'VALIDATION_ERROR');
+        return actionFailure('VALIDATION_ERROR', 'Not a market poll');
       }
       if (!poll.isActive) {
-        return fail('Poll already resolved', 'CONFLICT');
+        return actionFailure('CONFLICT', 'Poll already resolved');
       }
 
       const boundsError = validateOptionIndexBounds(poll, resolvedOptionIndex);
@@ -286,7 +270,7 @@ export const resolveMarketPollAction = createServerAction(
       } catch (error) {
         const actionError = toActionError(error);
         if (actionError !== null) return actionError;
-        return fail('Insufficient permissions', 'FORBIDDEN');
+        return actionFailure('FORBIDDEN', 'Insufficient permissions');
       }
 
       const updated = await resolveMarketPollRepo(pollId, resolvedOptionIndex);

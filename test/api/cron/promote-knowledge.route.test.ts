@@ -58,7 +58,7 @@ describe('GET /api/cron/promote-knowledge', () => {
       'knowledgePage.findMany': async () => [],
       'thread.findMany': async () => [{ id: 'thread-ready', aiSummary: 'A verified answer' }],
       'knowledgePage.findUnique': async () => null,
-      'knowledgePage.upsert': async () => ({}),
+      'knowledgePage.create': async () => ({}),
     });
 
     const response = await GET(request(SECRET));

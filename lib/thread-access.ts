@@ -72,6 +72,40 @@ export interface ThreadAccessStore {
   getUserRole(userId: string): Promise<Role | null>;
 }
 
+/**
+ * Canonical "active ban" filter fragment: `isActive` AND not expired
+ * (`expiresAt` null or in the future) — expiry-aware in one place so lists,
+ * counts, and gates cannot drift to isActive-only semantics.
+ *
+ * `threadId` is tri-state:
+ *   - `undefined` — any scope (site-wide or thread-scoped);
+ *   - `null` — site-wide bans only (`threadId: null`);
+ *   - string — that thread's bans plus site-wide bans (the `findActiveBan`
+ *     semantics below).
+ */
+export function activeBanWhere(
+  threadId?: string | null,
+  now: Date = new Date()
+): Prisma.UserBanWhereInput {
+  const notExpired: Prisma.UserBanWhereInput = { OR: [{ expiresAt: null }, { expiresAt: { gt: now } }] };
+  if (threadId === undefined) return { isActive: true, ...notExpired };
+  if (threadId === null) return { isActive: true, threadId: null, ...notExpired };
+  return {
+    isActive: true,
+    OR: [{ threadId }, { threadId: null }],
+    AND: [notExpired],
+  };
+}
+
+/** True when the user has an active, unexpired ban in the given scope (see `activeBanWhere`). */
+export async function hasActiveBan(userId: string, threadId?: string | null): Promise<boolean> {
+  const ban = await prisma.userBan.findFirst({
+    where: { userId, ...activeBanWhere(threadId) },
+    select: { id: true },
+  });
+  return ban !== null;
+}
+
 export const prismaThreadAccessStore: ThreadAccessStore = {
   async loadThread(threadId) {
     const foundThread = await prisma.thread.findUnique({
@@ -89,14 +123,8 @@ export const prismaThreadAccessStore: ThreadAccessStore = {
     });
   },
   async findActiveBan(threadId, userId) {
-    const now = new Date();
     return prisma.userBan.findFirst({
-      where: {
-        userId,
-        isActive: true,
-        OR: [{ threadId }, { threadId: null }],
-        AND: [{ OR: [{ expiresAt: null }, { expiresAt: { gt: now } }] }],
-      },
+      where: { userId, ...activeBanWhere(threadId) },
       select: { id: true },
     });
   },
