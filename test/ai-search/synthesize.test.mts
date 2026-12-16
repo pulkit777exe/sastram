@@ -69,7 +69,7 @@ describe('parseStructuredSynthesis', () => {
     });
     const result = parseStructuredSynthesis(raw, sources);
     expect(result.citations).to.have.length(1);
-    expect(result.citations[0].sourceId).to.equal('exa_1');
+    expect(result.citations[0]?.sourceId).to.equal('exa_1');
   });
 
   it('strips markdown code fences before parsing', () => {

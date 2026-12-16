@@ -100,7 +100,7 @@ function readCommittedTestSecrets(): { values: Map<string, string>; present: boo
     if (!match) continue;
     const key = match[1];
     if (key !== 'BETTER_AUTH_SECRET' && key !== 'CRON_SECRET') continue;
-    let value = match[2].trim();
+    let value = (match[2] ?? '').trim();
     const quoted =
       (value.startsWith('"') && value.endsWith('"')) ||
       (value.startsWith("'") && value.endsWith("'"));

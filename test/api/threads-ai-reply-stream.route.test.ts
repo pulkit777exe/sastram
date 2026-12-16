@@ -147,10 +147,12 @@ describe('GET /api/threads/[threadId]/ai-reply/stream (idempotency)', () => {
 
     const { events } = parseSSE(await response.text());
     expect(events.map((event) => event.event)).to.deep.equal(['start', 'token', 'done']);
-    expect(JSON.parse(events[0].data).messageId).to.equal('existing-ai-msg');
-    expect(JSON.parse(events[0].data).depth).to.equal(1);
-    expect(JSON.parse(events[1].data).content).to.equal('Previously generated answer.');
-    expect(JSON.parse(events[2].data)).to.deep.include({ messageId: 'existing-ai-msg', truncated: false });
+    const [startEvent, tokenEvent, doneEvent] = events;
+    if (!startEvent || !tokenEvent || !doneEvent) throw new Error('expected SSE events');
+    expect(JSON.parse(startEvent.data).messageId).to.equal('existing-ai-msg');
+    expect(JSON.parse(startEvent.data).depth).to.equal(1);
+    expect(JSON.parse(tokenEvent.data).content).to.equal('Previously generated answer.');
+    expect(JSON.parse(doneEvent.data)).to.deep.include({ messageId: 'existing-ai-msg', truncated: false });
 
     expect(fakes.stream).not.toHaveBeenCalled();
     expect(fakes.create).not.toHaveBeenCalled();
@@ -175,9 +177,11 @@ describe('GET /api/threads/[threadId]/ai-reply/stream (idempotency)', () => {
     const { events } = parseSSE(await response.text());
 
     expect(events.map((event) => event.event)).to.deep.equal(['start', 'token', 'token', 'done']);
-    expect(JSON.parse(events[0].data).messageId).to.equal('existing-empty-msg');
+    const startEvent = events[0];
+    if (!startEvent) throw new Error('expected SSE start event');
+    expect(JSON.parse(startEvent.data).messageId).to.equal('existing-empty-msg');
     expect(fakes.stream).toHaveBeenCalledOnce();
-    expect(fakes.stream.mock.calls[0][0].aiMessageId).to.equal('existing-empty-msg');
+    expect(fakes.stream.mock.calls[0]?.[0]?.aiMessageId).to.equal('existing-empty-msg');
     expect(fakes.create).not.toHaveBeenCalled();
   });
 
@@ -188,10 +192,12 @@ describe('GET /api/threads/[threadId]/ai-reply/stream (idempotency)', () => {
     const { events } = parseSSE(await response.text());
 
     expect(events.map((event) => event.event)).to.deep.equal(['start', 'token', 'token', 'done']);
-    expect(JSON.parse(events[0].data).messageId).to.equal('new-ai-msg');
-    expect(JSON.parse(events[0].data).depth).to.equal(3);
+    const startEvent = events[0];
+    if (!startEvent) throw new Error('expected SSE start event');
+    expect(JSON.parse(startEvent.data).messageId).to.equal('new-ai-msg');
+    expect(JSON.parse(startEvent.data).depth).to.equal(3);
     expect(fakes.create).toHaveBeenCalledOnce();
-    expect(fakes.create.mock.calls[0][0]).to.deep.include({
+    expect(fakes.create.mock.calls[0]?.[0]).to.deep.include({
       threadId: THREAD_ID,
       parentId: PARENT_ID,
       parentDepth: 2,
@@ -217,7 +223,9 @@ describe('GET /api/threads/[threadId]/ai-reply/stream (idempotency)', () => {
     const { events } = parseSSE(await response.text());
 
     expect(events.map((event) => event.event)).to.deep.equal(['start', 'error']);
-    const errorPayload = JSON.parse(events[1].data);
+    const errorEvent = events[1];
+    if (!errorEvent) throw new Error('expected SSE error event');
+    const errorPayload = JSON.parse(errorEvent.data);
     expect(errorPayload.messageId).to.equal('new-ai-msg');
     expect(errorPayload.error).to.equal('Generation failed');
     expect(errorPayload.content).to.contain('API key');

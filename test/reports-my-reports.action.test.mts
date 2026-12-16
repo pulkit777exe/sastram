@@ -53,7 +53,8 @@ describe('Reports action: getMyReports', () => {
     expect(capturedArgs.select.resolution).to.equal(undefined);
     expect(capturedArgs.select.resolvedBy).to.equal(undefined);
 
-    const item = result.data![0];
+    const item = result.data?.[0];
+    if (!item) throw new Error('expected report item');
     expect(item).to.include({ id: 'r1', category: 'SPAM', status: 'PENDING' });
     expect(item.target.thread.slug).to.equal('thread-slug');
     expect(item.target.message.excerpt.length).to.equal(160);

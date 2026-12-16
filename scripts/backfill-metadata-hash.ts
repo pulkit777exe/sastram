@@ -37,7 +37,9 @@ async function main() {
         take: BATCH_SIZE,
       });
       if (rows.length === 0) break;
-      cursor = rows[rows.length - 1].id;
+      const lastRow = rows[rows.length - 1];
+      if (!lastRow) break;
+      cursor = lastRow.id;
       scanned += rows.length;
       for (const row of rows) {
         if (row.metadata !== null && row.metadata !== undefined) wouldHash += 1;

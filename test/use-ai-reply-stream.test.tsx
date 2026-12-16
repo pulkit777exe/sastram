@@ -62,7 +62,7 @@ describe('useAIReplyStream terminal events', () => {
     result.current.startStream('parent-1');
 
     await waitFor(() => expect(onError).toHaveBeenCalledOnce());
-    expect(onError.mock.calls[0][0]).to.deep.include({
+    expect(onError.mock.calls[0]?.[0]).to.deep.include({
       error: 'Generation failed',
       messageId: 'ai-1',
       content: 'Sai could not answer this time.',
@@ -96,7 +96,7 @@ describe('useAIReplyStream terminal events', () => {
     result.current.startStream('parent-2');
 
     await waitFor(() => expect(onError).toHaveBeenCalledOnce());
-    expect(onError.mock.calls[0][0]).to.deep.include({
+    expect(onError.mock.calls[0]?.[0]).to.deep.include({
       error: 'Stream ended before completion',
       messageId: 'ai-2',
     });

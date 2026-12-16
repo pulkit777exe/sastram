@@ -64,8 +64,8 @@ describe('buildMessageTree', () => {
     const msgs = [makeMsg({ id: 'm1' }), makeMsg({ id: 'm2' })];
     const result = buildMessageTree(msgs);
     expect(result).to.have.lengthOf(2);
-    expect(result[0].id).to.equal('m1');
-    expect(result[1].id).to.equal('m2');
+    expect(result[0]?.id).to.equal('m1');
+    expect(result[1]?.id).to.equal('m2');
   });
 
   it('should nest child messages under their parents', () => {
@@ -76,10 +76,10 @@ describe('buildMessageTree', () => {
     ];
     const result = buildMessageTree(msgs);
     expect(result).to.have.lengthOf(1);
-    expect(result[0].id).to.equal('m1');
-    expect(result[0].children).to.have.lengthOf(2);
-    expect(result[0].children[0].id).to.equal('m2');
-    expect(result[0].children[1].id).to.equal('m3');
+    expect(result[0]?.id).to.equal('m1');
+    expect(result[0]?.children).to.have.lengthOf(2);
+    expect(result[0]?.children[0]?.id).to.equal('m2');
+    expect(result[0]?.children[1]?.id).to.equal('m3');
   });
 
   it('should handle children arriving before parents', () => {
@@ -89,9 +89,9 @@ describe('buildMessageTree', () => {
     ];
     const result = buildMessageTree(msgs);
     expect(result).to.have.lengthOf(1);
-    expect(result[0].id).to.equal('m1');
-    expect(result[0].children).to.have.lengthOf(1);
-    expect(result[0].children[0].id).to.equal('m2');
+    expect(result[0]?.id).to.equal('m1');
+    expect(result[0]?.children).to.have.lengthOf(1);
+    expect(result[0]?.children[0]?.id).to.equal('m2');
   });
 
   it('should sort children by createdAt', () => {
@@ -101,15 +101,15 @@ describe('buildMessageTree', () => {
       makeMsg({ id: 'm3', parentId: 'm1', createdAt: new Date('2024-01-01') }),
     ];
     const result = buildMessageTree(msgs);
-    expect(result[0].children[0].id).to.equal('m3');
-    expect(result[0].children[1].id).to.equal('m2');
+    expect(result[0]?.children[0]?.id).to.equal('m3');
+    expect(result[0]?.children[1]?.id).to.equal('m2');
   });
 
   it('should handle orphaned messages as roots', () => {
     const msgs = [makeMsg({ id: 'child', parentId: 'missing-parent' })];
     const result = buildMessageTree(msgs);
     expect(result).to.have.lengthOf(1);
-    expect(result[0].id).to.equal('child');
+    expect(result[0]?.id).to.equal('child');
   });
 
   it('should handle deep nesting', () => {
@@ -121,7 +121,7 @@ describe('buildMessageTree', () => {
     ];
     const result = buildMessageTree(msgs);
     expect(result).to.have.lengthOf(1);
-    expect(result[0].children[0].children[0].children[0].id).to.equal('m4');
+    expect(result[0]?.children[0]?.children[0]?.children[0]?.id).to.equal('m4');
   });
 });
 

@@ -76,7 +76,7 @@ describe('Password reset API wrappers', () => {
       expect(res.status).to.equal(200);
       expect(body.data).to.deep.equal({ success: true });
       expect(request).toHaveBeenCalledOnce();
-      expect(request.mock.calls[0][0]).to.deep.include({
+      expect(request.mock.calls[0]?.[0]).to.deep.include({
         body: { email: 'user@example.com' },
       });
     });

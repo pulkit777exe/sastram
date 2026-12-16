@@ -74,7 +74,7 @@ describe('lib/services/queue enqueue result', () => {
 
     expect(result).to.deep.equal({ status: 'published', ok: true });
     expect(publishStub).toHaveBeenCalledOnce();
-    const publishArgs = publishStub.mock.calls[0][0] as { url: string; retries: number };
+    const publishArgs = publishStub.mock.calls[0]?.[0] as { url: string; retries: number };
     expect(publishArgs.url).to.equal('http://localhost:3000/api/jobs');
     expect(publishArgs.retries).to.equal(1);
   });

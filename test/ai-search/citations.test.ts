@@ -74,7 +74,7 @@ describe('validateCitations (harness §2)', () => {
     );
     expect(text).to.equal('Repeated claim [1] and again [1].');
     expect(citations).to.have.length(1);
-    expect(citations[0].marker).to.equal(1);
+    expect(citations[0]?.marker).to.equal(1);
   });
 
   it('never cites a source whose content was not fetched (contentFetched=false)', () => {

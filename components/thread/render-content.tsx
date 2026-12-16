@@ -111,9 +111,11 @@ function findEarliestMatch(remaining: string): MatchCandidate | null {
 
   // Explicit loop to find smallest index — KISS over sort
   let earliest = candidates[0];
+  if (!earliest) return null;
   for (let i = 1; i < candidates.length; i++) {
-    if (candidates[i].index < earliest.index) {
-      earliest = candidates[i];
+    const candidate = candidates[i];
+    if (candidate && candidate.index < earliest.index) {
+      earliest = candidate;
     }
   }
   return earliest;
@@ -144,7 +146,7 @@ function renderTextWithFormatting(text: string, keyPrefix: string): React.ReactN
     if (earliest.type === 'bold') {
       nodes.push(
         <strong key={`${keyPrefix}-b${keyCounter}`} className="font-semibold">
-          {renderTextWithFormatting(earliest.match[1], `${keyPrefix}-b${keyCounter}`)}
+          {renderTextWithFormatting(earliest.match[1] ?? '', `${keyPrefix}-b${keyCounter}`)}
         </strong>
       );
     } else if (earliest.type === 'code') {
@@ -157,8 +159,8 @@ function renderTextWithFormatting(text: string, keyPrefix: string): React.ReactN
         </code>
       );
     } else if (earliest.type === 'link') {
-      const linkText = earliest.match[1];
-      const url = earliest.match[2];
+      const linkText = earliest.match[1] ?? '';
+      const url = earliest.match[2] ?? '';
       if (isSafeUrl(url)) {
         nodes.push(
           <a

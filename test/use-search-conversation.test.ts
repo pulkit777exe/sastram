@@ -37,7 +37,7 @@ describe('useSearchConversation', () => {
     expect(result.current.isStreaming).to.equal(false);
 
     await act(() => result.current.retryLast());
-    const retry = JSON.parse(String(fetch.mock.calls[1][1]?.body));
+    const retry = JSON.parse(String(fetch.mock.calls[1]?.[1]?.body));
     expect(retry.conversationHistory).to.deep.equal([]);
     expect(result.current.appState).to.equal('results');
     expect(result.current.messages.map(({ role }) => role)).to.deep.equal(['user', 'assistant']);
@@ -54,7 +54,7 @@ describe('useSearchConversation', () => {
     await act(() => result.current.run('Explain server rendering', DEFAULT_CONFIG, opts));
     await act(() => result.current.retryLast());
 
-    expect(JSON.parse(String(fetch.mock.calls[1][1]?.body))).to.include(opts);
+    expect(JSON.parse(String(fetch.mock.calls[1]?.[1]?.body))).to.include(opts);
   });
 
   it('bounds long answers before sending follow-up history', async () => {
@@ -69,7 +69,7 @@ describe('useSearchConversation', () => {
     await act(() => result.current.run('Explain server rendering', DEFAULT_CONFIG));
     await act(() => result.current.run('What is hydration?', DEFAULT_CONFIG));
 
-    const { conversationHistory } = JSON.parse(String(fetch.mock.calls[1][1]?.body));
+    const { conversationHistory } = JSON.parse(String(fetch.mock.calls[1]?.[1]?.body));
     expect(conversationHistory).to.deep.equal([
       { role: 'user', content: 'Explain server rendering' },
       { role: 'assistant', content: longAnswer.slice(0, 2000) },

@@ -91,9 +91,11 @@ describe('POST /api/ai/deep-research', () => {
       expect(res.status).to.equal(200);
       expect(body.success).to.equal(true);
       expect(checkGuards).toHaveBeenCalledOnce();
-      expect(checkGuards.mock.calls[0][0]).to.equal(AiCallPath.DEEP_RESEARCH);
+      expect(checkGuards.mock.calls[0]?.[0]).to.equal(AiCallPath.DEEP_RESEARCH);
       expect(enqueueJob).toHaveBeenCalledOnce();
-      const [jobType, payload] = enqueueJob.mock.calls[0];
+      const firstEnqueueCall = enqueueJob.mock.calls[0];
+      if (!firstEnqueueCall) throw new Error('expected enqueueJob call');
+      const [jobType, payload] = firstEnqueueCall;
       expect(jobType).to.equal(AIJobType.GENERATE_DEEP_RESEARCH);
       expect(payload.query).to.equal('valid research question');
       expect(payload.userId).to.equal('test-user-id');

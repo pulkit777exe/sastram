@@ -17,7 +17,9 @@ describe('Logger', () => {
 
     it('should produce consistent length', () => {
       const ids = Array.from({ length: 10 }, () => generateRequestId());
-      const length = ids[0].length;
+      const firstId = ids[0];
+      if (!firstId) throw new Error('expected generated ids');
+      const length = firstId.length;
       ids.forEach((id) => expect(id.length).to.equal(length));
     });
   });
@@ -51,7 +53,7 @@ describe('Logger', () => {
     it('scrubs metadata objects (no bypass)', () => {
       const meta = { nested: { token: 'leak' } };
       const out = scrub({ metadata: meta }) as Record<string, unknown>;
-      expect((out.metadata as Record<string, Record<string, unknown>>).nested.token).to.equal('[REDACTED]');
+      expect((out.metadata as Record<string, Record<string, unknown>> | undefined)?.nested?.token).to.equal('[REDACTED]');
     });
   });
 
@@ -196,6 +198,7 @@ describe('Logger', () => {
       const [line] = captureLogs(() => {
         logger.info('Queued for jane.doe@example.com', { userId: 'u1', apiKey: 'sk_live_12345' });
       });
+      if (!line) throw new Error('expected captured log line');
       expect(line.parsed.level).to.equal(30);
       expect(line.parsed.msg).to.equal('Queued for j*******@example.com');
       expect(line.parsed.userId).to.equal('u1');
@@ -211,6 +214,7 @@ describe('Logger', () => {
     it('serializes a bare Error under err, redacted', () => {
       const err = new Error('boom for jane.doe@example.com Bearer abcdefgh12345678');
       const [line] = captureLogs(() => logger.error('failed', err));
+      if (!line) throw new Error('expected captured log line');
       expect(line.parsed.level).to.equal(50);
       expect(line.parsed.msg).to.equal('failed');
       const serialized = line.parsed.err as Record<string, unknown>;
@@ -225,6 +229,7 @@ describe('Logger', () => {
       const [line] = captureLogs(() => {
         runWithRequestContext('req_test1234', () => logger.info('inside request'));
       });
+      if (!line) throw new Error('expected captured log line');
       expect(line.parsed.requestId).to.equal('req_test1234');
     });
 
@@ -232,6 +237,7 @@ describe('Logger', () => {
       const circ: Record<string, unknown> = { ok: 1, token: 'should-not-appear' };
       circ.self = circ;
       const [line] = captureLogs(() => logger.info('ctx', circ));
+      if (!line) throw new Error('expected captured log line');
       expect(line.parsed.ok).to.equal(1);
       expect(line.parsed.token).to.equal('[REDACTED]');
       expect(line.raw).to.contain('[Circular]');

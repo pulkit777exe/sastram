@@ -174,7 +174,9 @@ describe('POST /api/ai/forum-search (SSE)', () => {
     const phases = events.map((e) => JSON.parse(e).phase);
     expect(phases).to.deep.equal(['searching', 'reading', 'crossref', 'synthesizing', 'done']);
 
-    const doneEvent = JSON.parse(events[events.length - 1]);
+    const lastEvent = events[events.length - 1];
+    if (!lastEvent) throw new Error('expected SSE event');
+    const doneEvent = JSON.parse(lastEvent);
     expect(doneEvent.synthesis.text).to.be.a('string');
     expect(doneEvent.followUps).to.have.length(3);
   });
@@ -252,7 +254,9 @@ describe('POST /api/ai/forum-search (SSE)', () => {
 
     expect(res.status).to.equal(200);
     const events = await collectSSE(res);
-    const errorEvent = JSON.parse(events[events.length - 1]);
+    const lastEvent = events[events.length - 1];
+    if (!lastEvent) throw new Error('expected SSE event');
+    const errorEvent = JSON.parse(lastEvent);
     expect(errorEvent.phase).to.equal('error');
     expect(errorEvent.message).to.be.a('string');
   });
@@ -287,7 +291,9 @@ describe('POST /api/ai/forum-search (SSE)', () => {
 
     expect(res.status).to.equal(200);
     const events = await collectSSE(res);
-    const errorEvent = JSON.parse(events[events.length - 1]);
+    const lastEvent = events[events.length - 1];
+    if (!lastEvent) throw new Error('expected SSE event');
+    const errorEvent = JSON.parse(lastEvent);
     expect(errorEvent.phase).to.equal('error');
     expect(errorEvent.errorCode).to.equal('NO_RESULTS');
   });
@@ -326,7 +332,9 @@ describe('POST /api/ai/forum-search (SSE)', () => {
     );
 
     const events = await collectSSE(res);
-    const doneEvent = JSON.parse(events[events.length - 1]);
+    const lastEvent = events[events.length - 1];
+    if (!lastEvent) throw new Error('expected SSE event');
+    const doneEvent = JSON.parse(lastEvent);
     expect(doneEvent.phase).to.equal('done');
     expect(doneEvent.synthesis).to.have.property('text');
     expect(doneEvent.synthesis).to.have.property('citations');

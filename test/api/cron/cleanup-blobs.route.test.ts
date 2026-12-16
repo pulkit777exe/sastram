@@ -67,7 +67,7 @@ describe('GET /api/cron/cleanup-blobs', () => {
       { id: 'att-ok', url: 'https://blob.example/ok.png', messageId: 'msg-1' },
     ];
     const del = vi.fn().mockImplementation(async (url: string) => {
-      if (url === rows[0].url) throw new Error('blob store unavailable');
+      if (url === rows[0]?.url) throw new Error('blob store unavailable');
       return undefined;
     });
 

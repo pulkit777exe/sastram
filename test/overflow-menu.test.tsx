@@ -40,9 +40,9 @@ describe('OverflowMenu', () => {
     fireEvent.click(screen.getByRole('button'));
     const menuItems = screen.getAllByRole('menuitem');
     expect(menuItems).to.have.lengthOf(3);
-    expect(menuItems[0].textContent).to.equal('Edit');
-    expect(menuItems[1].textContent).to.equal('Delete');
-    expect(menuItems[2].textContent).to.equal('Copy');
+    expect(menuItems[0]?.textContent).to.equal('Edit');
+    expect(menuItems[1]?.textContent).to.equal('Delete');
+    expect(menuItems[2]?.textContent).to.equal('Copy');
   });
 
   it('should close menu when clicking outside', () => {

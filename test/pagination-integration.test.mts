@@ -87,12 +87,16 @@ describe('Pagination — getThreadMessagesPaginated', { timeout: 15000 }, functi
     expect(secondPage.hasMore).to.be.true;
     expect(secondPage.messages).to.have.lengthOf(50);
     // Second page messages should be older or equal (bulk inserts share same ms, tie-break on id)
-    const firstOldest = firstPage.messages[0].createdAt;
-    const secondNewest = secondPage.messages[secondPage.messages.length - 1].createdAt;
+    const firstPageFirst = firstPage.messages[0];
+    const secondPageFirst = secondPage.messages[0];
+    const secondPageLast = secondPage.messages[secondPage.messages.length - 1];
+    if (!firstPageFirst || !secondPageFirst || !secondPageLast) throw new Error('expected paginated messages');
+    const firstOldest = firstPageFirst.createdAt;
+    const secondNewest = secondPageLast.createdAt;
     expect(secondNewest.getTime()).to.be.at.most(firstOldest.getTime());
     // And ids should be strictly older when timestamps equal
     if (secondNewest.getTime() === firstOldest.getTime()) {
-      expect(secondPage.messages[0].id < firstPage.messages[0].id).to.be.true;
+      expect(secondPageFirst.id < firstPageFirst.id).to.be.true;
     }
   });
 
@@ -129,9 +133,10 @@ describe('Pagination — getThreadMessagesPaginated', { timeout: 15000 }, functi
     const { getThreadMessagesPaginated } = await import('@/modules/threads/read');
     const result = await getThreadMessagesPaginated(testThreadId, null, 10);
     for (let i = 1; i < result.messages.length; i++) {
-      expect(result.messages[i].createdAt.getTime()).to.be.greaterThanOrEqual(
-        result.messages[i - 1].createdAt.getTime()
-      );
+      const curr = result.messages[i];
+      const prev = result.messages[i - 1];
+      if (!curr || !prev) throw new Error('expected message at index');
+      expect(curr.createdAt.getTime()).to.be.greaterThanOrEqual(prev.createdAt.getTime());
     }
   });
 
@@ -139,7 +144,7 @@ describe('Pagination — getThreadMessagesPaginated', { timeout: 15000 }, functi
     if (!hasDb) ctx.skip();
     const { getThreadMessagesPaginated } = await import('@/modules/threads/read');
     const result = await getThreadMessagesPaginated(testThreadId, null, 1);
-    expect(result.messages[0].author).to.have.property('id', testUserId);
-    expect(result.messages[0].author).to.have.property('name', 'Pagination Test User');
+    expect(result.messages[0]?.author).to.have.property('id', testUserId);
+    expect(result.messages[0]?.author).to.have.property('name', 'Pagination Test User');
   });
 });

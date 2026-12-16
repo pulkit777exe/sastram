@@ -39,7 +39,8 @@ describe('notifications/dispatcher: dispatch()', () => {
       });
 
       expect(createManyStub).toHaveBeenCalledOnce();
-      const call = createManyStub.mock.calls[0][0];
+      const call = createManyStub.mock.calls[0]?.[0];
+      if (!call) throw new Error('expected createMany call');
       expect(call.data).to.deep.equal([
         {
           userId: 'u1',
@@ -66,7 +67,8 @@ describe('notifications/dispatcher: dispatch()', () => {
         title: 'Thread invitation',
       });
 
-      const call = createManyStub.mock.calls[0][0];
+      const call = createManyStub.mock.calls[0]?.[0];
+      if (!call) throw new Error('expected createMany call');
       expect(call.data[0]).to.include({
         userId: 'u1',
         type: NotificationType.INVITATION,
@@ -99,13 +101,16 @@ describe('notifications/dispatcher: dispatch()', () => {
       });
 
       expect(findManyStub).toHaveBeenCalledOnce();
-      const whereArg = findManyStub.mock.calls[0][0].where;
+      const findCall = findManyStub.mock.calls[0]?.[0];
+      if (!findCall) throw new Error('expected findMany call');
+      const whereArg = findCall.where;
       expect(whereArg.role.in).to.deep.equal([Role.MODERATOR, Role.ADMIN]);
       expect(whereArg.status).to.equal('ACTIVE');
       expect(whereArg.deletedAt).to.equal(null);
 
       expect(createManyStub).toHaveBeenCalledOnce();
-      const rows = createManyStub.mock.calls[0][0].data;
+      const rows = createManyStub.mock.calls[0]?.[0]?.data;
+      if (!rows) throw new Error('expected createMany call');
       expect(rows).to.have.lengthOf(2);
       expect(rows[0]).to.include({ userId: 'mod-1', type: NotificationType.SYSTEM });
       expect(rows[1]).to.include({ userId: 'admin-1' });
@@ -133,11 +138,14 @@ describe('notifications/dispatcher: dispatch()', () => {
       });
 
       expect(findManyStub).toHaveBeenCalledOnce();
-      const whereArg = findManyStub.mock.calls[0][0].where;
+      const findCall = findManyStub.mock.calls[0]?.[0];
+      if (!findCall) throw new Error('expected findMany call');
+      const whereArg = findCall.where;
       expect(whereArg.email.in).to.deep.equal(['a@example.com', 'b@example.com']);
 
       expect(createManyStub).toHaveBeenCalledOnce();
-      const rows = createManyStub.mock.calls[0][0].data;
+      const rows = createManyStub.mock.calls[0]?.[0]?.data;
+      if (!rows) throw new Error('expected createMany call');
       expect(rows.map((r: { userId: string }) => r.userId)).to.deep.equal(['u-lookup-1', 'u-lookup-2']);
     });
 
@@ -163,7 +171,7 @@ describe('notifications/dispatcher: dispatch()', () => {
       });
 
       expect(errorStub).toHaveBeenCalledOnce();
-      expect(errorStub.mock.calls[0][0]).to.match(/notifications\.dispatcher/);
+      expect(errorStub.mock.calls[0]?.[0]).to.match(/notifications\.dispatcher/);
     });
 
     it('logs and swallows errors from the user lookup', async () => {

@@ -50,12 +50,12 @@ describe('claim verification (Phase 3)', () => {
       ];
       const rows = buildClaimRowsFromEvidence(evidence, sources);
       expect(rows).to.have.length(1);
-      expect(rows[0].text).to.equal('Internal claim');
-      expect(rows[0].sourceId).to.equal('s1');
-      expect(rows[0].sourceLabel).to.equal('Sastram discussion');
-      expect(rows[0].sourceUrl).to.equal(null);
-      expect(rows[0].excerpt).to.equal(null);
-      expect(rows[0].status).to.equal('OPEN');
+      expect(rows[0]?.text).to.equal('Internal claim');
+      expect(rows[0]?.sourceId).to.equal('s1');
+      expect(rows[0]?.sourceLabel).to.equal('Sastram discussion');
+      expect(rows[0]?.sourceUrl).to.equal(null);
+      expect(rows[0]?.excerpt).to.equal(null);
+      expect(rows[0]?.status).to.equal('OPEN');
     });
 
     it('keeps safe fields for external sources', () => {
@@ -79,9 +79,9 @@ describe('claim verification (Phase 3)', () => {
         },
       ];
       const rows = buildClaimRowsFromEvidence(evidence, sources);
-      expect(rows[0].sourceUrl).to.equal('https://example.com/article');
-      expect(rows[0].sourceLabel).to.equal('Web');
-      expect(rows[0].excerpt).to.equal('safe excerpt');
+      expect(rows[0]?.sourceUrl).to.equal('https://example.com/article');
+      expect(rows[0]?.sourceLabel).to.equal('Web');
+      expect(rows[0]?.excerpt).to.equal('safe excerpt');
     });
 
     it('skips empty claims and preserves order', () => {
@@ -94,8 +94,8 @@ describe('claim verification (Phase 3)', () => {
         []
       );
       expect(rows).to.have.length(1);
-      expect(rows[0].position).to.equal(2);
-      expect(rows[0].text).to.equal('Kept');
+      expect(rows[0]?.position).to.equal(2);
+      expect(rows[0]?.text).to.equal('Kept');
     });
   });
 

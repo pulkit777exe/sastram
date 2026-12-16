@@ -32,7 +32,9 @@ describe('OpenAIService image moderation', () => {
     expect(result.confidence).to.be.closeTo(0.98, 0.001);
     expect(fetchStub).toHaveBeenCalledOnce();
 
-    const [url, init] = fetchStub.mock.calls[0];
+    const firstFetchCall = fetchStub.mock.calls[0];
+    if (!firstFetchCall) throw new Error('expected fetch call');
+    const [url, init] = firstFetchCall;
     expect(url).to.equal('https://api.openai.com/v1/moderations');
     const body = JSON.parse(String(init?.body));
     expect(body.model).to.equal('omni-moderation-latest');
