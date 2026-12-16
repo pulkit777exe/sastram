@@ -141,7 +141,9 @@ describe('POST /api/ai/thread-summary', () => {
       expect(body.success).to.equal(true);
       expect(checkGuards).toHaveBeenCalledOnce();
       expect(enqueueJob).toHaveBeenCalledOnce();
-      const [jobType, payload] = enqueueJob.mock.calls[0];
+      const firstCall = enqueueJob.mock.calls[0];
+      if (!firstCall) throw new Error('expected enqueueJob to have been called');
+      const [jobType, payload] = firstCall;
       expect(jobType).to.equal(AIJobType.GENERATE_THREAD_SUMMARY);
       expect(payload.threadId).to.equal(THREAD_ID);
       expect(payload.messageIds).to.deep.equal([]);
