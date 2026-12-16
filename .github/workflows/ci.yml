@@ -25,7 +25,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: oven-sh/setup-bun@v2
         with:
-          bun-version: '1.4.3'
+          bun-version: '1.4.4'
       - uses: actions/setup-node@v4
         with:
           node-version: 24
@@ -78,7 +78,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: oven-sh/setup-bun@v2
         with:
-          bun-version: '1.4.3'
+          bun-version: '1.4.4'
       - uses: actions/setup-node@v4
         with:
           node-version: 24
@@ -97,7 +97,10 @@ jobs:
       - run: bun run build
       # Coverage run enforces vitest.config.mts thresholds (ratchet gate);
       # plain `bun run test` would not fail on coverage regression.
-      - run: bun run test:coverage
+      # --bun forces Vitest onto the Bun runtime the baseline was measured
+      # on: under Node, pino writes via an fd destination that bypasses
+      # process.stdout.write, so test/logger.test.mts captures no output.
+      - run: bun run --bun test:coverage
       # Exercise the production-only rules (HTTPS, CRON_SECRET, paired
       # integrations, direct migration URL) that dev/test envs don't hit.
       - name: Production readiness configuration
@@ -244,7 +247,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: oven-sh/setup-bun@v2
         with:
-          bun-version: '1.4.3'
+          bun-version: '1.4.4'
       - uses: actions/setup-node@v4
         with:
           node-version: 24
