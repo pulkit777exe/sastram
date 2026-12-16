@@ -30,7 +30,7 @@ Business logic services.
 - `ai-cost-classification.ts` - Request cost tiering (CHEAP/EXPENSIVE)
 - `ai-sentinel.ts` - AI-not-configured guard
 - `daily-quota.ts` - `consumeQuota(kind)` + `refundDailyQuota` (floor-0, never throws) over the QUOTAS table: inline 3/user/thread/day, analysis 30/user/day, image_moderation 20/user/day, search 20/user/day
-- `outbox.ts` - Transactional outbox (`enqueueOutbox` in-tx + `relayPendingOutbox`: query-level exhausted exclusion, deferred≠attempt-burn, conditional stamp, 45s deadline). Integrated for thread creation (in-tx rows) and the message `@sai` fallback path (post-time billing, then `infra-effects` writes the `generate-ai-inline` row in its own small transaction; relay publishes ≤5 min, dedup by `messageId`; worker unchanged)
+- `outbox.ts` - Transactional outbox (`enqueueOutbox` in-tx + `relayPendingOutbox`: query-level exhausted exclusion, deferred≠attempt-burn, conditional stamp, 45s deadline). Integrated for thread creation (in-tx rows) and the message `@sai` background path (wave-7 primary atomic: moderation processor writes the unstamped `generate-ai-inline` row in-tx; relay publishes ≤5 min, dedup by `messageId`; worker bills quota+spend when unstamped, persists limit reply on quota denial)
 - `data-retention.ts` - Retention purge helpers
 - `digest.ts` - Email digest generation/sending (daily-digest cron route)
 - `embeddings.ts` - Thread/KnowledgePage embedding backfill (100/day pace wired via `EMBEDDING_BACKFILL_MAX_PER_RUN`) + thread relations
@@ -119,7 +119,7 @@ Background job definitions and handlers (AI job types in `config.ts` plus the `e
 - `types.ts` - Job data interfaces + keyed `JobPayloadMap` (incl. `email: EmailJobData`); `JobType = keyof JobPayloadMap`. Payloads carry ids (`messageIds`/`messageId`), workers refetch rows
 - `registry.ts` - `jobHandlers` map — the single registration seam
 - `workers/ai-jobs.ts` - Coalesced AI job handlers (summary, DNA, score, conflicts, digest, staleness, insight notifications, deep research)
-- `workers/ai-inline.worker.ts` - Streaming @sai handler
+- `workers/ai-inline.worker.ts` - Streaming @sai handler (reuse-check first; unstamped jobs bill inline quota before spend, quota denial → persisted `AI_REPLY_LIMIT_CONTENT` reply, spend denial → quota refund; legacy `alreadyBilled` skips both)
 - `workers/email.worker.ts` - Email job handler
 - `workers/embeddings.worker.ts` - Embedding backfill worker
 - `workers/_shared.ts` - `runGuardedWorker` + `readAlreadyBilled` (spend+gate skip, warn-log)

@@ -13,7 +13,7 @@ Domain modules implementing business logic, organized by feature (one directory 
 ### Core Features
 
 - `modules/users/` - User CRUD, profiles, account actions (`actions.ts`, `account-actions.ts`)
-- `modules/threads/` - Thread CRUD, slug routing, relations, confidence decay (flat: `list.ts` queries, `read.ts` SQL read models, `write.ts` mutations, `relations.ts` relation graph, `mutations.ts` domain ops, `service.ts` DTOs)
+- `modules/threads/` - Thread CRUD, slug routing, relations, confidence decay (flat: `list.ts` queries, `read.ts` SQL read models, `write.ts` mutations, `relations.ts` relation graph, `mutations.ts` domain ops, `service.ts` DTOs, `claim-set-service.ts` claim-vote/rematerialize domain — actions are thin wrappers)
 - `modules/messages/` - Messages with tree threading (post, edit, delete, mentions, AI inline, moderation processor; `side-effects.ts` / `infra-effects.ts` seams)
 - `modules/claims/` - Claim/ClaimVote/ClaimSet trust loop (`service.ts` builds claim rows from AI-search evidence, `status.ts` derives vote status, `actions.ts` voting/rematerialization)
 - `modules/search/` - Full-text thread/message/user search (visibility- and privacy-filtered; `index.ts` barrel for app-layer consumers)
@@ -46,7 +46,7 @@ Domain modules implementing business logic, organized by feature (one directory 
 
 - `modules/moderation/` - Moderation rules, policy, executors, dashboard
 - `modules/appeals/` - Moderation appeals (3-jury votes)
-- `modules/reports/` - Report management (actions + service for transactional logic)
+- `modules/reports/` - Report management (actions + service for transactional logic; `stats.ts` pure stats/trust — unreachable `critical` bucket preserved verbatim)
 - `modules/policy/` - Policy lookups
 
 ## Removed Modules

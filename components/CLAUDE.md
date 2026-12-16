@@ -43,7 +43,7 @@ Note: `CreateTopicButton` was deleted — thread creation is `create-thread-dial
 
 Thread-specific components:
 
-- CommentTree, MessageList
+- CommentTree, MessageList (85L composition + re-export shim, wave-8) over MessageRow/`message-row.tsx` + `hooks/thread/use-message-list.ts`
 - ThreadLiveWrapper (+ `thread-context.tsx`; sync hook is `hooks/thread/use-thread-sync.ts`), ThreadDetailsPanel, ThreadPageHeader
 - ThreadSummaryCard, ThreadTagsManager, TagChip
 - InlinePoll, InlineReplyBox, InlineReplyThread
@@ -130,7 +130,7 @@ Note: the `components/deep-research/` subtree was deleted (the deep-research API
 ### Top-level
 
 - `providers.tsx` - Client providers
-- `bootstrap-provider.tsx` - Bootstrap data provider
+- `bootstrap-provider.tsx` - Single notification context provider (wave-8: `useBootstrap` deleted; route returns `{unreadNotificationCount}` via `ok()` envelope, provider unwraps `body.data ?? body`)
 - `create-thread-dialog.tsx` - Thread creation dialog (canonical creation path)
 - `logo.tsx` - Logo component
 
