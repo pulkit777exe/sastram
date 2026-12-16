@@ -191,7 +191,8 @@ export function NotificationList({ notifications: initial }: NotificationListPro
     };
     for (const notification of notifications) {
       const bucket = getNotificationDateGroup(notification.createdAt);
-      groups[bucket].push(notification);
+      const group = groups[bucket];
+      if (group) group.push(notification);
     }
     return groups;
   }, [notifications]);
@@ -260,7 +261,7 @@ export function NotificationList({ notifications: initial }: NotificationListPro
               </h2>
               <div className="space-y-1">
                 {items.map((notification) => {
-                  const Icon = TYPE_ICONS[notification.type] ?? TYPE_ICONS.DEFAULT;
+                  const Icon = TYPE_ICONS[notification.type] ?? TYPE_ICONS.DEFAULT ?? Bell;
                   const isUnread = !notification.isRead;
                   const canSave = Boolean(notification.threadId || notification.messageId);
                   // Tailwind extracted — layout / color / interactivity grouped

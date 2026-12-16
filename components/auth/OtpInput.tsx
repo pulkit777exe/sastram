@@ -34,13 +34,15 @@ export function OtpInput({
     if (cleaned.length > 1) {
       const chars = cleaned.slice(0, length).split('');
       for (let i = 0; i < chars.length && index + i < length; i++) {
-        onChange(index + i, chars[i]);
+        const ch = chars[i];
+        if (ch !== undefined) onChange(index + i, ch);
       }
       inputRefs.current[Math.min(length - 1, index + chars.length)]?.focus();
 
       const updated = [...value];
       for (let i = 0; i < chars.length && index + i < length; i++) {
-        updated[index + i] = chars[i];
+        const ch = chars[i];
+        if (ch !== undefined) updated[index + i] = ch;
       }
       const fullOtp = updated.join('');
       if (fullOtp.length === length && onComplete) {

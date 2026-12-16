@@ -59,13 +59,13 @@ export function ThreadDetailsPanel({ children }: { children: ReactNode }) {
 
       if (e.shiftKey && (isFirstFocused || !inside)) {
         e.preventDefault();
-        last.focus();
+        last?.focus();
         return;
       }
 
       if (!e.shiftKey && (isLastFocused || !inside)) {
         e.preventDefault();
-        first.focus();
+        first?.focus();
       }
     }
 
@@ -113,6 +113,7 @@ export function ThreadDetailsPanel({ children }: { children: ReactNode }) {
             aria-hidden="true"
             onClick={close}
           />
+          {/* eslint-disable-next-line jsx-a11y/prefer-tag-over-role -- custom panel dialog: focus trap/Escape/restore are hand-fixed above and asserted by tests (getByRole dialog, aria-modal, Escape restores focus); native <dialog> showModal is undefined in jsdom 29.1.1 and top-layer rendering would break the backdrop/anchored layout. */}
           <div
             ref={panelRef}
             id={panelId}

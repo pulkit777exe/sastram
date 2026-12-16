@@ -118,11 +118,11 @@ export function SaiSearchLayout({
       if (e.shiftKey) {
         if (!inside || active === first) {
           e.preventDefault();
-          last.focus();
+          last?.focus();
         }
       } else if (!inside || active === last) {
         e.preventDefault();
-        first.focus();
+        first?.focus();
       }
     };
     document.addEventListener('keydown', onKeyDown);
@@ -394,6 +394,7 @@ export function SaiSearchLayout({
             className="absolute inset-0 bg-ink/20 backdrop-blur-sm"
             onClick={() => setHistoryOpen(false)}
           />
+          {/* eslint-disable-next-line jsx-a11y/prefer-tag-over-role -- custom drawer dialog: focus trap/Escape/autoFocus/restore are hand-fixed above; native <dialog> showModal is undefined in jsdom 29.1.1 and top-layer rendering would break the backdrop-button layout. */}
           <div ref={historyPanelRef} id="sai-history-drawer" role="dialog" aria-modal="true" aria-label="Search history" className="absolute inset-y-0 left-0 w-80 max-w-[85vw] bg-canvas border-r border-line shadow-overlay flex flex-col animate-in slide-in-from-left duration-200">
             <div className="flex items-center justify-between px-5 pt-5 pb-3 shrink-0">
               <span className="text-sm font-semibold text-ink tracking-tight">History</span>

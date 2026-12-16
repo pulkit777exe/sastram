@@ -117,6 +117,7 @@ export const InlineReplyThread = React.memo(function InlineReplyThread({ replies
               <div style={{ position: 'relative', height: `${virtualizer.getTotalSize()}px` }}>
                 {virtualizer.getVirtualItems().map((virtualItem) => {
                   const reply = replies[virtualItem.index];
+                  if (!reply) return null;
                   return (
                     <div
                       key={reply.id}

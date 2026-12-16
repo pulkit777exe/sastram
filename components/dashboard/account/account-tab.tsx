@@ -1,6 +1,5 @@
 'use client';
 
-import { useSession } from '@/lib/services/auth-client';
 import { PasswordResetCard } from './password-reset-card';
 import { EmailChangeCard } from './email-change-card';
 import { ConnectedAccountsCard } from './connected-accounts-card';
@@ -11,8 +10,6 @@ import { getLinkedAccountsAction } from '@/modules/users/account-actions';
 import { useEffect, useState } from 'react';
 
 export function AccountTab({ currentEmail }: { currentEmail: string }) {
-  const { data } = useSession();
-  const currentToken = data?.session?.token ?? '';
   const [linked, setLinked] = useState<{ provider: string; linkedAt: Date; displayName?: string | null }[]>([]);
 
   useEffect(() => {
@@ -26,7 +23,8 @@ export function AccountTab({ currentEmail }: { currentEmail: string }) {
       <PasswordResetCard />
       <EmailChangeCard currentEmail={currentEmail} />
       <ConnectedAccountsCard linked={linked} />
-      <ActiveSessionsCard currentToken={currentToken} />
+      {/* listSessionsAction marks the current session server-side; the card ignores this token prop. */}
+      <ActiveSessionsCard currentToken="" />
       <AccountApiKeysCard />
       <AccountDangerZone />
     </div>

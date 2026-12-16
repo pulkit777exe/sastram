@@ -135,6 +135,7 @@ export function InlineReplyBox({
           </Avatar>
           <div ref={wrapRef} className={cn('t-input-wrap flex-1', error && 'is-error')}>
             <div className={cn('t-input', error && 'is-error')}>
+              {/* eslint-disable-next-line jsx-a11y/prefer-tag-over-role -- multiline reply composer implementing the activedescendant combobox pattern (aria-expanded/controls/activedescendant below); native <input list> is single-line and would lose the multiline composer and rich mention popup. */}
               <Textarea
                 ref={textareaRef}
                 aria-label={`Reply to @${parentMessage.sender?.name || 'Anonymous'}`}

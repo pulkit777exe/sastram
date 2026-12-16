@@ -127,6 +127,7 @@ export function ModerationQueue({
         ) : (
           filteredReports.map((report) => {
             return (
+              /* eslint-disable-next-line jsx-a11y/prefer-tag-over-role -- card wraps block CardContent (native <button> admits phrasing content only); a sibling-overlay button would change hit area/hover/text-selection and need an invented accessible name — role=button with tabIndex + Enter/Space is the valid catch-all widget. */
               <Card
                 key={report.id}
                 role="button"

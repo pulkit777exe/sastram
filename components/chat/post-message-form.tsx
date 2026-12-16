@@ -211,6 +211,7 @@ export function PostMessageForm({
       >
         {/* Top Tier: Textarea */}
         <div className="flex items-start px-4 pt-3 pb-1">
+          {/* eslint-disable-next-line jsx-a11y/prefer-tag-over-role -- multiline composer implementing the activedescendant combobox pattern (aria-expanded/controls/activedescendant below); native <input list> is single-line and would lose the multiline composer and rich mention popup. */}
           <Textarea
             ref={textareaRef}
             name="content"

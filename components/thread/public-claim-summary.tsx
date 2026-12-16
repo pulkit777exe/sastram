@@ -2,7 +2,7 @@ import { Badge } from '@/components/ui/badge';
 import { cn } from '@/lib/utils/cn';
 import { isSafePublicUrl } from '@/lib/services/content-safety';
 import type { PublicClaimSummary } from '@/modules/claims/types';
-import { STATUS_META } from './status-meta';
+import { DEFAULT_STATUS_META, STATUS_META } from './status-meta';
 
 export function PublicClaimSummaryList({ claims }: { claims: PublicClaimSummary[] }) {
   const items = [...claims].sort((a, b) => (a.position ?? 0) - (b.position ?? 0));
@@ -14,7 +14,7 @@ export function PublicClaimSummaryList({ claims }: { claims: PublicClaimSummary[
       <p className="mt-1 text-xs text-ink-3">Community-confirmed status for claims extracted from the synthesized answer.</p>
       <ul className="mt-4 space-y-3">
         {items.map((claim) => {
-          const meta = STATUS_META[claim.status] ?? STATUS_META.OPEN;
+          const meta = STATUS_META[claim.status] ?? DEFAULT_STATUS_META;
           const href = claim.sourceUrl && isSafePublicUrl(claim.sourceUrl) ? claim.sourceUrl : null;
           return (
             <li key={claim.id} className="rounded-control border border-line p-3">

@@ -26,7 +26,7 @@ type UiClaim = {
   net?: number;
 };
 
-import { STATUS_META } from './status-meta';
+import { DEFAULT_STATUS_META, STATUS_META } from './status-meta';
 
 function ClaimRow({
   claim,
@@ -37,7 +37,7 @@ function ClaimRow({
   onVote: (claimId: string, type: 'CONFIRM' | 'DISPUTE') => void;
   busy: boolean;
 }) {
-  const meta = STATUS_META[claim.status] ?? STATUS_META.OPEN;
+  const meta = STATUS_META[claim.status] ?? DEFAULT_STATUS_META;
   const href = claim.sourceUrl && isSafePublicUrl(claim.sourceUrl) ? claim.sourceUrl : null;
   return (
     <li className="rounded-control border border-line bg-surface/60 p-3">

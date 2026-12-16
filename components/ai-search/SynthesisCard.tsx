@@ -74,7 +74,7 @@ export function SynthesisCard({
   const [actionBusy, setActionBusy] = useState(false);
   const [actionError, setActionError] = useState('');
   const publishButton = useRef<HTMLButtonElement | null>(null);
-  const typeConfig = QUERY_TYPE_LABELS[queryType] || QUERY_TYPE_LABELS.technical;
+  const typeConfig = QUERY_TYPE_LABELS[queryType] ?? QUERY_TYPE_LABELS.technical ?? { label: 'Technical', variant: 'success' };
 
   const orderedSources = useMemo(() => orderSourcesByCitation(sources, citations), [sources, citations]);
   const canPublish = Boolean(publicSourceOnly && sessionId && resultId);

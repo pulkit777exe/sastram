@@ -32,8 +32,6 @@ const USER_THREAD_SELECT = {
   updatedAt: true,
 } as const;
 
-const USER_BOOTSTRAP_SELECT = { id: true, name: true, image: true, role: true } as const;
-
 const PROFILE_HEADER_SELECT = {
   id: true,
   name: true,
@@ -140,13 +138,6 @@ export const getPublicProfile = cache(async (userId: string, viewerId?: string) 
   }
 
   return user;
-});
-
-export const getUserBootstrapProfile = cache(async (userId: string) => {
-  return prisma.user.findUnique({
-    where: { id: userId, deletedAt: null },
-    select: USER_BOOTSTRAP_SELECT,
-  });
 });
 
 export const getUserThreads = cache(async (userId: string, limit: number = 20, offset: number = 0, viewerId?: string, viewerRole?: Role) => {

@@ -97,7 +97,7 @@ export function OverflowMenu({
       case ' ':
         e.preventDefault();
         if (activeIndex >= 0 && activeIndex < items.length) {
-          items[activeIndex].onClick();
+          items[activeIndex]?.onClick();
           close();
         }
         break;

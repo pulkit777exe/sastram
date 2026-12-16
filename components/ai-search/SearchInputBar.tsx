@@ -36,22 +36,10 @@ export function SearchInputBar({
   onModeChange,
 }: SearchInputBarProps) {
   const textareaRef = useRef<HTMLTextAreaElement>(null);
-  const modeButtonRefs = useRef<Array<HTMLButtonElement | null>>([]);
 
-  // Native radio-group keyboard semantics: only the checked mode is a tab
-  // stop (roving tabindex); Arrow keys move focus AND select (matching the
-  // click behaviour, which switches mode immediately), wrapping at the ends.
-  function handleModeKeyDown(e: React.KeyboardEvent<HTMLButtonElement>, index: number) {
-    const delta =
-      e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 :
-      e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? -1 : 0;
-    if (delta === 0) return;
-    e.preventDefault();
-    const nextIndex = (index + delta + MODES.length) % MODES.length;
-    const next = MODES[nextIndex];
-    onModeChange?.(next.key);
-    modeButtonRefs.current[nextIndex]?.focus();
-  }
+  // Native radio group below provides roving tabindex + arrow-key
+  // move-and-select for free; selecting is the immediate click behaviour
+  // here (switches mode), so no custom key handling is needed.
   const [queryError, setQueryError] = useState<string | null>(null);
 
   function resizeTextarea() {
@@ -90,21 +78,21 @@ export function SearchInputBar({
         <div className="flex items-center gap-2 mb-2">
           <span className="text-[11px] text-ink-3">Mode</span>
           <div className="flex items-center gap-1 rounded-full border border-line bg-field p-0.5" role="radiogroup" aria-label="Search mode">
-            {MODES.map((m, index) => (
-              <button
-                key={m.key}
-                ref={(el) => { modeButtonRefs.current[index] = el; }}
-                type="button"
-                role="radio"
-                tabIndex={mode === m.key ? 0 : -1}
-                aria-checked={mode === m.key}
-                title={m.title}
-                onClick={() => onModeChange?.(m.key)}
-                onKeyDown={(e) => handleModeKeyDown(e, index)}
-                className={`h-6 rounded-full px-2.5 text-[11px] font-medium transition-colors ${mode === m.key ? 'bg-surface text-ink shadow-sm border border-line' : 'text-ink-2 hover:text-ink'}`}
-              >
-                {m.label}
-              </button>
+            {MODES.map((m) => (
+              <label key={m.key} title={m.title}>
+                <input
+                  type="radio"
+                  name="sai-search-mode"
+                  aria-label={m.label}
+                  value={m.key}
+                  checked={mode === m.key}
+                  onChange={() => onModeChange?.(m.key)}
+                  className="peer sr-only"
+                />
+                <span className="inline-flex h-6 items-center rounded-full border border-transparent px-2.5 text-[11px] font-medium text-ink-2 transition-colors hover:text-ink peer-checked:border-line peer-checked:bg-surface peer-checked:text-ink peer-checked:shadow-sm peer-focus-visible:ring-2 peer-focus-visible:ring-ring">
+                  {m.label}
+                </span>
+              </label>
             ))}
           </div>
         </div>

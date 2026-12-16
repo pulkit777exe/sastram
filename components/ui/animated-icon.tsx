@@ -32,7 +32,7 @@ export function AnimatedIcon({
     if (!el) return;
     const observer = new IntersectionObserver(
       ([entry]) => {
-        const isVisible = entry.isIntersecting;
+        const isVisible = entry?.isIntersecting;
         if (isVisible) {
           el.classList.add('animated-icon-visible');
           if (animateOnViewOnce) observer.unobserve(el);

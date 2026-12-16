@@ -34,6 +34,7 @@ export function MentionSuggest({
   if (!open || candidates.length === 0) return null;
 
   return (
+    /* eslint-disable-next-line jsx-a11y/prefer-tag-over-role -- rich mention popup (avatar/name/handle per option) driven by the textarea's aria-activedescendant; native <select>/<datalist> options render text only and lose the avatar rows. */
     <div
       ref={listRef}
       id={id}
@@ -46,6 +47,7 @@ export function MentionSuggest({
           const optionId = `${id}-option-${candidate.id}`;
           const selected = index === activeIndex;
           return (
+            /* eslint-disable-next-line jsx-a11y/prefer-tag-over-role -- option of the custom activedescendant mention popup (hosts an Avatar + name/handle rows); native <option> renders text only and cannot host that content. */
             <Button
               variant="ghost"
               key={candidate.id}

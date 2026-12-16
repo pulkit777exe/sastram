@@ -1,7 +1,6 @@
 import { NextResponse } from 'next/server';
 import { requireSessionOrThrow } from '@/modules/auth';
 import { ok, fail, HTTP_STATUS } from '@/lib/utils/api-response';
-import { getUserBootstrapProfile } from '@/modules/users/repository';
 import { getUnreadCount } from '@/modules/notifications/repository';
 import { rateLimit } from '@/lib/services/rate-limit';
 import { logger } from '@/lib/infrastructure/logger';
@@ -22,26 +21,9 @@ export async function GET() {
   const userId = session.user.id;
 
   try {
-    const [user, unreadNotificationCount] = await Promise.all([
-      getUserBootstrapProfile(userId),
-      getUnreadCount(userId),
-    ]);
+    const unreadNotificationCount = await getUnreadCount(userId);
 
-    if (!user) {
-      return NextResponse.json(fail('NOT_FOUND', 'User not found'), { status: HTTP_STATUS.NOT_FOUND });
-    }
-
-    return NextResponse.json(
-      ok({
-        user: {
-          id: user.id,
-          name: user.name,
-          image: user.image ?? null,
-          role: user.role,
-        },
-        unreadNotificationCount,
-      })
-    );
+    return NextResponse.json(ok({ unreadNotificationCount }));
   } catch (error) {
     logger.error('[bootstrap] GET failed', error);
     return NextResponse.json(fail('INTERNAL_ERROR', 'Failed to load bootstrap data'), { status: HTTP_STATUS.INTERNAL });

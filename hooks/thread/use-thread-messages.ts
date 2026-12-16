@@ -133,13 +133,17 @@ export function mergeMessages(prev: Message[], incoming: Message[]): { merged: M
       continue;
     }
 
-    const patch = buildMessagePatch(next[existingIndex as number], msg);
+    const existing = next[existingIndex];
+    if (!existing) {
+      continue;
+    }
+    const patch = buildMessagePatch(existing, msg);
     if (patch) {
       const isFirstMutation = next === prev;
       if (isFirstMutation) {
         next = [...prev];
       }
-      next[existingIndex as number] = { ...next[existingIndex as number], ...patch };
+      next[existingIndex] = { ...existing, ...patch };
       hasContentUpdate = true;
     }
   }
@@ -189,9 +193,10 @@ export function useThreadMessages({
 
   const isLoadingMoreRef = useRef(false);
   const liveMessagesRef = useRef<Message[]>(initialMessages);
+  const lastInitialMessage = initialMessages[initialMessages.length - 1];
   const lastMessageTimestampRef = useRef<string>(
-    initialMessages.length > 0
-      ? new Date(initialMessages[initialMessages.length - 1].createdAt).toISOString()
+    lastInitialMessage
+      ? new Date(lastInitialMessage.createdAt).toISOString()
       : new Date().toISOString()
   );
 

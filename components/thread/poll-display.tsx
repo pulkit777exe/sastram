@@ -239,6 +239,7 @@ export function PollDisplay({ poll, pollResults, refreshKey }: PollDisplayProps)
                   </div>
                 </div>
               ) : (
+                /* eslint-disable-next-line jsx-a11y/prefer-tag-over-role -- arrows are focus-only by design (handleOptionKeyDown): native radios select on arrow, firing change that casts an immediate irreversible vote; voting stays explicit Enter/Space/click. */
                 <button
                   ref={(el) => { optionButtonRefs.current[index] = el; }}
                   type="button"

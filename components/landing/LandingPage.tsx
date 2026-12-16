@@ -502,19 +502,19 @@ export function LandingPage({ user }: LandingPageProps) {
                 <div className="h-full min-h-70 p-8 rounded-card bg-background border border-line flex flex-col justify-between">
                   <div>
                     <p className="text-xs font-bold uppercase tracking-wider text-brand mb-4">
-                      {useCases[0].source}
+                      {useCases[0]?.source}
                     </p>
                     <p className="text-xl md:text-2xl text-foreground leading-relaxed">
-                      <SerifHeading>{useCases[0].quote}</SerifHeading>
+                      <SerifHeading>{useCases[0]?.quote}</SerifHeading>
                     </p>
                   </div>
-                  <p className="text-sm text-muted-foreground mt-6">{useCases[0].author}</p>
+                  <p className="text-sm text-muted-foreground mt-6">{useCases[0]?.author}</p>
                 </div>
               </FadeIn>
               <FadeIn delay={0.08}>
                 <div className="p-8 rounded-card bg-background border border-line">
-                  <p className="text-4xl font-bold text-foreground mb-1">{useCases[1].label}</p>
-                  <p className="text-sm text-muted-foreground">{useCases[1].sublabel}</p>
+                  <p className="text-4xl font-bold text-foreground mb-1">{useCases[1]?.label}</p>
+                  <p className="text-sm text-muted-foreground">{useCases[1]?.sublabel}</p>
                 </div>
               </FadeIn>
               <FadeIn delay={0.12}>
@@ -523,8 +523,8 @@ export function LandingPage({ user }: LandingPageProps) {
                     <div className="absolute top-4 right-4 w-32 h-32 rounded-full bg-background/20" />
                     <div className="absolute bottom-0 left-0 w-48 h-48 rounded-full bg-background/10 -translate-x-1/4 translate-y-1/4" />
                   </div>
-                  <p className="relative text-lg font-medium leading-snug">{useCases[2].title}</p>
-                  <p className="relative text-sm text-white/70 mt-2">{useCases[2].subtitle}</p>
+                  <p className="relative text-lg font-medium leading-snug">{useCases[2]?.title}</p>
+                  <p className="relative text-sm text-white/70 mt-2">{useCases[2]?.subtitle}</p>
                 </div>
               </FadeIn>
             </div>

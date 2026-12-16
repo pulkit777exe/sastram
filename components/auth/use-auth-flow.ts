@@ -148,7 +148,7 @@ export function useAuthFlow(onEmailChange?: (email: string) => void) {
           const result = await authClient.signUp.email({
             email,
             password,
-            name: name || email.split('@')[0],
+            name: name || (email.split('@')[0] ?? ''),
             callbackURL: redirectTarget,
           });
           if (result.error) {

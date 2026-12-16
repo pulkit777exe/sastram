@@ -4,20 +4,9 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState } f
 import { useRouter } from 'next/navigation';
 import { toast } from 'sonner';
 
-export type BootstrapUser = {
-  id: string;
-  name: string | null;
-  image: string | null;
-  role: string;
-};
-
 export type BootstrapData = {
-  user: BootstrapUser;
   unreadNotificationCount: number;
 };
-
-// Shell data excludes notification count — does NOT change on WS pushes.
-export type BootstrapShellData = Omit<BootstrapData, 'unreadNotificationCount'>;
 
 // ---------------------------------------------------------------------------
 // Notification context — updates on every WS message.
@@ -33,32 +22,11 @@ type NotificationContextValue = {
 const NotificationContext = createContext<NotificationContextValue | null>(null);
 
 // ---------------------------------------------------------------------------
-// Bootstrap context — user session, layout data, reputation.
-// Does NOT update on WS notification events.
-// ---------------------------------------------------------------------------
-type BootstrapContextValue = {
-  data: BootstrapShellData | null;
-  isLoading: boolean;
-  error: Error | null;
-  setData: (data: BootstrapData) => void;
-  updateUser: (user: Partial<BootstrapUser>) => void;
-  invalidate: () => Promise<void>;
-};
-
-const BootstrapContext = createContext<BootstrapContextValue | null>(null);
-
-// ---------------------------------------------------------------------------
 // Provider
 // ---------------------------------------------------------------------------
 
 export function BootstrapProvider({ children }: { children: React.ReactNode }) {
-  // --- notification state ---
   const [unreadNotificationCount, setUnreadNotificationCountRaw] = useState(0);
-
-  // --- shell state ---
-  const [shellData, setShellData] = useState<BootstrapShellData | null>(null);
-  const [isLoading, setIsLoading] = useState(true);
-  const [error, setError] = useState<Error | null>(null);
 
   const router = useRouter();
   const mountedRef = useRef(true);
@@ -70,12 +38,9 @@ export function BootstrapProvider({ children }: { children: React.ReactNode }) {
 
   const fetchBootstrap = useCallback(async () => {
     if (isPublicPage()) {
-      setIsLoading(false);
       return;
     }
 
-    setIsLoading(true);
-    setError(null);
     try {
       const res = await fetch('/api/bootstrap', {
         method: 'GET',
@@ -91,19 +56,16 @@ export function BootstrapProvider({ children }: { children: React.ReactNode }) {
         throw new Error(`Bootstrap failed with status ${res.status}`);
       }
 
-      const payload = (await res.json()) as BootstrapData;
+      // Route wraps payloads via ok() -> { success, data: BootstrapData }.
+      const body = (await res.json()) as { data?: BootstrapData } & BootstrapData;
+      const payload = body.data ?? body;
 
       if (mountedRef.current) {
-        // Strip notification count into its own state; store the rest in shell.
-        const { unreadNotificationCount: _count, ...shell } = payload;
-        setShellData(shell);
         setUnreadNotificationCountRaw(payload.unreadNotificationCount);
       }
     } catch (err) {
       if (!mountedRef.current) return;
       if (err instanceof TypeError && err.message === 'Failed to fetch') return;
-      const error = err instanceof Error ? err : new Error('Failed to load app data');
-      setError(error);
       toast.error('Failed to load your data.', {
         description: 'Please refresh the page to try again.',
         action: {
@@ -112,10 +74,6 @@ export function BootstrapProvider({ children }: { children: React.ReactNode }) {
         },
         duration: Infinity,
       });
-    } finally {
-      if (mountedRef.current) {
-        setIsLoading(false);
-      }
     }
   }, [router, isPublicPage]);
 
@@ -140,20 +98,6 @@ export function BootstrapProvider({ children }: { children: React.ReactNode }) {
     setUnreadNotificationCountRaw((prev) => Math.max(0, prev - delta));
   }
 
-  function setData(payload: BootstrapData) {
-    const { unreadNotificationCount: _count, ...shell } = payload;
-    setShellData(shell);
-    setUnreadNotificationCountRaw(payload.unreadNotificationCount);
-  }
-
-  function updateUser(user: Partial<BootstrapUser>) {
-    setShellData((prev) => (prev ? { ...prev, user: { ...prev.user, ...user } } : prev));
-  }
-
-  async function invalidate() {
-    await fetchBootstrap();
-  }
-
   const notificationValue = {
     unreadNotificationCount,
     setNotificationCount,
@@ -161,24 +105,11 @@ export function BootstrapProvider({ children }: { children: React.ReactNode }) {
     decrementNotificationCount,
   };
 
-  const bootstrapValue = {
-    data: shellData,
-    isLoading,
-    error,
-    setData,
-    updateUser,
-    invalidate,
-  };
-
-  return (
-    <NotificationContext.Provider value={notificationValue}>
-      <BootstrapContext.Provider value={bootstrapValue}>{children}</BootstrapContext.Provider>
-    </NotificationContext.Provider>
-  );
+  return <NotificationContext.Provider value={notificationValue}>{children}</NotificationContext.Provider>;
 }
 
 // ---------------------------------------------------------------------------
-// Hooks
+// Hook
 // ---------------------------------------------------------------------------
 
 /** Notification count + mutators. Updates on every WS message. */
@@ -186,15 +117,6 @@ export function useNotification() {
   const ctx = useContext(NotificationContext);
   if (!ctx) {
     throw new Error('useNotification must be used within BootstrapProvider');
-  }
-  return ctx;
-}
-
-/** Bootstrap shell data (user). Does NOT update on WS messages. */
-export function useBootstrap() {
-  const ctx = useContext(BootstrapContext);
-  if (!ctx) {
-    throw new Error('useBootstrap must be used within BootstrapProvider');
   }
   return ctx;
 }

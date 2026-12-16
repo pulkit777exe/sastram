@@ -136,22 +136,22 @@ export function Sidebar({
       case 'ArrowDown': {
         e.preventDefault();
         const next = currentIndex < 0 ? 0 : (currentIndex + 1) % items.length;
-        items[next].focus();
+        items[next]?.focus();
         break;
       }
       case 'ArrowUp': {
         e.preventDefault();
         const prev = currentIndex <= 0 ? items.length - 1 : currentIndex - 1;
-        items[prev].focus();
+        items[prev]?.focus();
         break;
       }
       case 'Home':
         e.preventDefault();
-        items[0].focus();
+        items[0]?.focus();
         break;
       case 'End':
         e.preventDefault();
-        items[items.length - 1].focus();
+        items[items.length - 1]?.focus();
         break;
       default:
         break;
@@ -406,7 +406,7 @@ export function Sidebar({
               } else if (e.key === 'ArrowUp' && showProfileMenu) {
                 e.preventDefault();
                 const items = menuListRef.current?.querySelectorAll<HTMLElement>('[role="menuitem"]');
-                if (items && items.length > 0) items[items.length - 1].focus();
+                if (items && items.length > 0) items[items.length - 1]?.focus();
               }
             }}
             className="flex w-full items-center justify-between rounded-card border border-line bg-surface p-3 shadow-card hover:bg-hover cursor-pointer transition-colors text-left"

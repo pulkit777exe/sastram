@@ -2,6 +2,8 @@
 
 import { use, useState, useTransition } from 'react';
 import Link from 'next/link';
+import { useForm } from 'react-hook-form';
+import { zodResolver } from '@hookform/resolvers/zod';
 import { Flag, PlusCircle, TrendingUp } from 'lucide-react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Label } from '@/components/ui/label';
@@ -10,6 +12,15 @@ import { Textarea } from '@/components/ui/textarea';
 import { Button } from '@/components/ui/button';
 import { toasts } from '@/lib/utils/toast';
 import { createThreadAction, deleteThreadAction } from '@/modules/threads/actions';
+import { createThreadSchema, type CreateThreadInput } from '@/modules/threads/schemas';
+
+const DEFAULT_VALUES: CreateThreadInput = {
+  title: '',
+  description: '',
+  pollQuestion: '',
+  pollOptions: '',
+  pollExpiresAt: '',
+};
 
 interface AdminDashboardFormsProps {
   threadsPromise: Promise<{ threads: import('@/modules/threads/types').ThreadSummary[] }>;
@@ -18,37 +29,48 @@ interface AdminDashboardFormsProps {
 export function AdminDashboardForms({ threadsPromise }: AdminDashboardFormsProps) {
   const { threads } = use(threadsPromise);
   const [isPending, startTransition] = useTransition();
-  const [fieldErrors, setFieldErrors] = useState<Record<string, string[]>>({});
-  const [formError, setFormError] = useState<string | null>(null);
   const [deleteError, setDeleteError] = useState<string | null>(null);
 
-  const clearFieldError = (field: string) => {
-    setFieldErrors((prev) => {
-      if (!prev[field]) return prev;
-      const next = { ...prev };
-      delete next[field];
-      return next;
-    });
-  };
+  const {
+    register,
+    handleSubmit,
+    clearErrors,
+    setError,
+    reset,
+    formState: { errors, isSubmitting },
+  } = useForm<CreateThreadInput>({
+    resolver: zodResolver(createThreadSchema),
+    defaultValues: DEFAULT_VALUES,
+  });
 
-  const titleError = fieldErrors.title?.[0];
-  const descriptionError = fieldErrors.description?.[0];
-  const pollQuestionError = fieldErrors.pollQuestion?.[0];
-  const pollOptionsError = fieldErrors.pollOptions?.[0];
-  const pollExpiresAtError = fieldErrors.pollExpiresAt?.[0];
+  const titleError = errors.title?.message;
+  const descriptionError = errors.description?.message;
+  const pollQuestionError = errors.pollQuestion?.message;
+  const pollOptionsError = errors.pollOptions?.message;
+  const pollExpiresAtError = errors.pollExpiresAt?.message;
+  const formError = errors.root?.message;
 
-  const handleCreateThread = async (formData: FormData) => {
-    setFieldErrors({});
-    setFormError(null);
-    const result = await createThreadAction(formData);
+  const onSubmit = handleSubmit(async (values) => {
+    clearErrors();
+    const result = await createThreadAction(values);
     if (result?.ok === false || result?.error) {
       const { _root, ...fieldLevel } = result.fieldErrors ?? {};
-      setFieldErrors(fieldLevel);
-      setFormError(_root?.[0] ?? (Object.keys(fieldLevel).length === 0 ? (result.error ?? 'Failed to publish thread.') : null));
+      for (const [field, messages] of Object.entries(fieldLevel)) {
+        if (messages?.[0]) {
+          setError(field as keyof CreateThreadInput, { type: 'server', message: messages[0] });
+        }
+      }
+      const rootMessage = _root?.[0] ?? (Object.keys(fieldLevel).length === 0 ? (result.error ?? 'Failed to publish thread.') : null);
+      if (rootMessage) {
+        setError('root', { type: 'server', message: rootMessage });
+      }
     } else {
       toasts.success('Thread published.');
+      // React's form-action reset cleared the uncontrolled fields on
+      // success; preserve that with an explicit RHF reset.
+      reset(DEFAULT_VALUES);
     }
-  };
+  });
 
   const handleDeleteThread = (threadId: string) => {
     const fd = new FormData();
@@ -108,7 +130,7 @@ export function AdminDashboardForms({ threadsPromise }: AdminDashboardFormsProps
             </p>
           </CardHeader>
           <CardContent>
-            <form action={handleCreateThread} className="space-y-4">
+            <form noValidate onSubmit={onSubmit} className="space-y-4">
               {formError && (
                 <p id="admin-thread-form-error" role="alert" className="text-sm text-destructive">
                   {formError}
@@ -118,10 +140,9 @@ export function AdminDashboardForms({ threadsPromise }: AdminDashboardFormsProps
                 <Label htmlFor="thread-title">Title</Label>
                 <Input
                   id="thread-title"
-                  name="title"
                   placeholder="Photon propulsion L2 sync"
                   required
-                  onChange={() => titleError && clearFieldError('title')}
+                  {...register('title')}
                   aria-invalid={!!titleError}
                   aria-describedby={titleError ? 'admin-thread-title-error' : undefined}
                 />
@@ -135,9 +156,8 @@ export function AdminDashboardForms({ threadsPromise }: AdminDashboardFormsProps
                 <Label htmlFor="thread-description">Description</Label>
                 <Textarea
                   id="thread-description"
-                  name="description"
                   placeholder="Gather specs, blockers, open questions."
-                  onChange={() => descriptionError && clearFieldError('description')}
+                  {...register('description')}
                   aria-invalid={!!descriptionError}
                   aria-describedby={descriptionError ? 'admin-thread-description-error' : undefined}
                 />
@@ -158,9 +178,8 @@ export function AdminDashboardForms({ threadsPromise }: AdminDashboardFormsProps
                   <Label htmlFor="poll-question">Poll Question</Label>
                   <Input
                     id="poll-question"
-                    name="pollQuestion"
                     placeholder="What is your preferred approach?"
-                    onChange={() => pollQuestionError && clearFieldError('pollQuestion')}
+                    {...register('pollQuestion')}
                     aria-invalid={!!pollQuestionError}
                     aria-describedby={pollQuestionError ? 'admin-poll-question-error' : undefined}
                   />
@@ -174,10 +193,9 @@ export function AdminDashboardForms({ threadsPromise }: AdminDashboardFormsProps
                   <Label>Options (one per line, at least 2)</Label>
                   <Textarea
                     id="poll-options"
-                    name="pollOptions"
                     placeholder="Option A&#10;Option B&#10;Option C"
                     className="font-mono text-sm"
-                    onChange={() => pollOptionsError && clearFieldError('pollOptions')}
+                    {...register('pollOptions')}
                     aria-invalid={!!pollOptionsError}
                     aria-describedby={['admin-poll-options-hint', pollOptionsError ? 'admin-poll-options-error' : null].filter(Boolean).join(' ')}
                   />
@@ -194,9 +212,8 @@ export function AdminDashboardForms({ threadsPromise }: AdminDashboardFormsProps
                   <Label htmlFor="poll-expires">Expires at (optional)</Label>
                   <Input
                     id="poll-expires"
-                    name="pollExpiresAt"
                     type="datetime-local"
-                    onChange={() => pollExpiresAtError && clearFieldError('pollExpiresAt')}
+                    {...register('pollExpiresAt')}
                     aria-invalid={!!pollExpiresAtError}
                     aria-describedby={pollExpiresAtError ? 'admin-poll-expires-error' : undefined}
                   />
@@ -208,7 +225,7 @@ export function AdminDashboardForms({ threadsPromise }: AdminDashboardFormsProps
                 </div>
               </div>
 
-              <Button type="submit" className="w-full">
+              <Button type="submit" className="w-full" disabled={isSubmitting}>
                 Publish thread
               </Button>
             </form>

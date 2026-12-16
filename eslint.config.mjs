@@ -33,9 +33,9 @@ const eslintConfig = defineConfig([
       'jsx-a11y/lang': 'error',
       // Deprecated alias of label-has-associated-control (assert: htmlFor only); keep off to avoid double-reporting.
       'jsx-a11y/label-has-for': 'off',
-      // Opinionated, not bug-class: 21 hits are Radix/shadcn role patterns (dialog, status, listbox);
-      // swapping to native tags is a redesign, tracked as follow-up debt.
-      'jsx-a11y/prefer-tag-over-role': 'warn',
+      // Converged: native conversions done where behavior-preserving; remaining
+      // ARIA-pattern sites carry justified per-line disables (see wave-7 audit).
+      'jsx-a11y/prefer-tag-over-role': 'error',
       // React onChange on <select> is the correct immediate-selection pattern; onBlur advice does not apply.
       'jsx-a11y/no-onchange': 'warn',
       // jsx-a11y has no button-has-type rule; react's catches native <button> only (custom <Button> defaults type="button" itself).

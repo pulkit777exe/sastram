@@ -40,10 +40,13 @@ const SLASH_COMMAND_PATTERN = /(^|\s)(\/)([\w-]*)$/;
 function parseToken(draft: string): { kind: 'slash'; query: string; start: number } | null {
   const match = SLASH_COMMAND_PATTERN.exec(draft);
   if (!match) return null;
+  const queryPart = match[3];
+  const prefix = match[1];
+  if (queryPart === undefined || prefix === undefined) return null;
   return {
     kind: 'slash',
-    query: match[3].toLowerCase(),
-    start: match.index + match[1].length,
+    query: queryPart.toLowerCase(),
+    start: match.index + prefix.length,
   };
 }
 
@@ -64,7 +67,7 @@ export function SearchBox({
 }: SearchBoxProps) {
   const hydrated = useSyncExternalStore(subscribeToHydration, getClientSnapshot, getServerSnapshot);
   const [draft, setDraft] = useState(initialQuery);
-  const [model, setModel] = useState(MODELS[1]);
+  const [model, setModel] = useState(MODELS[1] ?? MODELS[0] ?? { key: 'pro', name: 'Pro' });
   const [modelOpen, setModelOpen] = useState(false);
   const [sourceFilter, setSourceFilter] = useState<SearchConfig['sourceFilter']>('all');
   const [sourceOpen, setSourceOpen] = useState(false);
@@ -274,7 +277,8 @@ export function SearchBox({
                   }
                   if ((e.key === 'Enter' && !e.shiftKey) || e.key === 'Tab') {
                     e.preventDefault();
-                    pick(rows[active]);
+                    const row = rows[active];
+                    if (row) pick(row);
                     return;
                   }
                 }
