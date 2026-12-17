@@ -34,10 +34,10 @@ import { rateLimit } from '@/lib/services/rate-limit';
 import { prisma } from '@/lib/infrastructure/prisma';
 import { enforceNewAccountWriteLimitOrThrow } from '@/lib/services/new-account-limits';
 import { createThreadSchema } from './schemas';
-import { buildClaimRowsFromEvidence, toClaimSummary } from '@/modules/claims';
+import { toClaimSummary } from '@/modules/claims';
 import { rematerializeClaimSetDomain, voteClaimDomain } from './claim-set-service';
+import { createVerificationThreadDomain } from './verification-thread';
 import { getKnowledgePromotionDiagnostic, reconcileKnowledgePageForThread } from '@/lib/services/knowledge-promotion';
-import { parseAiSearchEvidence, parseAiSearchSources } from '@/modules/ai-search/schemas';
 
 const PAGE_SIZE = 50;
 const BACKFILL_LIMIT = 100;
@@ -377,14 +377,6 @@ const createVerificationThreadInput = z.object({
   title: z.string().min(3).max(120).optional().or(z.literal('')),
 });
 
-function buildVerificationInitialMessage(query: string, synthesis: string): string {
-  const q = query.trim();
-  const s = synthesis.trim();
-  const body = s || 'No synthesized answer available.';
-  const content = q ? `AI search: ${q}\n\n${body}` : body;
-  return content.slice(0, 10000);
-}
-
 export const createVerificationThreadAction = createServerAction(
   { schema: createVerificationThreadInput, actionName: 'createVerificationThreadAction' },
   async ({ sessionId, resultId, purpose, title }) => {
@@ -392,118 +384,14 @@ export const createVerificationThreadAction = createServerAction(
     await enforceNewAccountWriteLimitOrThrow({ userId: session.user.id, role: session.user.role, action: 'thread' });
     const rl = await rateLimit({ key: `create-verify-thread:${session.user.id}`, type: 'message' });
     if (!rl.success) throw new AppError('Too many threads, slow down', 'RATE_LIMITED', 429);
-
-    const aiSession = await prisma.aiSearchSession.findFirst({
-      where: { id: sessionId, userId: session.user.id, deletedAt: null },
-      include: {
-        results: {
-          where: { id: resultId },
-          take: 1,
-        },
-      },
-    });
-    if (!aiSession) {
-      throw new AppError('AI search session not found', 'NOT_FOUND', 404);
-    }
-
-    const result = aiSession.results[0];
-    if (!result) {
-      throw new AppError('This saved answer is no longer available. Run the search again to verify a fresh answer.', 'VALIDATION_ERROR', 400);
-    }
-
-    if (!result.publicSourceOnly) {
-      throw new AppError('This answer is only available for a private discussion.', 'FORBIDDEN', 403);
-    }
-
-    const evidence = parseAiSearchEvidence(result.evidence);
-    const sources = parseAiSearchSources(result.sources);
-    const claimRows = purpose === 'verify' ? buildClaimRowsFromEvidence(evidence, sources) : [];
-    if (purpose === 'verify' && claimRows.length === 0) {
-      throw new AppError('No claimable evidence available for this answer. Start a plain verification thread instead.', 'VALIDATION_ERROR', 400);
-    }
-
-    const rawTitle = title?.trim() || (aiSession.title?.trim() ? `Verify: ${aiSession.title.trim()}` : `Verify: ${aiSession.query.trim()}`);
-    const safeTitle = sanitizeUserContent(rawTitle).sanitized.trim().slice(0, 120) || 'Verification thread';
-    const initialMessage = buildVerificationInitialMessage(aiSession.query, result.synthesis ?? '');
-    const safeInitial = sanitizeUserContent(initialMessage).sanitized;
-
-    const moderation = await moderateThreadContent({
-      content: [safeTitle, safeInitial].filter(Boolean).join('\n\n'),
+    const created = await createVerificationThreadDomain({
+      sessionId,
+      resultId,
+      purpose,
+      title,
       userId: session.user.id,
     });
-    if (!moderation.success) {
-      throw new AppError(moderation.reason ?? 'Thread blocked by content filter', 'FORBIDDEN', 403);
-    }
-
-    const created = await prisma.$transaction(async (tx) => {
-      const thread = await tx.thread.create({
-        data: {
-          name: safeTitle,
-          description: null,
-          slug: buildThreadSlug(safeTitle),
-          createdBy: session.user.id,
-          visibility: 'PUBLIC',
-          verificationSessionId: purpose === 'verify' ? sessionId : null,
-          messageCount: 1,
-          messages: {
-            create: {
-              content: safeInitial,
-              senderId: session.user.id,
-            },
-          },
-        },
-        include: {
-          messages: {
-            select: { id: true },
-            orderBy: { createdAt: 'asc' },
-            take: 1,
-          },
-        },
-      });
-
-      const messageId = thread.messages[0]?.id ?? null;
-      if (!messageId) return { thread, messageId: null };
-
-      const claimSet = await tx.claimSet.create({
-        data: {
-          messageId,
-          version: 1,
-          status: 'ACTIVE',
-          sourceSessionId: sessionId,
-          sourceResultId: result.id,
-          createdById: session.user.id,
-        },
-        select: { id: true },
-      });
-
-      if (claimRows.length > 0) {
-        await tx.claim.createMany({
-          data: claimRows.map((c) => ({
-            claimSetId: claimSet.id,
-            messageId,
-            position: c.position,
-            text: c.text,
-            status: c.status,
-            sourceId: c.sourceId,
-            sourceLabel: c.sourceLabel,
-            sourceUrl: c.sourceUrl,
-            excerpt: c.excerpt,
-            confidence: c.confidence,
-            confirmCount: 0,
-            disputeCount: 0,
-          })),
-        });
-      }
-
-      return { thread, messageId };
-    });
-
-    if (!created.messageId) {
-      throw new AppError('Failed to create verification message', 'INTERNAL_ERROR', 500);
-    }
-
-    infraThreadSideEffects.revalidateDashboard();
-    return actionSuccess({ slug: created.thread.slug, threadId: created.thread.id, messageId: created.messageId });
+    return actionSuccess(created);
   }
 );
 

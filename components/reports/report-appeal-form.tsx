@@ -6,7 +6,7 @@ import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { toasts } from '@/lib/utils/toast';
-import { createReportAppealAction } from '@/modules/reports/actions';
+import { createReportAppealAction } from '@/modules/appeals/actions';
 
 export function ReportAppealForm({ reportId }: { reportId: string }) {
   const router = useRouter();

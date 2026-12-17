@@ -5,7 +5,7 @@ import { prisma } from '@/lib/infrastructure/prisma';
 import { requireSession } from '@/modules/auth';
 import { z } from 'zod';
 import { REPORT_STATUS, REPORT_CATEGORY_LABELS } from '@/lib/config/constants';
-import { createReportAppealSchema, myReportsFiltersSchema, resolveReportAppealSchema } from './schemas';
+import { myReportsFiltersSchema } from './schemas';
 import { dispatch } from '@/modules/notifications/dispatcher';
 import { requireModerationRole } from '@/modules/policy';
 import { recordActivity } from '@/modules/activity/repository';
@@ -617,130 +617,5 @@ export const resolveReport = createServerAction(
     }
     return actionFailure('INTERNAL_ERROR', 'Something went wrong');
   }
-  }
-);
-
-
-export const createReportAppealAction = createServerAction(
-  { schema: createReportAppealSchema, actionName: 'createReportAppealAction' },
-  async ({ reportId, reason }) => {
-    const session = await requireSession();
-    const userId = session.user.id;
-
-    const rl = await rateLimit({ key: `report-appeal:${userId}`, type: 'report' });
-    if (!rl.success) {
-      return actionFailure('RATE_LIMITED', 'Too many appeal requests. Please try again later.');
-    }
-
-    const report = await prisma.report.findFirst({
-      where: { id: reportId, reporterId: userId },
-      select: { id: true, status: true, appeal: { select: { id: true } } },
-    });
-
-    if (!report) return actionFailure('NOT_FOUND', 'Report not found');
-    if (report.status === 'PENDING') {
-      return actionFailure('VALIDATION_ERROR', 'This report is still pending review.');
-    }
-    if (report.appeal) {
-      return actionFailure('CONFLICT', 'An appeal has already been submitted for this report.');
-    }
-
-    await prisma.reportAppeal.create({
-      data: {
-        reportId: report.id,
-        reporterId: userId,
-        reason: reason.trim(),
-      },
-    });
-
-    revalidatePath(ROUTES.DASHBOARD_REPORTS);
-    revalidatePath(ROUTES.ADMIN_REPORTS);
-    revalidatePath(ROUTES.ADMIN_MODERATION);
-    return actionSuccess({ message: 'Appeal submitted for review.' });
-  }
-);
-
-export const resolveReportAppealAction = createServerAction(
-  { schema: resolveReportAppealSchema, actionName: 'resolveReportAppealAction' },
-  async ({ reportId, decision, note }) => {
-    const session = await requireModerationRole();
-
-    const appeal = await prisma.reportAppeal.findUnique({
-      where: { reportId },
-      select: { id: true, status: true, reportId: true },
-    });
-    if (!appeal) return actionFailure('NOT_FOUND', 'Report appeal not found');
-    if (appeal.status !== 'PENDING') {
-      return actionFailure('CONFLICT', 'This appeal has already been reviewed.');
-    }
-
-    const applied = await prisma.$transaction(async (tx) => {
-      const reviewed = await tx.reportAppeal.updateMany({
-        where: { id: appeal.id, status: 'PENDING' },
-        data: {
-          status: decision,
-          reviewedBy: session.user.id,
-          reviewNote: note?.trim() || null,
-          resolvedAt: new Date(),
-        },
-      });
-
-      if (reviewed.count === 0) return false;
-
-      if (decision === 'APPROVED') {
-        await tx.report.update({
-          where: { id: appeal.reportId },
-          data: {
-            status: 'PENDING',
-            reporterOutcomeCategory: null,
-            // Preserve resolution/resolvedBy for internal audit trail; report is reopened for re-review.
-          },
-        });
-      }
-      return true;
-    });
-    if (!applied) return actionFailure('CONFLICT', 'This appeal has already been reviewed.');
-
-    revalidatePath(ROUTES.DASHBOARD_REPORTS);
-    revalidatePath(ROUTES.ADMIN_REPORTS);
-    revalidatePath(ROUTES.ADMIN_MODERATION);
-    return actionSuccess({ message: decision === 'APPROVED' ? 'Appeal approved.' : 'Appeal rejected.' });
-  }
-);
-
-
-export const getPendingReportAppeals = createServerAction(
-  { schema: emptyActionSchema, actionName: 'getPendingReportAppeals' },
-  async () => {
-    await requireModerationRole();
-    const appeals = await prisma.reportAppeal.findMany({
-      where: { status: 'PENDING' },
-      select: {
-        id: true,
-        reportId: true,
-        reason: true,
-        createdAt: true,
-        report: {
-          select: {
-            id: true,
-            category: true,
-            status: true,
-            reporterOutcomeCategory: true,
-            createdAt: true,
-            message: {
-              select: {
-                content: true,
-                thread: { select: { name: true, slug: true } },
-                sender: { select: { name: true, email: true } },
-              },
-            },
-            reporter: { select: { name: true, email: true } },
-          },
-        },
-      },
-      orderBy: { createdAt: 'asc' },
-      take: 50,
-    });
-    return actionSuccess(appeals);
   }
 );

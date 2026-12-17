@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Button } from '@/components/ui/button';
 import { toasts } from '@/lib/utils/toast';
-import { resolveReportAppealAction } from '@/modules/reports/actions';
+import { resolveReportAppealAction } from '@/modules/appeals/actions';
 
 export function ReportAppealActions({ reportId }: { reportId: string }) {
   const router = useRouter();

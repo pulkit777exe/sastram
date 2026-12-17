@@ -1,5 +1,6 @@
 import { assertCanModerate, getSession } from '@/modules/auth';
-import { getPendingReportAppeals, getReports, getReportStats } from '@/modules/reports/actions';
+import { getReports, getReportStats } from '@/modules/reports/actions';
+import { getPendingReportAppeals } from '@/modules/appeals/actions';
 import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Flag, CheckCircle, Eye } from 'lucide-react';
