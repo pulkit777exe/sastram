@@ -86,6 +86,36 @@ export async function findInvitationById(invitationId: string) {
   });
 }
 
+export async function findInvitationForAccept(invitationId: string) {
+  return prisma.threadInvitation.findUnique({
+    where: { id: invitationId },
+    include: {
+      thread: { select: { id: true, slug: true, name: true, deletedAt: true } },
+    },
+  });
+}
+
+export async function findInvitationAcceptState(invitationId: string) {
+  return prisma.threadInvitation.findUnique({
+    where: { id: invitationId },
+    select: { status: true, thread: { select: { slug: true, deletedAt: true } } },
+  });
+}
+
+export async function expireInvitationIfPending(invitationId: string) {
+  return prisma.threadInvitation.updateMany({
+    where: { id: invitationId, status: 'PENDING' },
+    data: { status: 'EXPIRED' },
+  });
+}
+
+export async function acceptInvitationIfPending(invitationId: string, inviteeId: string) {
+  return prisma.threadInvitation.updateMany({
+    where: { id: invitationId, status: 'PENDING' },
+    data: { status: 'ACCEPTED', inviteeId },
+  });
+}
+
 // There is no membership table — "role" is derived from the ThreadAccessPolicy
 // (`canManageThread` for OWNER/MODERATOR, `canReadThread` for MEMBER), the
 // viewer's global role, thread authorship, and accepted invitations.

@@ -140,6 +140,20 @@ export const getPublicProfile = cache(async (userId: string, viewerId?: string) 
   return user;
 });
 
+export async function getUserPreferences(userId: string) {
+  return prisma.user.findUnique({
+    where: { id: userId },
+    select: { preferences: true },
+  });
+}
+
+export async function updateUserPreferences(userId: string, preferences: Prisma.InputJsonValue) {
+  return prisma.user.update({
+    where: { id: userId },
+    data: { preferences },
+  });
+}
+
 export const getUserThreads = cache(async (userId: string, limit: number = 20, offset: number = 0, viewerId?: string, viewerRole?: Role) => {
   const vf = await visibilityFilter(viewerId, viewerRole ?? null);
   const where: Prisma.ThreadWhereInput = { createdBy: userId, deletedAt: null, ...vf };

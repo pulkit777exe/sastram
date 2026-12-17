@@ -9,7 +9,13 @@ import { revalidatePath } from 'next/cache';
 import { AppError } from '@/lib/utils/errors';
 import { store } from '@/lib/attachments';
 import type { AttachmentKind } from '@/lib/attachments';
-import { getPublicProfile, getUserThreads, updateProfilePrivacy } from './repository';
+import {
+  getPublicProfile,
+  getUserPreferences,
+  getUserThreads,
+  updateProfilePrivacy,
+  updateUserPreferences,
+} from './repository';
 import { ProfilePrivacy, type Role } from '@prisma/client';
 import { parseUserPreferences, type UserPreferences, userPreferencesSchema } from '@/lib/schemas/user-preferences';
 import { createServerAction, withValidation } from '@/lib/utils/server-action';
@@ -230,10 +236,7 @@ export const updateUserPreferencesAction = withValidation(
   async (preferences) => {
     const session = await requireSession();
 
-    const user = await prisma.user.findUnique({
-      where: { id: session.user.id },
-      select: { preferences: true },
-    });
+    const user = await getUserPreferences(session.user.id);
 
     const existingPrefs = parseUserPreferences(user?.preferences);
     const incomingPrefs = preferences as Partial<UserPreferences>;
@@ -242,10 +245,7 @@ export const updateUserPreferencesAction = withValidation(
       ...incomingPrefs,
     };
 
-    await prisma.user.update({
-      where: { id: session.user.id },
-      data: { preferences: newPrefs },
-    });
+    await updateUserPreferences(session.user.id, newPrefs);
 
     try {
       const { invalidateCollectionsEnabledCache } = await import('@/modules/collections/enabled');

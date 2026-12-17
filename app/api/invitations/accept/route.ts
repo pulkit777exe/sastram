@@ -1,6 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { ok, fail, HTTP_STATUS } from '@/lib/utils/api-response';
-import { prisma } from '@/lib/infrastructure/prisma';
+import {
+  acceptInvitationIfPending,
+  expireInvitationIfPending,
+  findInvitationAcceptState,
+  findInvitationForAccept,
+} from '@/modules/invitations';
 import { requireSessionOrThrow } from '@/modules/auth';
 import { logger } from '@/lib/infrastructure/logger';
 import { AppError } from '@/lib/utils/errors';
@@ -13,10 +18,7 @@ type InvitationState = {
 } | null;
 
 async function loadInvitationState(invitationId: string): Promise<InvitationState> {
-  return prisma.threadInvitation.findUnique({
-    where: { id: invitationId },
-    select: { status: true, thread: { select: { slug: true, deletedAt: true } } },
-  });
+  return findInvitationAcceptState(invitationId);
 }
 
 /**
@@ -54,12 +56,7 @@ export async function POST(request: NextRequest) {
     }
     const invitationId = rawInvitationId;
 
-    const invitation = await prisma.threadInvitation.findUnique({
-      where: { id: invitationId },
-      include: {
-        thread: { select: { id: true, slug: true, name: true, deletedAt: true } },
-      },
-    });
+    const invitation = await findInvitationForAccept(invitationId);
 
     if (invitation?.thread?.deletedAt) {
       return NextResponse.json(fail('NOT_FOUND', 'Invitation not found'), { status: HTTP_STATUS.NOT_FOUND });
@@ -92,10 +89,7 @@ export async function POST(request: NextRequest) {
     // a concurrent accept/decline/expire cannot be overwritten.
     const isExpired = invitation.expiresAt && invitation.expiresAt.getTime() <= Date.now();
     if (isExpired) {
-      const expired = await prisma.threadInvitation.updateMany({
-        where: { id: invitationId, status: 'PENDING' },
-        data: { status: 'EXPIRED' },
-      });
+      const expired = await expireInvitationIfPending(invitationId);
       if (expired.count === 0) {
         // Race loser: report the state a concurrent request transitioned to.
         const current = await loadInvitationState(invitationId);
@@ -105,10 +99,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json(fail('EXPIRED', 'This invitation has expired'), { status: 410 });
     }
 
-    const accepted = await prisma.threadInvitation.updateMany({
-      where: { id: invitationId, status: 'PENDING' },
-      data: { status: 'ACCEPTED', inviteeId: session.user.id },
-    });
+    const accepted = await acceptInvitationIfPending(invitationId, session.user.id);
     if (accepted.count === 0) {
       const current = await loadInvitationState(invitationId);
       const currentResponse = responseForCurrentState(current);

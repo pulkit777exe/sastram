@@ -117,7 +117,7 @@ A large code-fix wave landed (all local gates pass at time of writing). Document
 - **ai-reply post-guard 400 quota burn (residual)** — `POST /api/threads/[threadId]/ai-reply` consumes guard quota before resolving the parent `@sai` message/query; a 400 there burns the guard's `analysis` quota with no refund. The dropped-enqueue path refunds; this pre-enqueue 400 residual remains.
 - **Live-DB staging re-verification** — search COUNT/Design A was verified on a disposable DB (wave-5); one staging re-verification is still recommended. The four migrations are applied to the configured dev DB (2026-12-15) but still need per-env apply (re-run dedupe pre-checks per env).
 - **`format:check` enforcement** — `prettier-plugin-tailwindcss` is registered, but `format:check` is not run in CI (still unenforced).
-- **`app/**` layering Prisma transitional allowlist migration** — eslint forbids repository imports from `app/**` outright, but 20 enumerated API routes may still import Prisma directly under a transitional allowance (see `eslint.config.mjs`); migrating them to module seams is remaining work.
+- **`app/**` layering Prisma transitional allowlist migration** — eslint forbids repository imports from `app/**` outright, but 15 enumerated API routes may still import Prisma directly under a transitional allowance (see `eslint.config.mjs`); migrating them to module seams is remaining work. (5 of the original 20 migrated 2026-12-17: user/preferences, v1/moderation/stats, health, invitations/accept, ai/spend.)
 
 ### Documentation-pass notes (2026-12-14)
 
