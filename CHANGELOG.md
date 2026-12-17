@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased] — Architecture Refactor (Rounds 1–4)
 
+### Fixed (2026-12-17)
+
+- **Vercel Hobby deploy:** `vercel.json` scheduled the outbox relay every 5 minutes (`*/5 * * * *`), which Hobby plans reject (daily crons only). Entry removed (four daily crons remain); the relay is now scheduled on QStash via `bun run jobs:schedule` (`scripts/setup-qstash-schedules.ts`, idempotent, `--list`/`--delete`). Docs updated in `docs/DEPLOYMENT.md` and `shared/ARCHITECTURE.md`.
+
 ### Added/Fixed (2026-12-15 waves 7–8)
 
 - **Wave-7 primary atomic `@sai` outbox:** moderation processor writes an unstamped `generate-ai-inline` row `{messageId, threadId, userId, query}` in the message transaction on ALLOW when `@sai` is detected && `!clientStreams` (`clientStreams` threaded post → moderation-hooks → processor); post-time quota/enqueue removed for the background path (`ai-inline.ts` streaming-only gate; `infra-effects` port member now a documented no-op). Worker reuse-checks first, then bills quota (`consumeQuota('inline')`) before spend when unstamped; quota denial persists the terminal limit reply `AI_REPLY_LIMIT_CONTENT` (`modules/ai-reply/failure.ts`); spend/gate denial refunds quota; legacy `alreadyBilled` payloads skip both. Residual quota→placeholder double-consume window bounded by the reuse check. Supersedes the wave-5 fallback.

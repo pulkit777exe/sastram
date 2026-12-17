@@ -36,10 +36,12 @@ and what changed.
   `/api/bounties/claim`; both routes exist with the documented behavior.
 - `/api/health/live` does not touch PostgreSQL or Redis; `/api/health` is the
   readiness probe.
-- All five `vercel.json` cron schedules export `GET` with `verifyCronAuth()`:
-  four are daily (`update-threads` 03:00, `cleanup-blobs` 04:00,
-  `promote-knowledge` 05:00, `daily-digest` 09:00 UTC) and the fifth,
-  `/api/cron/relay-outbox`, runs every 5 minutes (`*/5 * * * *`).
+- All four `vercel.json` cron schedules export `GET` with `verifyCronAuth()`
+  (`update-threads` 03:00, `cleanup-blobs` 04:00, `promote-knowledge` 05:00,
+  `daily-digest` 09:00 UTC). The fifth cron, `/api/cron/relay-outbox` (every 5
+  minutes), is scheduled on **QStash** via `bun run jobs:schedule`, not
+  `vercel.json` — Vercel Hobby only allows daily crons (see the 2026-12-17
+  entry below).
 - Audit tallies and C9 are present and internally consistent; the report already
   states that Neon supports RLS and this project deliberately uses app-layer
   enforcement instead.
@@ -303,3 +305,21 @@ Lint at this pass: 0 errors / 1 warning (`jsx-a11y/no-onchange`, message-row `<s
 ### Deferred (still open after wave-8)
 
 See the rewritten Still-open list above — it is now the single true still-open list (`exactOptionalPropertyTypes`, coverage threshold raising + first CI `--bun` confirmation, search ranking truncation beyond window, toast transients 79/27, message-outbox crash windows, session truths remaining, `no-onchange` warning, god-file accepted debt, email receipt propagation, thread-content reason consistency, ai-reply post-guard 400 burn, staging re-verification/per-env migrations, `format:check` enforcement, `app/**` Prisma transitional allowlist).
+
+## 2026-12-17 — Vercel Hobby deploy failure: relay cron moved to QStash
+
+The production deploy on Vercel Hobby failed because `vercel.json` scheduled
+`/api/cron/relay-outbox` every 5 minutes (`*/5 * * * *`) — Hobby plans only
+allow daily crons (the caveat had been documented in `docs/DEPLOYMENT.md`
+while the entry still shipped, which was the bug). Fixed by removing the
+entry from `vercel.json` (the four daily crons remain) and scheduling the
+relay on **QStash** instead, which is already part of the stack:
+`scripts/setup-qstash-schedules.ts` (`bun run jobs:schedule`, idempotent,
+supports `--list`/`--delete`) registers `*/5 * * * *` against
+`/api/cron/relay-outbox` with the `CRON_SECRET` bearer header. Operators must
+run it once after the first successful deploy (envs: `NEXT_PUBLIC_APP_URL`,
+`CRON_SECRET`, `QSTASH_TOKEN`). Until it is registered, outbox rows wait for
+the next relay invocation (job publication delayed, nothing lost). Docs
+updated: `docs/DEPLOYMENT.md`, `shared/ARCHITECTURE.md` (cron table, routes,
+outbox section, tree). CI is unaffected (it runs the relay route directly in
+tests, not via a schedule).

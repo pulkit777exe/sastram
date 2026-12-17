@@ -9,6 +9,7 @@
     "dev": "QSTASH_DEV=true concurrently --kill-others \"bunx qstash dev\" \"next dev\"",
     "dev:next": "next dev",
     "dev:qstash": "bunx qstash dev",
+    "jobs:schedule": "tsx scripts/setup-qstash-schedules.ts",
     "dev:server": "tsx server.ts",
     "build": "prisma generate && next build",
     "start": "next start",
