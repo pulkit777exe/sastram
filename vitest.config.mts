@@ -29,15 +29,15 @@ export default defineConfig({
     coverage: {
       provider: 'v8',
       reporter: ['text-summary', 'lcov'],
-      // Ratchet gate (not aspirational): measured 2026-12-15 baseline
-      // lines 50.37 / functions 47.26 / branches 37.89 / statements 48.6;
+      // Ratchet gate (not aspirational): measured 2026-12-17 baseline
+      // lines 53.75 / functions 50.91 / branches 41.14 / statements 52.08;
       // thresholds are floor(baseline) - 1pp each. Raise only when a run
       // beats them; never lower to make a red run green.
       thresholds: {
-        lines: 49,
-        functions: 46,
-        branches: 36,
-        statements: 47,
+        lines: 52,
+        functions: 49,
+        branches: 40,
+        statements: 51,
       },
     },
   },
